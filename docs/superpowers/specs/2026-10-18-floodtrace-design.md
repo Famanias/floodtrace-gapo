@@ -8,16 +8,29 @@ The primary success criterion is credible, repeatable hydrology behavior. Visual
 
 ## Scope and constraints
 
-- Greenfield Vite + React + TypeScript + Tailwind application.
+- Greenfield Vite + React 19 + TypeScript + Tailwind 4 application.
 - MapLibre GL JS remains the geospatial and camera foundation. A local Three.js custom layer supplies the authored 3D Olongapo scene. Mapbox GL JS is optional only when `VITE_MAPBOX_TOKEN` is configured.
-- Open-Meteo supplies a 48-hour hourly weather forecast when the live mode is selected.
+- Open-Meteo supplies a 48-hour hourly weather forecast when the live mode is selected, with its Marine API supplying sea-level/tide values when available.
 - The hydrology model is deterministic and client-side. It derives river stage, tide, discharge, flood area, alarm level, and recurrence interval from forecast inputs.
 - A deterministic Typhoon/Habagat mode is available so the rising-water animation is visible even on a sunny day.
 - GeoJSON fixtures are prototype geometry bundled with the application. They represent rivers, barangays, recurrence boundaries, and incremental flood polygons around Olongapo.
 - CCTV and emergency-resource feeds are simulated local data. No real camera or dispatch endpoints are required.
 - Every milestone ends with a clean `npm run build`.
+- Pure hydrology transformations are covered by focused Vitest tests; browser-only map and UI behavior is verified with the milestone smoke checks.
 
 The prototype does not include a backend, authentication, persisted user sessions, authoritative cadastral boundaries, or a production flood-risk claim.
+
+## Technology decisions
+
+- **Vite** is the static client build and development server. A server framework is intentionally out of scope because the prototype has no backend, authentication, or server-rendered routes.
+- **React 19** owns the UI shell. MapLibre and Three.js remain imperative islands behind focused components so high-frequency camera and timeline updates do not become broad React renders.
+- **Tailwind 4 plus CSS variables** provides utility layout and the warm glass design tokens.
+- **Zustand** owns the small cross-component state surface: timeline, mode, tab, selections, ride-along, and layer opacity. No state-machine or server-cache library is required for the current flows.
+- **MapLibre GL JS** owns the geospatial camera, 2D/3D pitch, coordinate transforms, local vector layers, hover context, and no-token fallback.
+- **Raw Three.js** is used inside a MapLibre custom layer for the authored Olongapo terrain, instanced building masses, landmarks, and flood-water shader. React Three Fiber is intentionally not added because the scene needs to share MapLibre's camera and WebGL context rather than run as a separate React-managed renderer.
+- **Inline SVG** renders the synchronized charts. A charting framework is deferred until the data volume or chart vocabulary justifies one.
+- **Open-Meteo Weather and Marine APIs** are separate adapters. Marine `sea_level_height_msl` values are used for live tide context when the nearshore grid is available; a bounded modeled tide remains the fallback because coastal accuracy is limited.
+- **Vitest** covers hydrology parsing, deterministic surge output, stage thresholds, and fallback behavior. `npm run build` remains the required gate at every milestone.
 
 ## Architecture
 
@@ -56,13 +69,14 @@ Actions cover timeline scrubbing, playback, speed changes, mode selection, tab a
 
 ## Hydrology design
 
-`hydrologyEngine.ts` exposes three layers of behavior:
+`hydrologyEngine.ts` exposes four layers of behavior:
 
 - `fetchLiveForecast()` requests Open-Meteo hourly `precipitation`, `temperature_2m`, `relative_humidity_2m`, and `wind_speed_10m` for latitude `14.8386`, longitude `120.2842`, with `forecast_days=2` and `timezone=Asia/Manila`. The response is validated and clamped to 48 records.
+- `fetchMarineTide()` requests `sea_level_height_msl` from the Open-Meteo Marine API at a nearby Subic Bay sea grid cell using `cell_selection=sea`. The response is aligned to the weather timestamps and may be absent or rejected when coastal coverage is unsuitable.
 - `buildHydroTimeSteps()` maps forecast values into `HydroTimeStep` records. A smoothed rainfall load is computed from recent 3-hour and 6-hour accumulation. Stage begins from a stable basin baseline and rises with that load. A timestamp-based modeled tidal cycle adds Subic Bay backflow during high tide. Discharge follows stage and accumulated rain. Inundated area grows from stage above the bank-full threshold and is clamped to the prototype basin envelope.
 - `buildSimulatedSurge()` uses a seeded, repeatable Typhoon/Habagat curve: rainfall ramps to a peak, river stage crosses monitor (`1.8 m`), alert (`2.6 m`), and critical (`3.5 m`) thresholds, modeled tide peaks near the high-water phase, and all values recede smoothly.
 
-Both paths return the same exact `HydroTimeStep` interface. Alarm classification is based on stage thresholds. Recurrence classification maps the same rising severity to `5-Year`, `25-Year`, and `100-Year` zones. The live path uses the same modeled tide function because the requested Open-Meteo endpoint does not provide a Subic Bay tidal series; the inspector labels those tide values as modeled.
+Both paths return the same exact `HydroTimeStep` interface. Alarm classification is based on stage thresholds. Recurrence classification maps the same rising severity to `5-Year`, `25-Year`, and `100-Year` zones. The live path labels Marine API tide values as forecast context and uses the modeled tide function when the Marine request is unavailable or unsuitable for the coast.
 
 If the live request fails, is malformed, or is aborted by a newer request, the app keeps the shell and switches to the deterministic simulated series. The store records the fallback status for the top bar and weather card.
 
@@ -86,7 +100,7 @@ If the live request fails, is malformed, or is aborted by a newer request, the a
 
 The authored scene is georeferenced to the same Olongapo coordinate envelope as the GeoJSON fixtures. The terrain mesh is a compact local height grid derived from the selected DEM envelope; building masses use instancing and level-of-detail groups so the scene remains responsive on a laptop. The flood surface is a separate low-poly water volume whose height, translucency, and edge tint are driven by the active `HydroTimeStep`. The custom layer is responsible for visual materials and landmark emphasis, while MapLibre remains responsible for the camera, coordinate transforms, hover context, 2D view, and local vector overlays.
 
-The AWS Terrarium URL is `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`. Hosted building/vector sources are treated as optional because public demo endpoints can rate-limit; the local authored scene and representative polygons keep the prototype renderable. If the custom layer or a remote terrain/style source fails, MapLibre falls back to local GeoJSON plus its basic terrain/building layers. A minimal empty style preserves the map container and all local overlays. The UI shows scene/map-source status and preserves the inspector/timeline in that case.
+The authored scene may be stored as compact GLB assets plus local height/footprint data. Draco/Meshopt/KTX2 compression and instancing are used only when they reduce load cost without making the build pipeline opaque. The AWS Terrarium URL is `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`. Hosted building/vector sources are treated as optional because public demo endpoints can rate-limit; the local authored scene and representative polygons keep the prototype renderable. If the custom layer or a remote terrain/style source fails, MapLibre falls back to local GeoJSON plus its basic terrain/building layers. A minimal empty style preserves the map container and all local overlays. The UI shows scene/map-source status and preserves the inspector/timeline in that case.
 
 The active `HydroTimeStep` updates both the custom water uniform and the fallback flood fill-extrusion height with `setPaintProperty`. A depth expression clamps the resulting height to the modeled water surface and avoids negative or unbounded extrusions. Layer opacity sliders write to the store and then update the corresponding MapLibre layer paint property or custom-layer material opacity.
 
@@ -114,11 +128,11 @@ On narrow screens the inspector becomes a bottom sheet and the dock collapses to
 
 ### Milestone 1: scaffold, store, and hydrology
 
-Create the Vite/Tailwind project, install React, TypeScript, Zustand, MapLibre, Tailwind utilities, and icons; add exact domain types, the store, hydrology engine, fixtures, and a minimal shell with mode switching. Run `npm run build` and confirm the live/simulated series can populate the timeline without map dependencies.
+Create the Vite/Tailwind 4 project, install React 19, TypeScript, Zustand, MapLibre, Three.js, Tailwind utilities, icons, and Vitest; add exact domain types, the store, hydrology adapters, fixtures, focused tests, and a minimal shell with mode switching. Run `npm run test` and `npm run build` and confirm the live/simulated series can populate the timeline without map dependencies.
 
 ### Milestone 2: authored Olongapo scene, map overlays, and viewport controls
 
-Implement MapLibre initialization, the georeferenced Three.js custom scene, local terrain/building/landmark meshes, local GeoJSON layers, recurrence contours, river network, dynamic flood water, hover readout, markers, and 2D/3D controls. Run `npm run build` and manually verify authored-scene initialization, no-token startup, local overlay rendering, timeline-driven water height, and MapLibre-only fallback behavior.
+Implement MapLibre initialization, the georeferenced Three.js custom scene, local terrain/building/landmark meshes or GLB assets, local GeoJSON layers, recurrence contours, river network, dynamic flood water, hover readout, markers, and 2D/3D controls. Run `npm run build` and manually verify authored-scene initialization, no-token startup, local overlay rendering, timeline-driven water height, and MapLibre-only fallback behavior.
 
 ### Milestone 3: navigation, inspector, and synchronized timeline
 
