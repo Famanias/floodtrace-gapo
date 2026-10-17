@@ -13,3 +13,8 @@ cache = "pipeline/cache"
 work = "pipeline/work"
 reports = "pipeline/reports"
 public_data = "public/data"
+[terrain]
+sea_level_max_m = 0.5
+sea_min_depth_m = 2.0
+sea_depth_slope = 0.02
+sea_max_depth_m = 40.0
