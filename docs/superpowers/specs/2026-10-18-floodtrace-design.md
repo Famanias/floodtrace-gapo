@@ -9,7 +9,7 @@ The primary success criterion is credible, repeatable hydrology behavior. Visual
 ## Scope and constraints
 
 - Greenfield Vite + React + TypeScript + Tailwind application.
-- MapLibre GL JS is the default map engine. Mapbox GL JS is optional only when `VITE_MAPBOX_TOKEN` is configured.
+- MapLibre GL JS remains the geospatial and camera foundation. A local Three.js custom layer supplies the authored 3D Olongapo scene. Mapbox GL JS is optional only when `VITE_MAPBOX_TOKEN` is configured.
 - Open-Meteo supplies a 48-hour hourly weather forecast when the live mode is selected.
 - The hydrology model is deterministic and client-side. It derives river stage, tide, discharge, flood area, alarm level, and recurrence interval from forecast inputs.
 - A deterministic Typhoon/Habagat mode is available so the rising-water animation is visible even on a sunny day.
@@ -21,12 +21,13 @@ The prototype does not include a backend, authentication, persisted user session
 
 ## Architecture
 
-The application is organized around four boundaries:
+The application is organized around five boundaries:
 
 1. **Hydrology service** (`src/services/hydrologyEngine.ts`) fetches and normalizes weather data, applies the deterministic basin model, and reports live/fallback status.
 2. **Flood store** (`src/store/useFloodStore.ts`) owns global timeline, view, selection, mode, and layer-opacity state. Components subscribe to narrow slices so playback does not rerender the entire map.
 3. **Map adapter** (`src/components/map/MapCanvas.tsx`) owns one MapLibre instance, its sources/layers, map event listeners, and imperative paint updates. It consumes store state without remounting the map for each timeline step.
-4. **UI and simulation components** (`src/components/layout`, `src/components/widgets`, and `src/data`) render controls, charts, local sensor feeds, and resource routes. They dispatch store actions and do not own duplicate timeline state.
+4. **Authored scene layer** (`src/components/map/OlongapoSceneLayer.ts`) renders the georeferenced local terrain/building/landmark scene through MapLibre's custom layer interface and Three.js. It reads the same map camera matrix as MapLibre and exposes a water-level uniform driven by the active hydrology step.
+5. **UI and simulation components** (`src/components/layout`, `src/components/widgets`, and `src/data`) render controls, charts, local sensor feeds, and resource routes. They dispatch store actions and do not own duplicate timeline state.
 
 The initial map view centers on `[120.2865, 14.8386]`, zoom `13.8`, pitch `62`, and bearing `28`. A 2D toggle changes pitch to `0` and restores the prior 3D pitch when toggled back.
 
@@ -65,7 +66,7 @@ Both paths return the same exact `HydroTimeStep` interface. Alarm classification
 
 If the live request fails, is malformed, or is aborted by a newer request, the app keeps the shell and switches to the deterministic simulated series. The store records the fallback status for the top bar and weather card.
 
-## Map and data design
+## Map, authored scene, and data design
 
 `src/data/olongapoGeoJson.ts` is the single source of truth for prototype geometry. It exports representative features for:
 
@@ -74,17 +75,20 @@ If the live request fails, is malformed, or is aborted by a newer request, the a
 - 5-year, 25-year, and 100-year recurrence polygons.
 - Incremental flood basins used by the fill-extrusion layer.
 
-`MapCanvas` registers a source/layer map after `load`:
+`MapCanvas` registers a source/layer map after `load` and mounts `OlongapoSceneLayer` when the 3D view is active:
 
 - Terrarium DEM terrain with exaggeration `1.35` when tiles are available.
 - ESRI World Imagery raster with attribution.
-- Local or optional hosted building footprints rendered as warm-gray fill extrusions.
+- A local georeferenced terrain mesh with an art-directed warm-earth material.
+- Instanced simplified building masses generated from local footprints, with authored landmarks for Sta. Rita Bridge, Kalaklan Bridge, Mabayuan, the bay edge, and selected civic structures.
 - Local rivers, barangays, recurrence contours, and flood polygons.
 - Animated resource markers and gauge markers.
 
-The AWS Terrarium URL is `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`. Hosted building/vector sources are treated as optional because public demo endpoints can rate-limit; local representative polygons keep the prototype renderable. A MapLibre empty-style fallback preserves the map container and all local overlays if a remote style or tile source fails. The UI shows map-source status and preserves the inspector/timeline in that case.
+The authored scene is georeferenced to the same Olongapo coordinate envelope as the GeoJSON fixtures. The terrain mesh is a compact local height grid derived from the selected DEM envelope; building masses use instancing and level-of-detail groups so the scene remains responsive on a laptop. The flood surface is a separate low-poly water volume whose height, translucency, and edge tint are driven by the active `HydroTimeStep`. The custom layer is responsible for visual materials and landmark emphasis, while MapLibre remains responsible for the camera, coordinate transforms, hover context, 2D view, and local vector overlays.
 
-The active `HydroTimeStep` updates flood fill-extrusion height with `setPaintProperty`. A depth expression clamps the resulting height to the modeled water surface and avoids negative or unbounded extrusions. Layer opacity sliders write to the store and then update the corresponding MapLibre layer paint property.
+The AWS Terrarium URL is `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`. Hosted building/vector sources are treated as optional because public demo endpoints can rate-limit; the local authored scene and representative polygons keep the prototype renderable. If the custom layer or a remote terrain/style source fails, MapLibre falls back to local GeoJSON plus its basic terrain/building layers. A minimal empty style preserves the map container and all local overlays. The UI shows scene/map-source status and preserves the inspector/timeline in that case.
+
+The active `HydroTimeStep` updates both the custom water uniform and the fallback flood fill-extrusion height with `setPaintProperty`. A depth expression clamps the resulting height to the modeled water surface and avoids negative or unbounded extrusions. Layer opacity sliders write to the store and then update the corresponding MapLibre layer paint property or custom-layer material opacity.
 
 Hovering the map produces a dark badge with elevation, modeled flood depth, barangay, recurrence zone, and latitude/longitude. `MapViewportControls` owns the 2D/3D pitch toggle, compass/scale affordances, and stage readout.
 
@@ -112,9 +116,9 @@ On narrow screens the inspector becomes a bottom sheet and the dock collapses to
 
 Create the Vite/Tailwind project, install React, TypeScript, Zustand, MapLibre, Tailwind utilities, and icons; add exact domain types, the store, hydrology engine, fixtures, and a minimal shell with mode switching. Run `npm run build` and confirm the live/simulated series can populate the timeline without map dependencies.
 
-### Milestone 2: map, terrain, flood layers, and viewport controls
+### Milestone 2: authored Olongapo scene, map overlays, and viewport controls
 
-Implement MapLibre initialization, terrain/basemap/building sources, local GeoJSON layers, recurrence contours, river network, dynamic flood extrusion, hover readout, markers, and 2D/3D controls. Run `npm run build` and manually verify no-token initialization, local overlay rendering, and map fallback behavior.
+Implement MapLibre initialization, the georeferenced Three.js custom scene, local terrain/building/landmark meshes, local GeoJSON layers, recurrence contours, river network, dynamic flood water, hover readout, markers, and 2D/3D controls. Run `npm run build` and manually verify authored-scene initialization, no-token startup, local overlay rendering, timeline-driven water height, and MapLibre-only fallback behavior.
 
 ### Milestone 3: navigation, inspector, and synchronized timeline
 
@@ -129,5 +133,7 @@ Add sensor/resource fixtures, PiP filter/fullscreen behavior, rescue markers, ro
 - **Open-Meteo or tile outage:** deterministic hydrology fallback and local GeoJSON preserve the demonstration.
 - **Hosted vector rate limits:** local representative building polygons are the primary fallback; attribution remains visible for remote sources.
 - **Terrain/extrusion unit mismatch:** stage and depth expressions are clamped and documented in the map adapter.
+- **Authored scene size or frame rate:** keep terrain low-poly, instance repeated building masses, use landmark-only detail, and disable the custom layer cleanly on low-memory or initialization failure.
+- **Coordinate drift between the scene and analysis data:** derive the scene envelope and fixture coordinates from one shared bounds constant and verify known bridges/shoreline points against the map in the smoke pass.
 - **Playback rerender cost:** Zustand selectors and imperative MapLibre paint updates avoid remounting or broad React updates.
 - **Prototype geometry being mistaken for authoritative flood boundaries:** labels and status copy identify the geometry and tide series as modeled prototype data.
