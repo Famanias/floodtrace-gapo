@@ -3,3 +3,4 @@
 - **Copernicus DEM GLO-30:** produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 - **ESA WorldCover 2021 v200:** © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0.
 - **Bathymetry:** Sea-floor depth is synthetic (distance-based) and not survey data.
+- **OpenStreetMap:** © OpenStreetMap contributors, ODbL 1.0.
