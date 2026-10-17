@@ -18,3 +18,10 @@ sea_level_max_m = 0.5
 sea_min_depth_m = 2.0
 sea_depth_slope = 0.02
 sea_max_depth_m = 40.0
+
+[drainage]
+stream_threshold_km2 = 1.0
+breach_max_dist_cells = 10
+tidal_reach_m = 2500.0
+tidal_max_elev_m = 6.0
+outlets_report_top_n = 12
