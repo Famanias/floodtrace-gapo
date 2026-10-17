@@ -1,0 +1,5 @@
+*.f32 binary
+*.u8 binary
+*.glb binary
+*.png binary
+*.tif binary

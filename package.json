@@ -1,0 +1,9 @@
+{
+  "name": "floodtrace-gapo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {"dev":"vite","build":"tsc --noEmit && vite build","test":"vitest run"},
+  "dependencies": {"react":"^19.3.1","react-dom":"^19.3.1","three":"^0.186.1","postprocessing":"^6.39.5","n8ao":"^2.0.1","proj4":"^2.22.0"},
+  "devDependencies": {"vite":"^8.3.4","@vitejs/plugin-react":"^6.1.2","typescript":"^7.0.2","@types/react":"^19.3.0","@types/react-dom":"^19.3.0","@types/three":"^0.186.0","@types/node":"^26.6.5","tailwindcss":"^4.3.3","@tailwindcss/vite":"^4.3.3","vitest":"^5.0.5","smol-toml":"^1.9.1","playwright":"^1.64.1"}
+}
