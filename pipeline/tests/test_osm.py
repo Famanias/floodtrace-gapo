@@ -25,3 +25,11 @@ def test_write_geojson_rounds_to_6_decimals(tmp_path):
     gdf = gpd.GeoDataFrame({"name":["x"]}, geometry=[Point(1.123456789,2.987654321)], crs="EPSG:4326")
     path = tmp_path / "x.geojson"; write_geojson(gdf, path)
     data = json.loads(path.read_text()); assert data["features"][0]["geometry"]["coordinates"] == [1.123457,2.987654]
+
+
+def test_normalize_places_handles_pandas_na_tags():
+    import pandas as pd
+    gdf = gpd.GeoDataFrame({'place': [pd.NA], 'natural': ['peak'], 'name': [pd.NA], 'ele': [pd.NA]}, geometry=[Point(3, 3)], crs='EPSG:4326')
+    out = normalize_places(gdf)
+    assert len(out) == 1 and out.kind.iloc[0] == 'peak' and out.name.iloc[0] == ''
+

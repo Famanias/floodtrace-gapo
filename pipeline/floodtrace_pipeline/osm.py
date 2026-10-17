@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import geopandas as gpd
+import pandas as pd
 import osmnx as ox
 from shapely.geometry import mapping
 
@@ -36,9 +37,15 @@ ROAD_CLASSES = {
 
 def _first(value: Any, default: Any = None) -> Any:
     if isinstance(value, (list, tuple)):
-        return value[0] if value else default
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return _first(value[0], default) if value else default
+    if value is None:
         return default
+    try:
+        missing = pd.isna(value)
+        if isinstance(missing, bool) and missing:
+            return default
+    except (TypeError, ValueError):
+        pass
     return value
 
 
@@ -172,6 +179,8 @@ def osm() -> None:
     public = repo_path("public/data/osm"); public.mkdir(parents=True, exist_ok=True)
     for name in ("roads", "waterways", "places"):
         write_geojson(normalized[name], public / f"{name}.geojson")
+
+
 
 
 
