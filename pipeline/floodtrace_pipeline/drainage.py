@@ -39,24 +39,28 @@ class Outlet:
 
 
 def _whitebox_tools():
+    import importlib.util
+
+    exe_name = "whitebox_tools.exe" if os.name == "nt" else "whitebox_tools"
+    spec = importlib.util.find_spec("whitebox")
+    if spec is None or not spec.submodule_search_locations:
+        raise ImportError("whitebox package is not installed")
+    package_dir = Path(next(iter(spec.submodule_search_locations))).resolve()
+    candidates = [package_dir / "WBT", package_dir / "WhiteboxTools_win_amd64" / "WBT", package_dir]
+    wbt_dir = next((candidate for candidate in candidates if (candidate / exe_name).is_file()), None)
+    if wbt_dir is None:
+        raise FileNotFoundError("no local WhiteboxTools executable")
+    # Set this before constructing WhiteboxTools: its constructor otherwise
+    # downloads the binary and example data as a side effect.
+    os.environ["WBT_PATH"] = str(wbt_dir)
     import whitebox
 
-    package_dir = Path(whitebox.__file__).resolve().parent
-    wbt_dir = package_dir / "WBT"
-    exe_name = "whitebox_tools.exe" if os.name == "nt" else "whitebox_tools"
-    exe = wbt_dir / exe_name
-    if not exe.exists():
-        nested = package_dir / "WhiteboxTools_win_amd64" / "WBT"
-        if (nested / exe_name).exists():
-            wbt_dir, exe = nested, nested / exe_name
-    # Avoid the package's optional example-data download when a binary was
-    # unpacked by a previous run.  Normal first use still downloads normally.
-    if exe.exists():
-        os.environ.setdefault("WBT_PATH", str(wbt_dir))
     wbt = whitebox.WhiteboxTools()
-    if exe.exists():
-        wbt.set_whitebox_dir(str(wbt_dir))
-    wbt.set_verbose_mode(False)
+    wbt.set_whitebox_dir(str(wbt_dir))
+    if not (Path(wbt.exe_path) / wbt.exe_name).exists():
+        raise FileNotFoundError(f"WhiteboxTools executable not found: {wbt.exe_path}")
+    if wbt.set_verbose_mode(False) not in (None, 0):
+        raise OSError("WhiteboxTools executable could not be started")
     return wbt
 
 
@@ -76,6 +80,15 @@ def _write_raster(path: Path, arr: np.ndarray, profile: dict, *, dtype: str, nod
     p.update(driver="GTiff", count=1, dtype=dtype, nodata=nodata, compress="deflate")
     with rasterio.open(path, "w", **p) as dst:
         dst.write(np.asarray(arr, dtype=dtype), 1)
+
+
+def _normalise_hand(hand: np.ndarray, conditioned: np.ndarray) -> np.ndarray:
+    """Make HAND safe for consumers: sea is zero, undrained land is 999 m."""
+    out = np.asarray(hand, dtype=np.float32).copy()
+    land = np.isfinite(conditioned)
+    out[~land] = 0.0
+    out[land & ~np.isfinite(out)] = 999.0
+    return out
 
 
 def _fallback_route(height: np.ndarray, threshold: int) -> DrainageRasters:
@@ -123,37 +136,49 @@ def _fallback_route(height: np.ndarray, threshold: int) -> DrainageRasters:
 
 def condition_and_route(height_tif: Path, work_dir: Path, stream_threshold_cells: int, breach_dist_cells: int) -> DrainageRasters:
     """Run Whitebox DEM conditioning, D8 routing, stream extraction and HAND."""
-    height_tif, work_dir = Path(height_tif), Path(work_dir)
+    height_tif, work_dir = Path(height_tif).resolve(), Path(work_dir).resolve()
     out_dir = work_dir / "drainage"
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = {name: out_dir / f"{name}.tif" for name in ("conditioned", "pointer", "accum", "streams", "hand")}
+    # Do not allow a successful status from a mocked or interrupted tool call
+    # to make us read an output left by an earlier run.
+    for path in paths.values():
+        path.unlink(missing_ok=True)
     try:
         wbt = _whitebox_tools()
-        wbt.breach_depressions_least_cost(str(height_tif), str(paths["conditioned"]), dist=int(breach_dist_cells), fill=True)
-        wbt.d8_pointer(str(paths["conditioned"]), str(paths["pointer"]), esri_pntr=False)
-        wbt.d8_flow_accumulation(str(paths["pointer"]), str(paths["accum"]), out_type="cells", pntr=True)
-        wbt.extract_streams(str(paths["accum"]), str(paths["streams"]), threshold=int(stream_threshold_cells))
-        wbt.elevation_above_stream(str(paths["conditioned"]), str(paths["streams"]), str(paths["hand"]))
-        conditioned, _ = _read_array(paths["conditioned"])
-        pointer, _ = _read_array(paths["pointer"])
-        accum, _ = _read_array(paths["accum"])
-        streams, _ = _read_array(paths["streams"])
-        hand, _ = _read_array(paths["hand"])
-        pointer = np.nan_to_num(pointer, nan=0).astype(np.uint8)
-        streams = np.nan_to_num(streams, nan=0).astype(bool)
-        hand[~np.isfinite(conditioned)] = 0.0
-        return DrainageRasters(conditioned.astype(np.float32), pointer, accum.astype(np.float32), streams, hand.astype(np.float32))
-    except Exception:
+    except (ImportError, OSError, FileNotFoundError):
         height, _ = _read_array(height_tif)
         result = _fallback_route(height, int(stream_threshold_cells))
+        result = DrainageRasters(result.conditioned, result.pointer, result.accum, result.streams, _normalise_hand(result.hand, result.conditioned))
         with rasterio.open(height_tif) as src:
             profile = src.profile.copy()
         _write_raster(paths["conditioned"], result.conditioned, profile, dtype="float32", nodata=-9999.0)
         _write_raster(paths["pointer"], result.pointer, profile, dtype="uint8", nodata=0)
         _write_raster(paths["accum"], np.nan_to_num(result.accum, nan=-9999.0), profile, dtype="float32", nodata=-9999.0)
         _write_raster(paths["streams"], result.streams.astype(np.uint8), profile, dtype="uint8", nodata=0)
-        _write_raster(paths["hand"], np.nan_to_num(result.hand, nan=-9999.0), profile, dtype="float32", nodata=-9999.0)
+        _write_raster(paths["hand"], result.hand, profile, dtype="float32", nodata=-9999.0)
         return result
+    statuses = (
+        wbt.breach_depressions_least_cost(str(height_tif), str(paths["conditioned"]), dist=int(breach_dist_cells), fill=True),
+        wbt.d8_pointer(str(paths["conditioned"]), str(paths["pointer"]), esri_pntr=False),
+        wbt.d8_flow_accumulation(str(paths["pointer"]), str(paths["accum"]), out_type="cells", pntr=True),
+        wbt.extract_streams(str(paths["accum"]), str(paths["streams"]), threshold=int(stream_threshold_cells)),
+        wbt.elevation_above_stream(str(paths["conditioned"]), str(paths["streams"]), str(paths["hand"])),
+    )
+    if any(status not in (None, 0) for status in statuses):
+        raise RuntimeError(f"WhiteboxTools drainage operation failed: statuses={statuses}")
+    missing = [str(path) for path in paths.values() if not path.is_file()]
+    if missing:
+        raise RuntimeError(f"WhiteboxTools drainage outputs missing: {missing}")
+    conditioned, _ = _read_array(paths["conditioned"])
+    pointer, _ = _read_array(paths["pointer"])
+    accum, _ = _read_array(paths["accum"])
+    streams, _ = _read_array(paths["streams"])
+    hand, _ = _read_array(paths["hand"])
+    pointer = np.nan_to_num(pointer, nan=0).astype(np.uint8)
+    streams = np.nan_to_num(streams, nan=0).astype(bool)
+    hand = _normalise_hand(hand, conditioned)
+    return DrainageRasters(conditioned.astype(np.float32), pointer, accum.astype(np.float32), streams, hand)
 
 
 def flow_direction_angle(pointer: np.ndarray) -> np.ndarray:
@@ -222,11 +247,34 @@ def tidal_weight(sea: np.ndarray, height: np.ndarray, cell: float, reach_m: floa
     return out
 
 
-def _stream_geojson(streams: np.ndarray, accum: np.ndarray, profile: dict, output: Path, streams_path: Path | None = None, pointer_path: Path | None = None) -> None:
+def _local_stream_geojson(streams: np.ndarray, accum: np.ndarray, pointer: np.ndarray, profile: dict, output: Path) -> None:
+    """Write directed raster-cell stream segments without external tools."""
+    transform = profile["transform"]
+    cell = abs(float(transform.a))
+    to_ll = Transformer.from_crs(profile.get("crs") or "EPSG:32651", "EPSG:4326", always_xy=True)
+    rows, cols = streams.shape
+    features = []
+    for r, c in zip(*np.where(streams)):
+        x0, y0 = xy(transform, int(r), int(c), offset="center")
+        code = int(pointer[r, c])
+        off = D8_OFFSETS.get(code)
+        if off is not None and 0 <= r + off[0] < rows and 0 <= c + off[1] < cols:
+            x1, y1 = xy(transform, r + off[0], c + off[1], offset="center")
+        elif off is not None:
+            x1, y1 = x0 + off[1] * cell * 0.5, y0 + off[0] * cell * 0.5
+        else:
+            x1, y1 = x0 + cell * 0.5, y0
+        lon0, lat0 = to_ll.transform(x0, y0)
+        lon1, lat1 = to_ll.transform(x1, y1)
+        features.append({"type": "Feature", "properties": {"accumKm2": float(accum[r, c]) * cell * cell / 1_000_000.0}, "geometry": {"type": "LineString", "coordinates": [[round(float(lon0), 6), round(float(lat0), 6)], [round(float(lon1), 6), round(float(lat1), 6)]]}})
+    output.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":")) + "\n", encoding="utf-8")
+
+
+def _stream_geojson(streams: np.ndarray, accum: np.ndarray, pointer: np.ndarray, profile: dict, output: Path, streams_path: Path | None = None, pointer_path: Path | None = None) -> None:
     """Vectorize streams with Whitebox, then publish rounded lon/lat GeoJSON.
 
-    The cell-segment writer is retained as a fallback for a missing WBT
-    executable or a vector driver unavailable on the host.
+    The directed raster-cell writer is used only when the local WBT executable
+    is unavailable; vectorization failures from an available WBT are surfaced.
     """
     output.parent.mkdir(parents=True, exist_ok=True)
     transform = profile["transform"]
@@ -234,38 +282,38 @@ def _stream_geojson(streams: np.ndarray, accum: np.ndarray, profile: dict, outpu
     if streams_path is not None and pointer_path is not None:
         try:
             import geopandas as gpd
-
-            shp = output.with_suffix(".shp")
-            wbt = _whitebox_tools()
-            wbt.raster_streams_to_vector(str(streams_path), str(pointer_path), str(shp), esri_pntr=False)
-            gdf = gpd.read_file(shp)
-            if gdf.crs is None:
-                gdf = gdf.set_crs(profile.get("crs") or "EPSG:32651")
-            gdf = gdf.to_crs("EPSG:4326")
-            features = []
-            for geom in gdf.geometry:
-                if geom is None or geom.is_empty:
-                    continue
-                point = geom.representative_point()
-                # Map the vector feature back to its raster cell for the area
-                # property.  The clipped indices also handle edge segments.
-                e, n = Transformer.from_crs("EPSG:4326", profile.get("crs") or "EPSG:32651", always_xy=True).transform(point.x, point.y)
-                c = int(np.clip((e - transform.c) / transform.a, 0, streams.shape[1] - 1))
-                r = int(np.clip((transform.f - n) / abs(transform.e), 0, streams.shape[0] - 1))
-                coords = [[round(float(x), 6), round(float(y), 6)] for x, y in geom.coords]
-                features.append({"type": "Feature", "properties": {"accumKm2": float(accum[r, c]) * cell * cell / 1_000_000.0}, "geometry": {"type": "LineString", "coordinates": coords}})
-            output.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":")) + "\n", encoding="utf-8")
+        except ImportError:
+            _local_stream_geojson(streams, accum, pointer, profile, output)
             return
-        except Exception:
-            pass
-    to_ll = Transformer.from_crs(profile.get("crs") or "EPSG:32651", "EPSG:4326", always_xy=True)
-    features = []
-    for r, c in zip(*np.where(streams)):
-        x, y = xy(transform, int(r), int(c), offset="center")
-        lon, lat = to_ll.transform(x, y)
-        coords = [[round(float(lon), 6), round(float(lat), 6)], [round(float(lon), 6), round(float(lat), 6)]]
-        features.append({"type": "Feature", "properties": {"accumKm2": float(accum[r, c]) * cell * cell / 1_000_000.0}, "geometry": {"type": "LineString", "coordinates": coords}})
-    output.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":")) + "\n", encoding="utf-8")
+        shp = output.with_suffix(".shp")
+        try:
+            wbt = _whitebox_tools()
+        except (ImportError, OSError, FileNotFoundError):
+            _local_stream_geojson(streams, accum, pointer, profile, output)
+            return
+        status = wbt.raster_streams_to_vector(str(streams_path.resolve()), str(pointer_path.resolve()), str(shp.resolve()), esri_pntr=False)
+        if status not in (None, 0):
+            raise RuntimeError(f"WhiteboxTools stream vectorization failed: status={status}")
+        if not shp.is_file():
+            raise RuntimeError(f"WhiteboxTools stream vector output missing: {shp}")
+        gdf = gpd.read_file(shp)
+        if gdf.crs is None:
+            gdf = gdf.set_crs(profile.get("crs") or "EPSG:32651")
+        gdf = gdf.to_crs("EPSG:4326")
+        features = []
+        to_utm = Transformer.from_crs("EPSG:4326", profile.get("crs") or "EPSG:32651", always_xy=True)
+        for geom in gdf.geometry:
+            if geom is None or geom.is_empty or not hasattr(geom, "coords"):
+                continue
+            point = geom.representative_point()
+            e, n = to_utm.transform(point.x, point.y)
+            c = int(np.clip((e - transform.c) / transform.a, 0, streams.shape[1] - 1))
+            r = int(np.clip((transform.f - n) / abs(transform.e), 0, streams.shape[0] - 1))
+            coords = [[round(float(x), 6), round(float(y), 6)] for x, y in geom.coords]
+            features.append({"type": "Feature", "properties": {"accumKm2": float(accum[r, c]) * cell * cell / 1_000_000.0}, "geometry": {"type": "LineString", "coordinates": coords}})
+        output.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":")) + "\n", encoding="utf-8")
+        return
+    _local_stream_geojson(streams, accum, pointer, profile, output)
 
 
 def drainage(cfg: dict | None = None) -> None:
@@ -287,10 +335,13 @@ def drainage(cfg: dict | None = None) -> None:
     _write_raster(out_dir / "pointer.tif", result.pointer, profile, dtype="uint8", nodata=0)
     _write_raster(out_dir / "accum.tif", np.nan_to_num(result.accum, nan=-9999), profile, dtype="float32", nodata=-9999)
     _write_raster(out_dir / "streams.tif", result.streams.astype(np.uint8), profile, dtype="uint8", nodata=0)
-    _write_raster(out_dir / "hand.tif", np.nan_to_num(np.where(sea, 0, result.hand), nan=-9999), profile, dtype="float32", nodata=-9999)
+    hand = np.asarray(result.hand, dtype=np.float32).copy()
+    hand[sea] = 0.0
+    hand[~sea & ~np.isfinite(hand)] = 999.0
+    _write_raster(out_dir / "hand.tif", hand, profile, dtype="float32", nodata=-9999)
     _write_raster(out_dir / "flow_angle.tif", flow_direction_angle(result.pointer), profile, dtype="float32", nodata=0)
     _write_raster(out_dir / "tidal_weight.tif", tidal_weight(sea, height, grid.cell, float(dcfg["tidal_reach_m"]), float(dcfg["tidal_max_elev_m"])), profile, dtype="float32", nodata=0)
-    _stream_geojson(result.streams, result.accum, profile, public / "hydro" / "streams.geojson", out_dir / "streams.tif", out_dir / "pointer.tif")
+    _stream_geojson(result.streams, result.accum, result.pointer, profile, public / "hydro" / "streams.geojson", out_dir / "streams.tif", out_dir / "pointer.tif")
     outlets = coastal_outlets(result.pointer, result.accum, result.streams, sea, grid.cell, int(dcfg["outlets_report_top_n"]))
     to_ll = Transformer.from_crs(profile.get("crs") or grid.crs, "EPSG:4326", always_xy=True)
     report = []

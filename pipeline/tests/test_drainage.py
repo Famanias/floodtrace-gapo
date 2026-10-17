@@ -1,6 +1,8 @@
 import math
+from pathlib import Path
 
 import numpy as np
+import pytest
 import rasterio
 from rasterio.transform import from_origin
 
@@ -11,6 +13,16 @@ from floodtrace_pipeline.drainage import (
     tidal_weight,
     upstream_mask,
 )
+
+
+def test_whitebox_binary_is_real_when_available():
+    from floodtrace_pipeline.drainage import _whitebox_tools
+
+    try:
+        wbt = _whitebox_tools()
+    except (ImportError, OSError):
+        pytest.skip("WhiteboxTools executable is unavailable")
+    assert Path(wbt.exe_path, wbt.exe_name).is_file()
 
 
 def write_tif(tmp_path, height):
@@ -32,6 +44,14 @@ def test_hand_in_v_valley(tmp_path):
     r = condition_and_route(write_tif(tmp_path, h), tmp_path, stream_threshold_cells=100, breach_dist_cells=10)
     assert r.hand[15, 20] == 0
     assert abs(r.hand[15, 25] - 5.0) < 0.3
+    assert np.isfinite(r.hand).all()
+
+
+def test_hand_undrained_land_is_finite(tmp_path):
+    h = np.tile(100.0 - np.arange(12, dtype=float), (12, 1))
+    r = condition_and_route(write_tif(tmp_path, h), tmp_path, stream_threshold_cells=100_000, breach_dist_cells=10)
+    assert np.isfinite(r.hand).all()
+    assert (r.hand >= 0).all()
 
 
 def test_upstream_mask_collects_tributaries():
