@@ -1,0 +1,15 @@
+[area]
+west = 120.22
+south = 14.78
+east = 120.38
+north = 14.92
+origin_lon = 120.2865
+origin_lat = 14.8386
+crs = "EPSG:32651"
+cell_size_m = 30.0
+
+[paths]
+cache = "pipeline/cache"
+work = "pipeline/work"
+reports = "pipeline/reports"
+public_data = "public/data"
