@@ -1,0 +1,43 @@
+import * as THREE from 'three';
+import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { createHeightSampler } from '../src/geo/heightSampler';
+import { installVisualCheck, summarizeFrameTimes, type FrameMetrics } from '../src/devtools/visualCheck';
+import { loadSpikeData } from './data';
+import { clampAboveTerrain, applyView } from './camera';
+import { VIEWS } from './heroes';
+import { installAtmosphere, setFogEnabled } from './atmosphere';
+import { createTerrain, createTreeInstances } from './terrain';
+import { installHud } from './hud';
+
+const capture = new URLSearchParams(location.search).get('capture') === '1';
+if (capture) document.body.classList.add('capture');
+
+async function start() {
+  const data = await loadSpikeData();
+  const sample = createHeightSampler(data.grid, data.height);
+  const scene = new THREE.Scene();
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
+  const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 120000);
+  const controls = new MapControls(camera, renderer.domElement); controls.maxPolarAngle = 80 * Math.PI / 180; controls.minDistance = 20; controls.maxDistance = 90000; controls.enableDamping = true; controls.dampingFactor = 0.08;
+  const { sun } = installAtmosphere(scene);
+  const terrain = createTerrain(data.grid, data.height, data.landcover.ok ? data.landcover.value : undefined); scene.add(terrain);
+  const trees = createTreeInstances(data.grid, data.height); scene.add(trees);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshStandardMaterial({ color: '#607f86', roughness: 0.75, metalness: 0.05, transparent: true, opacity: 0.84 })); sea.rotation.x = -Math.PI / 2; sea.position.y = 0; sea.position.z = 10000; sea.name = 'sea'; sea.receiveShadow = true; scene.add(sea);
+  const target = new THREE.Vector3();
+  const frames: number[] = []; let previous = performance.now();
+  const setView = async (name: string) => { const view = VIEWS[name as keyof typeof VIEWS]; if (!view) throw new Error(`Unknown view: ${name}`); const pose = applyView(camera, view, sample(0, 0)); target.set(...pose); controls.target.copy(target); controls.update(); await idle(); };
+  const idle = async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); };
+  await setView('overview');
+  const loading = document.getElementById('loading'); if (loading) loading.remove();
+  installHud({ renderer, camera, target: controls.target, frameTimes: () => frames, instances: trees.count, terrain, sea, onFog: (enabled) => setFogEnabled(scene, enabled) });
+  const missing = [data.landcover.ok ? '' : 'landcover', data.sea.ok ? '' : 'sea'].filter(Boolean);
+  if (missing.length && !capture) { const hud = document.getElementById('hud'); if (hud) hud.insertAdjacentHTML('beforeend', `<div style="color:#ff7f71">missing optional: ${missing.join(', ')}</div>`); }
+  const render = (now: number) => { const dt = now - previous; previous = now; if (dt > 0) frames.push(dt); controls.update(); const clamped = clampAboveTerrain([camera.position.x, camera.position.y, camera.position.z], sample); camera.position.set(...clamped); const above = Math.max(0.5, camera.position.y - sample(camera.position.x, camera.position.z)); camera.near = THREE.MathUtils.clamp(0.05 * above, 0.5, 50); camera.updateProjectionMatrix(); renderer.render(scene, camera); requestAnimationFrame(render); };
+  requestAnimationFrame(render);
+  const api = { ready: Promise.resolve(), views: () => Object.keys(VIEWS), setView, idle, measure: async (ms: number): Promise<FrameMetrics> => { const start = frames.length; await new Promise((resolve) => setTimeout(resolve, ms)); const summary = summarizeFrameTimes(frames.slice(start)); return { ...summary, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, instances: trees.count }; } };
+  installVisualCheck(api);
+  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+}
+
+start().catch((error) => { const loading = document.getElementById('loading'); if (loading) loading.textContent = `Unable to load terrain: ${error instanceof Error ? error.message : String(error)}`; console.error(error); });
