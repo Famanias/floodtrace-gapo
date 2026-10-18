@@ -23,7 +23,7 @@ Milestone 0 needs one reproducible Three.js scene that can be judged against the
 | oblique | [reference/oblique.png](../visual-checks/reference/oblique.png) | [m0/oblique.png](../visual-checks/m0/oblique.png) | [m0/oblique-compare.png](../visual-checks/m0/oblique-compare.png) |
 | close | [reference/close.png](../visual-checks/reference/close.png) | [m0/close.png](../visual-checks/m0/close.png) | [m0/close-compare.png](../visual-checks/m0/close-compare.png) |
 
-The six-round log is in [m0/iterations.md](../visual-checks/m0/iterations.md). The final metrics source is [metrics-1920x1080.json](../visual-checks/m0/metrics-1920x1080.json).
+The seven-round log is in [m0/iterations.md](../visual-checks/m0/iterations.md). The final metrics source is [metrics-1920x1080.json](../visual-checks/m0/metrics-1920x1080.json).
 
 ### 1920×1080 performance metrics
 
