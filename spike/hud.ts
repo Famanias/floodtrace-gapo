@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { cameraToView } from '../src/geo/view';
 import { summarizeFrameTimes } from '../src/devtools/visualCheck';
 
@@ -10,7 +10,8 @@ export interface HudOptions {
 export function installHud(options: HudOptions): void {
   const el = document.getElementById('hud'); if (!el) return;
   const toggles = ['terrain', 'buildings', 'vegetation', 'roads', 'sea', 'streams / basins', 'post-processing', 'AO', 'fog'];
-  el.innerHTML = `<div class="hud-title">FLOODTRACE · VISUAL SPIKE</div><div id="hud-metrics"></div><div id="hud-view"></div><div class="hud-toggles">${toggles.map((name) => { const disabled = name === 'post-processing' || name === 'AO'; const suffix = disabled ? ' (unavailable)' : ''; return `<label><input type="checkbox" data-toggle="${name}" ${disabled ? 'disabled' : 'checked'}> ${name}${suffix}</label>`; }).join('')}</div><label style="display:block;margin-top:7px;color:#d7d0c2">flood depth <input id="flood-depth" type="range" min="0" max="15" step="0.1" value="0"> <output id="flood-value">0.0 m</output></label>`;
+  const initialFlood = THREE.MathUtils.clamp(options.flood.position.y, 0, 15);
+  el.innerHTML = `<div class="hud-title">FLOODTRACE · VISUAL SPIKE</div><div id="hud-metrics"></div><div id="hud-view"></div><div class="hud-toggles">${toggles.map((name) => { const disabled = name === 'post-processing' || name === 'AO'; const suffix = disabled ? ' (unavailable)' : ''; return `<label><input type="checkbox" data-toggle="${name}" ${disabled ? 'disabled' : 'checked'}> ${name}${suffix}</label>`; }).join('')}</div><label style="display:block;margin-top:7px;color:#d7d0c2">flood depth <input id="flood-depth" type="range" min="0" max="15" step="0.1" value="${initialFlood}"> <output id="flood-value">${initialFlood.toFixed(1)} m</output></label>`;
   const targetFor = (name: string): THREE.Object3D | undefined => ({ terrain: options.terrain, buildings: options.buildings, vegetation: options.vegetation, roads: options.roads, sea: options.sea, 'streams / basins': options.overlays }[name]);
   for (const name of toggles) el.querySelector(`[data-toggle="${name}"]`)?.addEventListener('change', (event) => { const object = targetFor(name); if (object) object.visible = (event.target as HTMLInputElement).checked; });
   el.querySelector('[data-toggle="fog"]')?.addEventListener('change', (event) => options.onFog((event.target as HTMLInputElement).checked));

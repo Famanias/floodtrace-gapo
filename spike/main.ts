@@ -32,7 +32,8 @@ async function start() {
   const [buildings, roads, overlays] = await Promise.all([loadBuildings(), createRoads(sample, data.grid), createOverlays(sample)]);
   scene.add(buildings, roads, overlays);
   const sea = createSea(data.sea.ok ? data.sea.value : undefined, Math.floor(data.grid.width), Math.floor(data.grid.height)); scene.add(sea);
-  const flood = createFloodPlane(0); scene.add(flood);
+  // Keep a shallow flood visible in the default capture state; the HUD slider can still set it to 0.
+  const flood = createFloodPlane(2); scene.add(flood);
   const target = new THREE.Vector3();
   const frames: number[] = []; let previous = performance.now();
   const setView = async (name: string) => { const view = VIEWS[name as keyof typeof VIEWS]; if (!view) throw new Error(`Unknown view: ${name}`); const pose = applyView(camera, view, sample(0, 0)); target.set(...pose); controls.target.copy(target); controls.update(); await idle(); };

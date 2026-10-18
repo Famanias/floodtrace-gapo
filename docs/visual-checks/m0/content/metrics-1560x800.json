@@ -6,27 +6,27 @@
   },
   "views": {
     "overview": {
-      "fpsAvg": 178.6106726869518,
-      "fpsP5": 178.57142857141696,
-      "frameMsP95": 5.600000000000364,
-      "drawCalls": 1380,
-      "triangles": 5560258,
+      "fpsAvg": 178.8104609114339,
+      "fpsP5": 175.43859649126165,
+      "frameMsP95": 5.699999999998909,
+      "drawCalls": 1381,
+      "triangles": 9847500,
       "instances": 140294
     },
     "oblique": {
-      "fpsAvg": 180.00919025832619,
+      "fpsAvg": 180.01278670183018,
       "fpsP5": 178.57142857135898,
       "frameMsP95": 5.600000000002183,
-      "drawCalls": 935,
-      "triangles": 4581520,
+      "drawCalls": 936,
+      "triangles": 7933982,
       "instances": 158101
     },
     "close": {
-      "fpsAvg": 180.00559395852474,
+      "fpsAvg": 180.00919025832604,
       "fpsP5": 178.57142857135898,
       "frameMsP95": 5.600000000002183,
-      "drawCalls": 738,
-      "triangles": 4319704,
+      "drawCalls": 739,
+      "triangles": 7542666,
       "instances": 178749
     }
   }

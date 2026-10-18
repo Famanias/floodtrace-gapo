@@ -11,7 +11,7 @@ function buildingMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRoofNormal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoofNormal = normalize(mat3(modelMatrix) * objectNormal);');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRoofNormal;').replace('vec4 diffuseColor = vec4( diffuse, opacity );', "vec4 diffuseColor = vec4( diffuse, opacity ); float roof = step(0.7, dot(normalize(vRoofNormal), vec3(0.0,1.0,0.0))); float h = fract(sin(dot(diffuseColor.rgb, vec3(12.9898,78.233,37.719))) * 43758.5453); vec3 roofColor = h < 0.33 ? vec3(0.557,0.353,0.267) : (h < 0.66 ? vec3(0.49,0.51,0.525) : vec3(0.608,0.416,0.333)); diffuseColor.rgb = mix(diffuseColor.rgb, roofColor, roof);");
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRoofNormal;').replace('#include <color_fragment>', '#include <color_fragment>\nfloat roof = step(0.7, dot(normalize(vRoofNormal), vec3(0.0,1.0,0.0))); float h = fract(sin(dot(vColor.rgb, vec3(12.9898,78.233,37.719))) * 43758.5453); vec3 roofColor = h < 0.33 ? vec3(0.557,0.353,0.267) : (h < 0.66 ? vec3(0.49,0.51,0.525) : vec3(0.608,0.416,0.333)); diffuseColor.rgb = mix(diffuseColor.rgb, roofColor, roof);');
   };
   return material;
 }

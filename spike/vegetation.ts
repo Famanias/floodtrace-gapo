@@ -13,26 +13,33 @@ export function visibleCountForDistance(total: number, distanceM: number): numbe
   return Math.max(0, Math.floor(total * factor));
 }
 
-function colourGeometry(geometry: THREE.BufferGeometry, top: THREE.Color, bottom: THREE.Color): THREE.BufferGeometry {
-  geometry.computeBoundingBox();
-  const box = geometry.boundingBox ?? new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0));
-  const pos = geometry.getAttribute('position'); const colors = new Float32Array(pos.count * 3); const c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { const t = THREE.MathUtils.clamp((pos.getY(i) - box.min.y) / Math.max(0.001, box.max.y - box.min.y), 0, 1); c.copy(bottom).lerp(top, t); colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b; }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3)); return geometry;
+function assemble(parts: Array<{ geometry: THREE.BufferGeometry; color: (y: number) => THREE.Color }>): THREE.BufferGeometry {
+  const positions: number[] = []; const indices: number[] = []; const colors: number[] = []; let offset = 0;
+  for (const part of parts) {
+    const source = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry; const position = source.getAttribute('position');
+    for (let i = 0; i < position.count; i++) { const y = position.getY(i); positions.push(position.getX(i), y, position.getZ(i)); const color = part.color(y); colors.push(color.r, color.g, color.b); indices.push(offset + i); }
+    offset += position.count;
+  }
+  const result = new THREE.BufferGeometry(); result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); result.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); result.setIndex(indices); result.computeVertexNormals(); result.computeBoundingSphere(); return result;
+}
+
+function canopyColor(y: number, min: number, max: number): THREE.Color {
+  return new THREE.Color('#424327').lerp(new THREE.Color('#656437'), THREE.MathUtils.clamp((y - min) / Math.max(0.001, max - min), 0, 1));
 }
 
 export function createSpeciesGeometries(): Record<Species, THREE.BufferGeometry> {
-  const broadleaf = colourGeometry(new THREE.ConeGeometry(4.5, 12, 8), new THREE.Color('#656437'), new THREE.Color('#424327'));
-  broadleaf.translate(0, 8, 0); // 16 triangles
-  const palm = colourGeometry(new THREE.ConeGeometry(5, 16, 10), new THREE.Color('#656437'), new THREE.Color('#424327')); palm.translate(0, 10, 0); // 20 triangles
-  const shrub = colourGeometry(new THREE.IcosahedronGeometry(4, 0), new THREE.Color('#656437'), new THREE.Color('#424327')); shrub.translate(0, 3, 0); // 20 triangles
+  const trunk = new THREE.Color('#5a4630');
+  const broadleafCanopy = new THREE.ConeGeometry(4.5, 8, 6); broadleafCanopy.translate(0, 9, 0);
+  const broadleaf = assemble([{ geometry: new THREE.CylinderGeometry(0.7, 0.9, 8, 6), color: () => trunk }, { geometry: broadleafCanopy, color: (y) => canopyColor(y, 5, 13) }]); // 24 + 12 = 36 triangles
+  const palmCanopy = new THREE.ConeGeometry(5, 8, 8); palmCanopy.translate(0, 14, 0);
+  const palm = assemble([{ geometry: new THREE.CylinderGeometry(0.35, 0.55, 12, 6), color: () => trunk }, { geometry: palmCanopy, color: (y) => canopyColor(y, 10, 18) }]); // 24 + 16 = 40 triangles
+  const shrubCanopy = new THREE.ConeGeometry(2.5, 3, 3); shrubCanopy.translate(0, 2.5, 0);
+  const shrub = assemble([{ geometry: new THREE.CylinderGeometry(0.35, 0.45, 2, 3), color: () => trunk }, { geometry: shrubCanopy, color: (y) => canopyColor(y, 1, 4) }]); // 12 + 6 = 18 triangles
   return { 0: broadleaf, 1: palm, 2: shrub };
 }
 
 function materialForSpecies(species: Species): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  if (species === 1) material.color.set('#5a4630');
-  return material;
+  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, name: 'vegetation-' + species });
 }
 
 export function buildVegetation(

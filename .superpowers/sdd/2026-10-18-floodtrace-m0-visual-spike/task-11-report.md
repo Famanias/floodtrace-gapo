@@ -26,3 +26,11 @@ Implemented the content layer spike in the isolated FloodTrace worktree.
 - Three.js reports the existing PCFSoftShadowMap deprecation warning; it falls back to PCFShadowMap.
 - The sea shader uses the sea raster bytes as its height texture and derives animated normal noise procedurally.
 
+
+## Review fixes
+
+- The default flood plane is now set to 2 m so automated capture mode (which hides the HUD) includes flood water. The HUD slider initializes from that value and continues to support 0–15 m, including hiding the plane at 0.
+- Procedural broadleaf, palm, and shrub models now combine explicit low-poly trunk cylinders colored `#5a4630` with canopy cones using the `#656437` to `#424327` vertex color ramp. Triangle counts remain within 40, 60, and 20 respectively.
+- Building roof selection now runs after `color_fragment`, hashing `vColor.rgb` so roof variation derives from the GLB `COLOR_0` vertex colors.
+- Coincident basin outlet labels and markers receive deterministic rank offsets so all named basins remain readable.
+- Re-captured and read `docs/visual-checks/m0/content` PNGs after these fixes. Close view reports 178,749 visible instances.
