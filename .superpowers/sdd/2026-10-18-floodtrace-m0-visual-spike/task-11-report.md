@@ -34,3 +34,9 @@ Implemented the content layer spike in the isolated FloodTrace worktree.
 - Building roof selection now runs after `color_fragment`, hashing `vColor.rgb` so roof variation derives from the GLB `COLOR_0` vertex colors.
 - Coincident basin outlet labels and markers receive deterministic rank offsets so all named basins remain readable.
 - Re-captured and read `docs/visual-checks/m0/content` PNGs after these fixes. Close view reports 178,749 visible instances.
+
+## Basin label stacking fix
+
+- Shared outlet markers now remain at the exact source outlet coordinates.
+- Labels use deterministic 185 m horizontal spacing and 34 m vertical spacing, exceeding the 160 m card width so coincident names remain legible in oblique capture.
+- Re-captured and read overview, oblique, and close PNGs under `docs/visual-checks/m0/content`; all four basin names are visible in the oblique view and close instances remain 178,749.
