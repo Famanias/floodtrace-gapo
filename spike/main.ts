@@ -6,8 +6,13 @@ import { loadSpikeData } from './data';
 import { clampAboveTerrain, applyView } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere, setFogEnabled } from './atmosphere';
-import { createTerrain, createTreeInstances } from './terrain';
+import { createTerrain } from './terrain';
 import { installHud } from './hud';
+import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
+import { loadBuildings } from './buildings';
+import { createRoads } from './roads';
+import { createSea, createFloodPlane } from './water';
+import { createOverlays } from './overlays';
 
 const capture = new URLSearchParams(location.search).get('capture') === '1';
 if (capture) document.body.classList.add('capture');
@@ -22,20 +27,24 @@ async function start() {
   const controls = new MapControls(camera, renderer.domElement); controls.maxPolarAngle = 80 * Math.PI / 180; controls.minDistance = 20; controls.maxDistance = 90000; controls.enableDamping = true; controls.dampingFactor = 0.08;
   const { sun } = installAtmosphere(scene);
   const terrain = createTerrain(data.grid, data.height, data.landcover.ok ? data.landcover.value : undefined); scene.add(terrain);
-  const trees = createTreeInstances(data.grid, data.height); scene.add(trees);
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshStandardMaterial({ color: '#607f86', roughness: 0.75, metalness: 0.05, transparent: true, opacity: 0.84 })); sea.rotation.x = -Math.PI / 2; sea.position.y = 0; sea.position.z = 10000; sea.name = 'sea'; sea.receiveShadow = true; scene.add(sea);
+  const vegetationData = await loadVegetation();
+  const vegetation: VegetationBuild = buildVegetation(vegetationData.tiles, vegetationData.instances, data.grid, data.height); scene.add(vegetation.group);
+  const [buildings, roads, overlays] = await Promise.all([loadBuildings(), createRoads(sample, data.grid), createOverlays(sample)]);
+  scene.add(buildings, roads, overlays);
+  const sea = createSea(data.sea.ok ? data.sea.value : undefined, Math.floor(data.grid.width), Math.floor(data.grid.height)); scene.add(sea);
+  const flood = createFloodPlane(0); scene.add(flood);
   const target = new THREE.Vector3();
   const frames: number[] = []; let previous = performance.now();
   const setView = async (name: string) => { const view = VIEWS[name as keyof typeof VIEWS]; if (!view) throw new Error(`Unknown view: ${name}`); const pose = applyView(camera, view, sample(0, 0)); target.set(...pose); controls.target.copy(target); controls.update(); await idle(); };
   const idle = async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); };
   await setView('overview');
   const loading = document.getElementById('loading'); if (loading) loading.remove();
-  installHud({ renderer, camera, target: controls.target, frameTimes: () => frames, instances: trees.count, terrain, sea, onFog: (enabled) => setFogEnabled(scene, enabled) });
+  installHud({ renderer, camera, target: controls.target, frameTimes: () => frames, instances: () => vegetation.meshes.reduce((sum, mesh) => sum + mesh.count, 0), terrain, sea, buildings, vegetation: vegetation.group, roads, overlays, flood, onFog: (enabled) => setFogEnabled(scene, enabled) });
   const missing = [data.landcover.ok ? '' : 'landcover', data.sea.ok ? '' : 'sea'].filter(Boolean);
   if (missing.length && !capture) { const hud = document.getElementById('hud'); if (hud) hud.insertAdjacentHTML('beforeend', `<div style="color:#ff7f71">missing optional: ${missing.join(', ')}</div>`); }
-  const render = (now: number) => { const dt = now - previous; previous = now; if (dt > 0) frames.push(dt); controls.update(); const clamped = clampAboveTerrain([camera.position.x, camera.position.y, camera.position.z], sample); camera.position.set(...clamped); const above = Math.max(0.5, camera.position.y - sample(camera.position.x, camera.position.z)); camera.near = THREE.MathUtils.clamp(0.05 * above, 0.5, 50); camera.updateProjectionMatrix(); renderer.render(scene, camera); requestAnimationFrame(render); };
+  const render = (now: number) => { const dt = now - previous; previous = now; if (dt > 0) frames.push(dt); controls.update(); vegetation.update(camera); const seaMaterial = sea.material as THREE.ShaderMaterial; if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0002; const clamped = clampAboveTerrain([camera.position.x, camera.position.y, camera.position.z], sample); camera.position.set(...clamped); const above = Math.max(0.5, camera.position.y - sample(camera.position.x, camera.position.z)); camera.near = THREE.MathUtils.clamp(0.05 * above, 0.5, 50); camera.updateProjectionMatrix(); renderer.render(scene, camera); requestAnimationFrame(render); };
   requestAnimationFrame(render);
-  const api = { ready: Promise.resolve(), views: () => Object.keys(VIEWS), setView, idle, measure: async (ms: number): Promise<FrameMetrics> => { const start = frames.length; await new Promise((resolve) => setTimeout(resolve, ms)); const summary = summarizeFrameTimes(frames.slice(start)); return { ...summary, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, instances: trees.count }; } };
+  const api = { ready: Promise.resolve(), views: () => Object.keys(VIEWS), setView, idle, measure: async (ms: number): Promise<FrameMetrics> => { const start = frames.length; await new Promise((resolve) => setTimeout(resolve, ms)); const summary = summarizeFrameTimes(frames.slice(start)); return { ...summary, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, instances: vegetation.meshes.reduce((sum, mesh) => sum + mesh.count, 0) }; } };
   installVisualCheck(api);
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 }
