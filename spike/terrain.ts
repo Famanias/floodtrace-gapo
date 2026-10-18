@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import type { GridInfo } from '../src/geo/grid';
 import { cellCenterScene } from '../src/geo/grid';
 
-const PALETTE: Record<number, string> = { 10: '#4f4a30', 20: '#6a6351', 30: '#9a8a68', 40: '#8f875c', 50: '#a39a88', 60: '#b9a37f', 80: '#5d6e6c', 90: '#6f7154', 95: '#44472c' };
-const DEFAULT = '#8a7d5e';
+const PALETTE: Record<number, string> = { 10: '#424327', 20: '#6a6351', 30: '#938570', 40: '#bcab8d', 50: '#af986f', 60: '#bcab8d', 80: '#5d6e6c', 90: '#656437', 95: '#424327' };
+const DEFAULT = '#938570';
 // Scene frame: +X east, +Z south. Azimuth 0° points north (-Z).
-const sunDir = new THREE.Vector3(Math.sin(250 * Math.PI / 180) * Math.cos(32 * Math.PI / 180), Math.sin(32 * Math.PI / 180), -Math.cos(250 * Math.PI / 180) * Math.cos(32 * Math.PI / 180)).normalize();
+const sunDir = new THREE.Vector3(Math.sin(230 * Math.PI / 180) * Math.cos(32 * Math.PI / 180), Math.sin(32 * Math.PI / 180), -Math.cos(230 * Math.PI / 180) * Math.cos(32 * Math.PI / 180)).normalize();
 
 export function createTerrain(grid: GridInfo, heights: Float32Array, landcover?: Uint8Array): THREE.Mesh {
   const width = Math.floor(grid.width); const height = Math.floor(grid.height); const count = width * height;
@@ -35,7 +35,7 @@ export function createTerrain(grid: GridInfo, heights: Float32Array, landcover?:
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldPos = worldPosition.xyz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nfloat valueNoise(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }').replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'float detail = (valueNoise(vWorldPos / 8.0) - 0.5) * 0.08 + (valueNoise(vWorldPos / 40.0) - 0.5) * 0.08;\nvec4 diffuseColor = vec4( diffuse * (1.0 + detail), opacity );').replace('#include <fog_fragment>', '#include <fog_fragment>\nfloat heightFog = exp(-0.0015 * max(vWorldPos.y, 0.0));\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor * heightFog);');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nfloat valueNoise(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }').replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'float detail = (valueNoise(vWorldPos / 8.0) - 0.5) * 0.08 + (valueNoise(vWorldPos / 40.0) - 0.5) * 0.08;\nvec4 diffuseColor = vec4( diffuse * (1.0 + detail), opacity );').replace('#include <fog_fragment>', '#include <fog_fragment>\nfloat heightFog = exp(-0.0004 * max(vWorldPos.y, 0.0));\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor * heightFog);');
   };
   const mesh = new THREE.Mesh(geometry, material); mesh.name = 'terrain'; mesh.receiveShadow = true; mesh.castShadow = false;
   return mesh;
