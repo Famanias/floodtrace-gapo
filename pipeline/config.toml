@@ -30,18 +30,21 @@ outlets_report_top_n = 12
 id = "kalaklan"
 name = "Kalaklan River"
 waterway_name = "Kalaklan River"
+outlet_lonlat = [120.272246, 14.827308]
 
 [[basins]]
 id = "santa-rita"
 name = "Santa Rita River"
 waterway_name = "Santa Rita River"
+outlet_lonlat = [120.308560, 14.864047]
 
 [[basins]]
 id = "mabayuan"
 name = "Mabayuan River"
 waterway_name = "Mabayuan River"
+outlet_lonlat = [120.305541, 14.905200]
 
 [[basins]]
 id = "outlet-2"
 name = "Matain River"
-outlet_lonlat = [120.247707, 14.851402]
+outlet_lonlat = [120.304140, 14.928216]

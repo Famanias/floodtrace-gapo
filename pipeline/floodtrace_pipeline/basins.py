@@ -230,11 +230,20 @@ def _load_configured_pour_points(cfg: dict, waterways: gpd.GeoDataFrame, streams
     shape = streams.shape
     specs: list[dict] = []
     pour_points: list[tuple[int, int]] = []
+    used_points: set[tuple[int, int]] = set()
+    to_ll = Transformer.from_crs(profile.get("crs") or "EPSG:32651", "EPSG:4326", always_xy=True)
     for index, spec in enumerate(basins_cfg):
         item = dict(spec)
         if "outlet_lonlat" in item:
             lonlat = [float(item["outlet_lonlat"][0]), float(item["outlet_lonlat"][1])]
-            point = _to_grid_rc(lonlat[0], lonlat[1], profile, shape, clip=True)
+            configured_point = _to_grid_rc(lonlat[0], lonlat[1], profile, shape, clip=True)
+            try:
+                # Explicit outlets are anchors, not arbitrary cells: snap to
+                # the nearest high-accumulation stream cell so every named
+                # basin has a real drainage pour point.
+                point = snap_pour_point([configured_point], streams, accum, radius_cells=5)
+            except ValueError as error:
+                raise RuntimeError(f"configured outlet for {item.get('id', index)!r} is not near a stream") from error
         else:
             waterway_name = item.get("waterway_name")
             endpoints = _merged_waterway_endpoints(waterways, str(waterway_name))
@@ -242,10 +251,12 @@ def _load_configured_pour_points(cfg: dict, waterways: gpd.GeoDataFrame, streams
             if not endpoint_rc:
                 raise RuntimeError(f"no OSM geometry found for waterway {waterway_name!r}")
             point = snap_pour_point(endpoint_rc, streams, accum, radius_cells=5)
-            x, y = xy(profile["transform"], point[0], point[1], offset="center")
-            to_ll = Transformer.from_crs(profile.get("crs") or "EPSG:32651", "EPSG:4326", always_xy=True)
-            lon, lat = to_ll.transform(x, y)
-            lonlat = [round(float(lon), 6), round(float(lat), 6)]
+        if point in used_points:
+            raise RuntimeError(f"basin {item.get('id', index)!r} resolves to duplicate pour point {point}")
+        used_points.add(point)
+        x, y = xy(profile["transform"], point[0], point[1], offset="center")
+        lon, lat = to_ll.transform(x, y)
+        lonlat = [round(float(lon), 6), round(float(lat), 6)]
         item["index"] = index
         item["outlet_rc"] = point
         item["outlet_lonlat_resolved"] = lonlat
@@ -280,6 +291,12 @@ def basins(cfg: dict | None = None) -> None:
         index = int(spec["index"])
         upstream = upstream_mask(pointer, point)
         upstream_land = upstream & ~sea
+        region_cells = int(np.count_nonzero(index_raster == index))
+        if not np.any(upstream_land) or region_cells <= 0:
+            raise RuntimeError(
+                f"basin {spec.get('id', index)!r} has no non-sea cells "
+                f"(pour point {point}, raster cells {region_cells})"
+            )
         area = contributing_area_km2(accum, point, grid.cell)
         cn = curve_number(landcover, upstream_land)
         touches_edge = bool(upstream_land[0].any() or upstream_land[-1].any() or upstream_land[:, 0].any() or upstream_land[:, -1].any())

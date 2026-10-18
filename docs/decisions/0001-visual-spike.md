@@ -37,18 +37,18 @@ The target is 60 fps, the floor is 30 fps P5, the draw-call budget is below 300,
 
 ### OSM coverage
 
-The [OSM coverage report](../../pipeline/reports/osm-coverage.json) contains 213 tiles. 210 tiles have non-zero building footprint coverage, totalling 7.389845 km² of footprints and 20.0124 km² of built-up area. Five tiles are explicit gaps: `(-3, 4)`, `(-3, 5)`, `(-2, 4)`, `(-1, 4)`, and `(1, 3)`. Coverage is therefore documented but not complete.
+The [OSM coverage report](../../pipeline/reports/osm-coverage.json) contains 213 tiles. 210 tiles have non-zero building footprint coverage, totalling 7.389845 km² of footprints and 20.0124 km² of built-up area. Five tiles are explicit gaps: `(-3, 4)`, `(-3, 5)`, `(-2, 4)`, `(-1, 4)`, and `(1, 3)`. M0 keeps those gaps explicit and uses terrain/material coverage beneath them; Plans 3–4 own any OSM fill and must rerun the asset and visual checks if the tiles are populated.
 
 ### Basin set
 
-The [basin manifest](../../public/data/hydro/basins.json) contains four selected, non-edge-touching basins:
+The [basin manifest](../../public/data/hydro/basins.json) contains four selected, non-edge-touching basins. Named-waterway endpoints are anchored to distinct high-accumulation stream cells before rasterization; the stage now fails if an outlet duplicates another or produces an empty land region.
 
 | index | id | name | outlet (lon, lat) | area (km²) | curve number | touches edge |
 |---:|---|---|---|---:|---:|---|
-| 0 | `kalaklan` | Kalaklan River | 120.284542, 14.846421 | 87.3819 | 72.05 | no |
-| 1 | `santa-rita` | Santa Rita River | 120.284542, 14.846421 | 87.3819 | 72.05 | no |
-| 2 | `mabayuan` | Mabayuan River | 120.284542, 14.846421 | 87.3819 | 72.05 | no |
-| 3 | `outlet-2` | Matain River | 120.247707, 14.851402 | 30.6342 | 71.62 | no |
+| 0 | `kalaklan` | Kalaklan River | 120.272246, 14.827308 | 89.4321 | 72.31 | no |
+| 1 | `santa-rita` | Santa Rita River | 120.307168, 14.864030 | 64.8486 | 71.45 | no |
+| 2 | `mabayuan` | Mabayuan River | 120.305001, 14.903839 | 2.3796 | 71.41 | no |
+| 3 | `outlet-2` | Matain River | 120.302760, 14.927116 | 3.0771 | 70.23 | no |
 
 ### Final hero `ViewSpec` values
 
