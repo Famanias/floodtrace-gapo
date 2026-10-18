@@ -1,8 +1,8 @@
 [area]
 west = 120.22
-south = 14.78
+south = 14.75
 east = 120.38
-north = 14.92
+north = 14.95
 origin_lon = 120.2865
 origin_lat = 14.8386
 crs = "EPSG:32651"
@@ -25,3 +25,23 @@ breach_max_dist_cells = 10
 tidal_reach_m = 2500.0
 tidal_max_elev_m = 6.0
 outlets_report_top_n = 12
+
+[[basins]]
+id = "kalaklan"
+name = "Kalaklan River"
+waterway_name = "Kalaklan River"
+
+[[basins]]
+id = "santa-rita"
+name = "Santa Rita River"
+waterway_name = "Santa Rita River"
+
+[[basins]]
+id = "mabayuan"
+name = "Mabayuan River"
+waterway_name = "Mabayuan River"
+
+[[basins]]
+id = "outlet-2"
+name = "Matain River"
+outlet_lonlat = [120.247707, 14.851402]

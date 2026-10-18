@@ -7,7 +7,7 @@ def study_grid() -> Grid:
 
 def test_grid_matches_study_area():
     g = study_grid()
-    assert (g.west, g.north, g.cell, g.width, g.height) == (200700.0, 1651350.0, 30.0, 582, 524)
+    assert (g.west, g.north, g.cell, g.width, g.height) == (200670.0, 1654680.0, 30.0, 584, 746)
 
 def test_origin_utm():
     e, n = lonlat_to_utm(120.2865, 14.8386)
@@ -24,7 +24,7 @@ def test_cell_center_convention():
 
 def test_refined_grid_keeps_edges():
     r = study_grid().refined(3)
-    assert (r.cell, r.width, r.height, r.west, r.north) == (10.0, 1746, 1572, 200700.0, 1651350.0)
+    assert (r.cell, r.width, r.height, r.west, r.north) == (10.0, 1752, 2238, 200670.0, 1654680.0)
 
 def test_lonlat_roundtrip():
     lon, lat = utm_to_lonlat(*lonlat_to_utm(120.30, 14.85))
@@ -35,3 +35,4 @@ def test_grid_json_keys(tmp_path):
     data = json.loads((tmp_path / "grid.json").read_text())
     assert set(data) == {"crs", "cellSize", "width", "height", "west", "north", "originE", "originN", "originLonLat", "boundsLonLat"}
     assert data["originLonLat"] == [120.2865, 14.8386]
+
