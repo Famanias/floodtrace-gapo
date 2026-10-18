@@ -11,14 +11,48 @@ export async function loadOptional<T>(url: string, read: (r: Response) => Promis
   }
 }
 
+function rasterCount(grid: GridInfo): number {
+  const width = Math.floor(grid.width);
+  const height = Math.floor(grid.height);
+  if (width <= 0 || height <= 0 || width !== grid.width || height !== grid.height) {
+    throw new Error('grid dimensions must be positive integers');
+  }
+  return width * height;
+}
+
+async function readExactRasterBytes(response: Response, expected: number, label: string): Promise<Uint8Array> {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength !== expected) throw new Error(`${label} length ${bytes.byteLength} does not match grid ${expected}`);
+  return bytes;
+}
+
+async function readExactRasterFloats(response: Response, expected: number, label: string): Promise<Float32Array> {
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength !== expected * Float32Array.BYTES_PER_ELEMENT) {
+    throw new Error(`${label} length ${buffer.byteLength} does not match grid ${expected * Float32Array.BYTES_PER_ELEMENT} bytes`);
+  }
+  const values = new Float32Array(buffer);
+  if (!values.every(Number.isFinite)) throw new Error(`${label} contains non-finite values`);
+  return values;
+}
+
+async function readSeaMask(response: Response, expected: number): Promise<Uint8Array> {
+  const bytes = await readExactRasterBytes(response, expected, 'sea mask');
+  for (const value of bytes) if (value !== 0 && value !== 1) throw new Error('sea mask contains values other than 0 or 1');
+  return bytes;
+}
+
 export async function loadSpikeData() {
   const gridResult = await loadOptional('/data/grid.json', (r) => r.json().then(parseGrid));
   if (!gridResult.ok) throw new Error(gridResult.error);
+  const expected = rasterCount(gridResult.value);
   const [height, landcover, sea] = await Promise.all([
-    loadOptional('/data/terrain/height.f32', async (r) => new Float32Array(await r.arrayBuffer())),
-    loadOptional('/data/terrain/landcover.u8', async (r) => new Uint8Array(await r.arrayBuffer())),
-    loadOptional('/data/terrain/sea.u8', async (r) => new Uint8Array(await r.arrayBuffer())),
+    loadOptional('/data/terrain/height.f32', (r) => readExactRasterFloats(r, expected, 'height raster')),
+    loadOptional('/data/terrain/landcover.u8', (r) => readExactRasterBytes(r, expected, 'landcover raster')),
+    loadOptional('/data/terrain/sea.u8', (r) => readSeaMask(r, expected)),
   ]);
   if (!height.ok) throw new Error(height.error);
   return { grid: gridResult.value as GridInfo, height: height.value, landcover, sea };
 }
+
+export { rasterCount, readExactRasterBytes, readExactRasterFloats, readSeaMask };

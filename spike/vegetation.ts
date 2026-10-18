@@ -7,6 +7,34 @@ export type VegetationInstance = [x: number, y: number, z: number, scale: number
 export interface VegetationTile { tx: number; tz: number; start: number; count: number; minX: number; minZ: number; maxX: number; maxZ: number }
 export interface VegetationBuild { group: THREE.Group; meshes: THREE.InstancedMesh[]; update: (camera: THREE.Camera) => number; }
 
+function isFiniteNumber(value: unknown): value is number { return typeof value === 'number' && Number.isFinite(value); }
+
+/** Validate the JSON index and binary record count before building GPU meshes. */
+export function validateVegetationAssets(rawTiles: unknown, instances: Float32Array): { tiles: VegetationTile[]; instances: Float32Array } {
+  if (!Array.isArray(rawTiles) || rawTiles.length === 0) throw new Error('vegetation index is empty or malformed');
+  const tiles = rawTiles.map((raw, index) => {
+    if (typeof raw !== 'object' || raw === null) throw new Error(`vegetation tile ${index} is malformed`);
+    const value = raw as Record<string, unknown>;
+    const integerKeys = ['tx', 'tz', 'start', 'count'];
+    if (integerKeys.some((key) => typeof value[key] !== 'number' || !Number.isInteger(value[key]) || (key === 'start' || key === 'count') && (value[key] as number) < 0)) {
+      throw new Error(`vegetation tile ${index} has invalid index fields`);
+    }
+    const bounds = ['minX', 'minZ', 'maxX', 'maxZ'];
+    if (bounds.some((key) => !isFiniteNumber(value[key]))) throw new Error(`vegetation tile ${index} has invalid bounds`);
+    if ((value.minX as number) > (value.maxX as number) || (value.minZ as number) > (value.maxZ as number)) throw new Error(`vegetation tile ${index} has inverted bounds`);
+    return value as unknown as VegetationTile;
+  });
+  const ordered = [...tiles].sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  for (const tile of ordered) {
+    if (tile.start !== cursor) throw new Error(`vegetation index has a gap or overlap at record ${tile.start}`);
+    cursor += tile.count;
+  }
+  if (cursor <= 0 || instances.length !== cursor * 6) throw new Error(`vegetation binary length ${instances.length} does not match ${cursor * 6} records`);
+  if (!instances.every(Number.isFinite)) throw new Error('vegetation binary contains non-finite values');
+  return { tiles, instances };
+}
+
 export function visibleCountForDistance(total: number, distanceM: number): number {
   if (total <= 0) return 0;
   const factor = distanceM <= 2500 ? 1 : distanceM <= 5000 ? 0.5 : 0.2;
@@ -67,8 +95,11 @@ export function buildVegetation(
 
 export async function loadVegetation(): Promise<{ tiles: VegetationTile[]; instances: Float32Array }> {
   const [indexResponse, dataResponse] = await Promise.all([fetch('/data/vegetation/index.json'), fetch('/data/vegetation/trees.f32')]);
-  if (!indexResponse.ok || !dataResponse.ok) throw new Error('Unable to load vegetation assets');
-  return { tiles: await indexResponse.json() as VegetationTile[], instances: new Float32Array(await dataResponse.arrayBuffer()) };
+  if (!indexResponse.ok) throw new Error(`vegetation index ${indexResponse.status}`);
+  if (!dataResponse.ok) throw new Error(`vegetation binary ${dataResponse.status}`);
+  const rawTiles = await indexResponse.json();
+  const instances = new Float32Array(await dataResponse.arrayBuffer());
+  return validateVegetationAssets(rawTiles, instances);
 }
 
 export { createHeightSampler };

@@ -8,6 +8,10 @@ export interface HudOptions {
   postProcessingEnabled: boolean; aoEnabled: boolean; layerStatus?: () => Record<string, string>;
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
+}
+
 export function installHud(options: HudOptions): void {
   const el = document.getElementById('hud'); if (!el) return;
   const toggles = ['terrain', 'buildings', 'vegetation', 'roads', 'sea', 'streams / basins', 'post-processing', 'AO', 'fog'];
@@ -25,7 +29,7 @@ export function installHud(options: HudOptions): void {
   el.querySelector('[data-toggle="fog"]')?.addEventListener('change', (event) => options.onFog((event.target as HTMLInputElement).checked));
   const floodInput = el.querySelector('#flood-depth') as HTMLInputElement; const floodValue = el.querySelector('#flood-value') as HTMLOutputElement; floodInput.addEventListener('input', () => { const value = Number(floodInput.value); options.flood.position.y = value; options.flood.visible = value > 0; floodValue.value = `${value.toFixed(1)} m`; });
   const metrics = el.querySelector('#hud-metrics') as HTMLElement; const view = el.querySelector('#hud-view') as HTMLElement; const layers = el.querySelector('#hud-layers') as HTMLElement;
-  const update = () => { const info = options.renderer.info; const summary = summarizeFrameTimes(options.frameTimes().slice(-120)); metrics.textContent = `fps ${summary.fpsAvg.toFixed(1)} (P5 ${summary.fpsP5.toFixed(1)}) · draw ${info.render.calls} · triangles ${info.render.triangles} · instances ${options.instances()}`; const v = cameraToView([options.camera.position.x, options.camera.position.y, options.camera.position.z], [options.target.x, options.target.y, options.target.z]); view.textContent = `${v.target[0].toFixed(5)}, ${v.target[1].toFixed(5)} · ${v.distance.toFixed(0)} m · pitch ${v.pitchDeg.toFixed(1)}° · bearing ${v.bearingDeg.toFixed(1)}°`; const status = options.layerStatus?.() ?? {}; layers.textContent = Object.entries(status).map(([name, value]) => `${name}: ${value}`).join(' · '); requestAnimationFrame(update); };
+  const update = () => { const info = options.renderer.info; const summary = summarizeFrameTimes(options.frameTimes().slice(-120)); metrics.textContent = `fps ${summary.fpsAvg.toFixed(1)} (P5 ${summary.fpsP5.toFixed(1)}) · draw ${info.render.calls} · triangles ${info.render.triangles} · instances ${options.instances()}`; const v = cameraToView([options.camera.position.x, options.camera.position.y, options.camera.position.z], [options.target.x, options.target.y, options.target.z]); view.textContent = `${v.target[0].toFixed(5)}, ${v.target[1].toFixed(5)} · ${v.distance.toFixed(0)} m · pitch ${v.pitchDeg.toFixed(1)}° · bearing ${v.bearingDeg.toFixed(1)}°`; const status = options.layerStatus?.() ?? {}; layers.innerHTML = Object.entries(status).map(([name, value]) => { const failed = /^(missing|error)\b/i.test(value.trim()); return `<span class="${failed ? 'layer-status-error' : 'layer-status-ok'}">${escapeHtml(name)}: ${escapeHtml(value)}</span>`; }).join(' · '); requestAnimationFrame(update); };
   update();
 }
 
