@@ -19,7 +19,7 @@ Implemented Task 12 in the isolated worktree at `C:\Users\PC\.codex\worktrees\fl
 
 ## TDD evidence
 
-The new test was run before implementing `tuning.ts` and failed because `./tuning` did not exist. After the helpers were added, the focused test passed with 2 test files/2 tests in the focused command (the file contains two assertions grouped by behavior). The complete suite later passed with 11 files and 21 tests.
+The new test was run before implementing `tuning.ts` and failed because `./tuning` did not exist. After the helpers were added, the focused test passed with 1 test file/2 tests in the focused command (the file contains two assertions grouped by behavior). The complete suite later passed with 11 files and 21 tests.
 
 ## Visual iteration evidence
 
