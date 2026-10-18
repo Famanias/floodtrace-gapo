@@ -13,6 +13,8 @@ The HUD now receives the actual postprocessing/AO state. In the final spike both
 
 The resilience follow-up validates every optional asset before it is marked loaded. Terrain byte rasters must match the grid exactly; heights must be finite; sea masks must contain only 0/1. Building indexes reject empty, unsafe, or inverted tiles, and any failed/empty GLB set reports an error. Vegetation indexes enforce contiguous tile ranges and exact six-float records. Roads, streams, and basin manifests reject empty or malformed GeoJSON/JSON and require finite drawable coordinates. Failed statuses are escaped for the HUD and styled red so malformed assets cannot silently appear as loaded.
 
+The building validator permits signed `tx`/`tz` tile coordinates (the production index includes `b_-8_-11.glb` and other negative tiles) while keeping `count` and `triangles` nonnegative. A regression test covers the signed-coordinate case.
+
 The sea shader now uses two aligned textures. `sea.u8` is only a coverage mask, while `height.f32` is uploaded as a float bathymetry texture for the shallow/deep gradient. The shader inverts the V coordinate to map north-to-south raster rows onto the rotated `PlaneGeometry`, discards non-sea cells, and sizes/centres the plane from the shared grid bounds. The focused `spike/water.test.ts` test verifies texture types, mask discard, V inversion, and grid-sized geometry.
 
 ## Basin regeneration

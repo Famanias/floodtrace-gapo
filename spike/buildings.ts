@@ -16,7 +16,10 @@ export function validateBuildingTiles(rawTiles: unknown): BuildingTile[] {
     if (typeof value.file !== 'string' || !/^[A-Za-z0-9._-]+\.glb$/.test(value.file) || value.file !== value.file.split(/[\\/]/).pop()) {
       throw new Error(`building tile ${index} has an unsafe file name`);
     }
-    for (const key of ['tx', 'tz', 'count', 'triangles']) {
+    for (const key of ['tx', 'tz']) {
+      if (typeof value[key] !== 'number' || !Number.isInteger(value[key])) throw new Error(`building tile ${index} has invalid ${key}`);
+    }
+    for (const key of ['count', 'triangles']) {
       if (typeof value[key] !== 'number' || !Number.isInteger(value[key]) || (value[key] as number) < 0) throw new Error(`building tile ${index} has invalid ${key}`);
     }
     for (const key of ['minX', 'minZ', 'maxX', 'maxZ']) if (!isFiniteNumber(value[key])) throw new Error(`building tile ${index} has invalid bounds`);
