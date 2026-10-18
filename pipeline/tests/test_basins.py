@@ -1,5 +1,8 @@
 import numpy as np
+import pytest
+from rasterio.transform import from_origin
 from floodtrace_pipeline.basins import basin_index_raster, snap_pour_point, curve_number, contributing_area_km2
+from floodtrace_pipeline.basins import _load_configured_pour_points
 
 def test_basin_index_nested():
     p = np.array([[8, 32], [8, 32], [8, 32], [8, 32]]); sea = np.zeros((4, 2), bool); sea[:, 1] = True
@@ -21,3 +24,26 @@ def test_curve_number_area_weighted():
 
 def test_contributing_area_uses_accumulation():
     assert contributing_area_km2(np.array([[1111.0]]), (0, 0), cell=30.0) == 0.9999
+
+def test_configured_outlets_are_snapped_to_distinct_stream_cells():
+    streams = np.zeros((20, 20), dtype=bool); streams[5, 5] = True; streams[14, 14] = True
+    accum = np.zeros((20, 20), dtype=float); accum[5, 5] = 12; accum[14, 14] = 8
+    profile = {"crs": "EPSG:4326", "transform": from_origin(0, 20, 1, 1)}
+    cfg = {"basins": [
+        {"id": "north", "name": "North", "outlet_lonlat": [5.5, 14.5]},
+        {"id": "south", "name": "South", "outlet_lonlat": [14.5, 5.5]},
+    ]}
+    specs, points = _load_configured_pour_points(cfg, None, streams, accum, profile)
+    assert points == [(5, 5), (14, 14)]
+    assert specs[0]["outlet_lonlat_resolved"] != specs[1]["outlet_lonlat_resolved"]
+
+def test_configured_outlets_reject_duplicate_stream_cells():
+    streams = np.zeros((20, 20), dtype=bool); streams[5, 5] = True
+    accum = np.zeros((20, 20), dtype=float); accum[5, 5] = 12
+    profile = {"crs": "EPSG:4326", "transform": from_origin(0, 20, 1, 1)}
+    cfg = {"basins": [
+        {"id": "north", "name": "North", "outlet_lonlat": [5.5, 14.5]},
+        {"id": "duplicate", "name": "Duplicate", "outlet_lonlat": [5.5, 14.5]},
+    ]}
+    with pytest.raises(RuntimeError, match="duplicate pour point"):
+        _load_configured_pour_points(cfg, None, streams, accum, profile)

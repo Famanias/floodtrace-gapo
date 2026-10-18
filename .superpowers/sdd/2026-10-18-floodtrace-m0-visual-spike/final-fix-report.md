@@ -33,7 +33,7 @@ All four regions are nonempty and non-edge-touching. The ADR table and OSM-gap d
 - `npm.cmd test -- --run spike/water.test.ts` — 2 tests passed.
 - `npm.cmd test` — 12 files, 23 tests passed.
 - `npm.cmd run build` — TypeScript check and Vite production build passed.
-- `uv run --project pipeline pytest pipeline/tests -q` — 41 tests passed.
+- `uv run --project pipeline pytest pipeline/tests -q` — 43 tests passed, including distinct-outlet and duplicate-outlet validation.
 - Basin stage rerun completed and the generated manifest/raster were inspected for four distinct IDs and nonzero cell counts.
 - Visual captures and `visual:compare` were intentionally not rerun in this fix pass. The parent task explicitly prohibited headed Chromium/GPU workloads because the user was away and heavy GPU activity could crash the host. Existing M0 capture/compare evidence remains under `docs/visual-checks/m0/`; no new visual claim is made here.
 - A fresh clone without the cached WhiteboxTools binary cannot execute the original WBT drainage stage. The pipeline deliberately does not reintroduce implicit downloads: `_whitebox_tools()` requires a local executable, and the drainage tests skip the executable-specific check when it is absent. This is recorded as an environment verification gap, while the committed drainage outputs and CPU fallback tests remain available.
