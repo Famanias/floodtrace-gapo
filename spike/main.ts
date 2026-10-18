@@ -118,7 +118,7 @@ async function start() {
     });
   };
   const idle = async () => {
-    await Promise.all(pendingLoads);
+    await Promise.allSettled(pendingLoads);
     // Wait for a full settle window after asynchronous layers and view changes.
     await waitFrames(30);
   };
