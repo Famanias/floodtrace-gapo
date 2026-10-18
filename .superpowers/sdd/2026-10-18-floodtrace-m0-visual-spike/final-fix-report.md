@@ -11,6 +11,8 @@ The visual-check API waits for every pending optional load and then 30 rendered 
 
 The HUD now receives the actual postprocessing/AO state. In the final spike both controls are checked and no longer display the stale “(unavailable)” label; if a constrained renderer rejects the composer, the controls become unchecked and report unavailable. The optional layer statuses remain visible during loading and after a failure.
 
+The resilience follow-up validates every optional asset before it is marked loaded. Terrain byte rasters must match the grid exactly; heights must be finite; sea masks must contain only 0/1. Building indexes reject empty, unsafe, or inverted tiles, and any failed/empty GLB set reports an error. Vegetation indexes enforce contiguous tile ranges and exact six-float records. Roads, streams, and basin manifests reject empty or malformed GeoJSON/JSON and require finite drawable coordinates. Failed statuses are escaped for the HUD and styled red so malformed assets cannot silently appear as loaded.
+
 The sea shader now uses two aligned textures. `sea.u8` is only a coverage mask, while `height.f32` is uploaded as a float bathymetry texture for the shallow/deep gradient. The shader inverts the V coordinate to map north-to-south raster rows onto the rotated `PlaneGeometry`, discards non-sea cells, and sizes/centres the plane from the shared grid bounds. The focused `spike/water.test.ts` test verifies texture types, mask discard, V inversion, and grid-sized geometry.
 
 ## Basin regeneration
@@ -31,7 +33,7 @@ All four regions are nonempty and non-edge-touching. The ADR table and OSM-gap d
 ## Verification
 
 - `npm.cmd test -- --run spike/water.test.ts` — 2 tests passed.
-- `npm.cmd test` — 12 files, 23 tests passed.
+- `npm.cmd test` — 15 files, 32 tests passed, including optional raster, GLB-index, vegetation-binary, road, and overlay validation.
 - `npm.cmd run build` — TypeScript check and Vite production build passed.
 - `uv run --project pipeline pytest pipeline/tests -q` — 43 tests passed, including distinct-outlet and duplicate-outlet validation.
 - Basin stage rerun completed and the generated manifest/raster were inspected for four distinct IDs and nonzero cell counts.
@@ -44,4 +46,4 @@ The source/data fix was first committed as `c8c5d4b47b36fa0fa9e81f44dee8fc53fe7b
 
 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 
-The rewritten fix commit is `661a36a2ac5e31aac4d7d1fba467a8e8e053f1b7`, with `755f4e4` retained as the unchanged base. The final report commit follows that normalized range and carries the same trailer. No remote refs were changed; the old commits remain only in local reflog/object storage.
+The rewritten fix commit is `661a36a2ac5e31aac4d7d1fba467a8e8e053f1b7`, with `755f4e4` retained as the unchanged base. The report and harness follow-ups were `84874f4`, `070ab03`, and `8c4ffaa`; the optional-asset resilience fix is `5eb8aa77625c4d700d42af8a6f9550b0c66e4987`. The final report update follows those commits and carries the same trailer. No remote refs were changed; the old commits remain only in local reflog/object storage.
