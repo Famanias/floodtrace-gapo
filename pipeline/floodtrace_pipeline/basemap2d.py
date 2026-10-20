@@ -108,7 +108,7 @@ def basemap(cfg: Mapping | None = None) -> None:
     buildings["heightM"] = [building_height(row.get("levels"), row.get("height_m"), row.get("kind"), row.get("osm_id")) for _, row in buildings.iterrows()]
     buildings["geometry"] = buildings.geometry.simplify(1.0, preserve_topology=True)
     write_geojson(buildings[["geometry", "heightM"]], out / "buildings.geojson")
-    print(f"basemap: hillshade {rgba.shape[1]}×{rgba.shape[0]}, {len(contours)} contour features")
+    print(f"basemap: hillshade {rgba.shape[1]}x{rgba.shape[0]}, {len(contours)} contour features")
 
 
 run_basemap = basemap

@@ -69,6 +69,13 @@ describe('asset parsers', () => {
     expect(names).toEqual(['A', 'B']);
   });
 
+  it('rejects malformed event timestamps and barangay collections', () => {
+    const badEvent = eventFixture();
+    badEvent.start = 'not-a-time';
+    expect(() => parseEventFile(badEvent)).toThrow(AssetFormatError);
+    expect(() => parseBarangayNames({ type: 'FeatureCollection' })).toThrow(AssetFormatError);
+  });
+
   it('rejects stale barangay binary lengths', () => {
     expect(() => unpackBarangayRaster(new ArrayBuffer(5), grid)).toThrow(/expected 6 bytes, got 5/);
   });

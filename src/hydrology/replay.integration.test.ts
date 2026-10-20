@@ -20,8 +20,10 @@ describe('replay assembly', () => {
     const largestPeak = Math.max(...replay.steps.map((step) => step.basins[largest.id].stageM));
     expect(largestPeak).toBeCloseTo(3.8, 1);
     expect(replay.steps.some((step) => step.basins[largest.id].alarm === 'critical')).toBe(true);
-    for (const basin of replay.basins.filter((item) => item.id !== largest.id)) {
-      expect(Math.max(...replay.steps.map((step) => step.basins[basin.id].stageM))).toBeCloseTo(3, 1);
+    for (const basin of replay.basins) {
+      if (basin.id !== largest.id) {
+        expect(Math.max(...replay.steps.map((step) => step.basins[basin.id].stageM))).toBeCloseTo(3, 1);
+      }
       expect(replay.events.some((event) => event.id === `peak-${basin.id}`)).toBe(true);
     }
     expect(Math.max(...replay.stats.floodedAreaKm2)).toBeGreaterThan(0.5);

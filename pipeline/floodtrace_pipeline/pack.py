@@ -64,7 +64,7 @@ def hydro_pack(cfg: Mapping | None = None) -> None:
     sea = grid.reshape(hand.shape).astype(bool)
     packed = pack_hydro(hand, basin, tidal_weight, flow_angle, sea)
     packed.tofile(out_dir / "hydro.f32")
-    print(f"hydro-pack: {packed.shape[1]}×{packed.shape[0]} cells, {packed.nbytes} bytes")
+    print(f"hydro-pack: {packed.shape[1]}x{packed.shape[0]} cells, {packed.nbytes} bytes")
 
 
 run_hydro_pack = hydro_pack

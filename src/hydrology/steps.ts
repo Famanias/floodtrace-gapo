@@ -4,9 +4,10 @@ import { classifyAlarm, incrementalRunoff, linearReservoir, dischargeM3s, stageF
 export function buildHydroSteps(weather: WeatherSeries, tide: TideSeries, basins: readonly BasinModel[]): HydroStep[] {
   const states = new Map<string, { runoff: number[]; outflow: number[] }>();
   for (const basin of basins) {
+    const runoff = incrementalRunoff(weather.rainfallMm, basin.curveNumber, basin.lambda);
     states.set(basin.id, {
-      runoff: incrementalRunoff(weather.rainfallMm, basin.curveNumber, basin.lambda),
-      outflow: linearReservoir(incrementalRunoff(weather.rainfallMm, basin.curveNumber, basin.lambda), basin.kHours),
+      runoff,
+      outflow: linearReservoir(runoff, basin.kHours),
     });
   }
   return weather.time.map((time, index) => {

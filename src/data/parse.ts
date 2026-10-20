@@ -66,7 +66,7 @@ export function parseEventFile(json: unknown): EventFile {
   const tideValue = object(value.tide, 'tide');
   if (tideValue.source !== 'marine-api' && tideValue.source !== 'harmonic') fail('tide.source must be marine-api or harmonic');
   const tide = { source: tideValue.source as TideSource, valuesMsl: finiteArray(tideValue.valuesMsl, 'tide.valuesMsl', hours) };
-  if (typeof value.id !== 'string' || typeof value.name !== 'string' || typeof value.location !== 'string' || typeof value.start !== 'string') fail('event identity fields are invalid');
+  if (typeof value.id !== 'string' || typeof value.name !== 'string' || typeof value.location !== 'string' || typeof value.start !== 'string' || !TIME_RE.test(value.start)) fail('event identity fields are invalid');
   const sources = Array.isArray(value.sources) ? value.sources.map((entry) => {
     const source = object(entry, 'source');
     if (typeof source.name !== 'string' || typeof source.url !== 'string' || typeof source.retrieved !== 'string') fail('source fields are invalid');
