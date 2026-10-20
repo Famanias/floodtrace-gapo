@@ -130,12 +130,14 @@ def event(cfg: dict | None = None) -> None:
     times = [_format_local_time(value) for value in weather["hourly"]["time"][start:end]]
     utc_offset = int(weather.get("utc_offset_seconds", 28800))
     marine_values = marine["hourly"]["sea_level_height_msl"]
-    marine_times = [hours_since_epoch(value, int(marine.get("utc_offset_seconds", utc_offset))) for value in marine["hourly"]["time"]]
-    marine_array = np.asarray([value for value in marine_values if value is not None], dtype=float)
-    z0 = float(np.mean(marine_array))
-    fit = fit_harmonics(marine_times, marine_values, CONSTITUENTS)
+    marine_offset = int(marine.get("utc_offset_seconds", utc_offset))
+    marine_times = [hours_since_epoch(value, marine_offset) for value in marine["hourly"]["time"]]
+    valid_pairs = [(t, value) for t, value in zip(marine_times, marine_values) if value is not None and math.isfinite(float(value))]
+    fit = fit_harmonics([pair[0] for pair in valid_pairs], [pair[1] for pair in valid_pairs], CONSTITUENTS)
+    z0 = float(np.mean([pair[1] for pair in valid_pairs]))
     tide_times = np.asarray([hours_since_epoch(value, utc_offset) for value in times])
-    tide = event_tide([marine_values[marine_times.index(t)] if t in marine_times else None for t in tide_times], z0, fit, tide_times)
+    marine_by_time = {_format_local_time(time): value for time, value in zip(marine["hourly"]["time"], marine_values)}
+    tide = event_tide([marine_by_time.get(time) for time in times], z0, fit, tide_times)
     event_data = {
         "id": event_cfg["id"], "name": event_cfg["name"], "location": event_cfg["location"],
         "utcOffsetSeconds": utc_offset, "start": times[0], "hours": len(times),
@@ -157,7 +159,7 @@ def event(cfg: dict | None = None) -> None:
                  "constituents": [{"name": name, "speedDegPerHour": speed, "amplitudeM": amplitude, "phaseDeg": phase}
                                   for (name, speed), amplitude, phase in zip(CONSTITUENTS, fit.amplitudes, fit.phases_deg)]}
     (public / "hydro" / "tide-constants.json").write_text(json.dumps(constants, indent=2) + "\n", encoding="utf-8")
-    print(f"event: {times[0]} → {times[-1]}, hours={len(times)}, rainfall={sum(rain[start:end]):.1f} mm, tide={tide['source']}, z0={z0:.3f}, rms={fit.rms:.5f}")
+    print(f"event: {times[0]} -> {times[-1]}, hours={len(times)}, rainfall={sum(rain[start:end]):.1f} mm, tide={tide['source']}, z0={z0:.3f}, rms={fit.rms:.5f}")
 
 
 run_event = event

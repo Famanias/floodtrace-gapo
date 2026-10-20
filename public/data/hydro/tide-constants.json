@@ -1,0 +1,35 @@
+{
+  "z0": 0.7249036675951718,
+  "epoch": "2000-01-01T00:00:00Z",
+  "fitPeriod": [
+    "2024-01-01",
+    "2024-12-31"
+  ],
+  "rmsResidualM": 0.1287997990045518,
+  "constituents": [
+    {
+      "name": "M2",
+      "speedDegPerHour": 28.9841042,
+      "amplitudeM": 0.1506042631984112,
+      "phaseDeg": 270.16818267779126
+    },
+    {
+      "name": "S2",
+      "speedDegPerHour": 30.0,
+      "amplitudeM": 0.04113814636907428,
+      "phaseDeg": 84.6336158562482
+    },
+    {
+      "name": "K1",
+      "speedDegPerHour": 15.0410686,
+      "amplitudeM": 0.3124703795677199,
+      "phaseDeg": 178.44143608471305
+    },
+    {
+      "name": "O1",
+      "speedDegPerHour": 13.9430356,
+      "amplitudeM": 0.28985328526186993,
+      "phaseDeg": 19.537809713225048
+    }
+  ]
+}

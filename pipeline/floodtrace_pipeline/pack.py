@@ -33,11 +33,13 @@ def pack_hydro(
     return out
 
 
-def _read_raster(path: Path) -> np.ndarray:
+def _read_raster(path: Path, fill_value: float | int | None = None) -> np.ndarray:
     with rasterio.open(path) as src:
         values = src.read(1, masked=True)
         if np.ma.isMaskedArray(values):
-            return values.filled(np.nan).astype(np.float32)
+            if fill_value is None:
+                fill_value = np.nan if np.issubdtype(values.dtype, np.floating) else 0
+            return values.filled(fill_value).astype(np.float32)
         return np.asarray(values, dtype=np.float32)
 
 
@@ -54,7 +56,7 @@ def hydro_pack(cfg: Mapping | None = None) -> None:
     hand = _read_raster(drainage_dir / "hand.tif")
     tidal_weight = _read_raster(drainage_dir / "tidal_weight.tif")
     flow_angle = _read_raster(drainage_dir / "flow_angle.tif")
-    basin = _read_raster(hydro_dir / "basin.tif").astype(np.int8)
+    basin = _read_raster(hydro_dir / "basin.tif", fill_value=-1).astype(np.int8)
     grid = np.fromfile(terrain_dir / "sea.u8", dtype=np.uint8)
     expected = hand.size
     if grid.size != expected:
