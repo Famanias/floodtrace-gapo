@@ -81,7 +81,7 @@ npm.cmd audit --omit=dev --audit-level=high
 
 ## Rebuild pipeline data
 
-The checked-in `public/data` directory contains the terrain, buildings, vegetation, basin, hydro, tide, and replay assets needed by the current code. Rebuilding all data is optional and requires network access.
+The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, and the Carina replay. Rebuilding all data is optional and requires network access.
 
 Run individual stages in this order:
 
@@ -106,7 +106,18 @@ Or run the complete sequence:
 uv run --project pipeline python -m floodtrace_pipeline all
 ```
 
-The `barangays` stage downloads the Philippines administrative-boundary archive from OCHA HDX, which is a large download. It must produce exactly 17 Olongapo barangays. The `overlays` stage depends on that output and on the drainage rasters.
+The `barangays` stage downloads the Philippines administrative-boundary archive from OCHA HDX, which is a large download. It must produce exactly 17 Olongapo barangays. The `overlays` stage depends on that output and on the drainage rasters. The generated files are:
+
+```text
+public/data/hydro/barangay.u8
+public/data/overlays/barangays.geojson
+public/data/overlays/hazard-zones.geojson
+public/data/overlays/labels.json
+public/data/basemap/hillshade.png
+public/data/basemap/contours.geojson
+public/data/basemap/corners.json
+public/data/basemap/buildings.geojson
+```
 
 After the event and hydro assets exist, generate provisional rating-curve coefficients with:
 
@@ -114,7 +125,7 @@ After the event and hydro assets exist, generate provisional rating-curve coeffi
 npm.cmd run calibrate
 ```
 
-The calibration script expects:
+The calibration script expects the following files, which are included in the checked-in M1 bundle:
 
 ```text
 public/data/events/carina-2024.json
@@ -123,6 +134,8 @@ public/data/hydro/tide-constants.json
 public/data/hydro/barangay.u8
 public/data/overlays/barangays.geojson
 ```
+
+It prints the calibrated `a` coefficient for each basin. The current provisional coefficients are already applied in `src/hydrology/basins.ts`.
 
 ## Visual checks
 
@@ -140,10 +153,10 @@ Run the harness self-test:
 npm.cmd run visual:selftest
 ```
 
-Capture the M0/M1 spike:
+Capture the M0/M1 spike with a lightweight viewport:
 
 ```powershell
-npm.cmd run visual:capture -- --page spike --out docs/visual-checks/m1 --viewport 1560x800
+npm.cmd run visual:capture -- --page spike --out docs/visual-checks/m1 --viewport 800x410
 ```
 
 Compare the captured views with the reference frames:
@@ -151,6 +164,8 @@ Compare the captured views with the reference frames:
 ```powershell
 npm.cmd run visual:compare -- --out docs/visual-checks/m1
 ```
+
+The `800x410` viewport keeps the reference aspect ratio while reducing GPU load. The original `1560x800` capture is available when a full-resolution pass is needed.
 
 Reference extraction uses the video path in `docs/visual-checks/views.json`:
 
@@ -167,6 +182,7 @@ src/                    React shell, data parsers, and hydrology engine
 spike/                  M0 Three.js visual spike
 pipeline/               Offline Python data pipeline
 public/data/            Bundled runtime assets
+docs/visual-checks/m1/ M1 low-load captures, metrics, and comparisons
 docs/data/hydrology.md  Hydrology equations, sources, and limitations
 pipeline/config.toml    Study area, source paths, basin, and event configuration
 ```
