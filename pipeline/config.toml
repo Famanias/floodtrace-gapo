@@ -48,3 +48,18 @@ outlet_lonlat = [120.305541, 14.905200]
 id = "outlet-2"
 name = "Matain River"
 outlet_lonlat = [120.304140, 14.928216]
+
+[event]
+id = "carina-2024"
+name = "Typhoon Carina + Habagat"
+location = "Olongapo City, Zambales"
+search_start = "2024-07-15"
+search_end = "2024-07-31"
+window_hours = 120
+lead_in_hours = 24
+weather_lat = 14.8386
+weather_lon = 120.2865
+marine_lat = 14.80
+marine_lon = 120.24
+tide_fit_start = "2024-01-01"
+tide_fit_end = "2024-12-31"

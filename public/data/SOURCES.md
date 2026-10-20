@@ -5,3 +5,4 @@
 - **Bathymetry:** Sea-floor depth is synthetic (distance-based) and not survey data.
 - **OpenStreetMap:** © OpenStreetMap contributors, ODbL 1.0.
 Philippines administrative boundaries (PSA/NAMRIA via OCHA HDX COD-AB), CC BY-IGO.
+Weather and sea-level data by Open-Meteo.com (Historical Weather and Marine APIs), CC BY 4.0.
