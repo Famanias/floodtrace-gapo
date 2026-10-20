@@ -1,0 +1,1012 @@
+[
+  {
+    "kind": "river",
+    "name": "Kalaklan River",
+    "lngLat": [
+      120.27772980093911,
+      14.834818086127203
+    ],
+    "elevation": null,
+    "priority": 3
+  },
+  {
+    "kind": "river",
+    "name": "Santa Rita River",
+    "lngLat": [
+      120.32863357844579,
+      14.858527839138397
+    ],
+    "elevation": null,
+    "priority": 3
+  },
+  {
+    "kind": "river",
+    "name": "Mabayuan River",
+    "lngLat": [
+      120.295631925987,
+      14.87641798872094
+    ],
+    "elevation": null,
+    "priority": 3
+  },
+  {
+    "kind": "river",
+    "name": "Matain River",
+    "lngLat": [
+      120.27991196924708,
+      14.895019637037858
+    ],
+    "elevation": null,
+    "priority": 3
+  },
+  {
+    "kind": "barangay",
+    "name": "Asinan",
+    "lngLat": [
+      120.28271427880355,
+      14.8281835
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Banicain",
+    "lngLat": [
+      120.276911425196,
+      14.827929000000001
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Barretto",
+    "lngLat": [
+      120.27328427272727,
+      14.863843
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "East Bajac-bajac",
+    "lngLat": [
+      120.29037394233688,
+      14.841431
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "East Tapinac",
+    "lngLat": [
+      120.28397769426405,
+      14.833382499999999
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Gordon Heights",
+    "lngLat": [
+      120.28882046556475,
+      14.881666
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Kalaklan",
+    "lngLat": [
+      120.27367937676141,
+      14.835707
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Mabayuan",
+    "lngLat": [
+      120.28103979158317,
+      14.847697499999999
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "New Cabalan",
+    "lngLat": [
+      120.33987209602756,
+      14.87208
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "New Ilalim",
+    "lngLat": [
+      120.27851903127791,
+      14.834774
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "New Kababae",
+    "lngLat": [
+      120.27745495103093,
+      14.831442
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "New Kalalake",
+    "lngLat": [
+      120.28858485889953,
+      14.8312735
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Old Cabalan",
+    "lngLat": [
+      120.30782482988721,
+      14.8252565
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Pag-asa",
+    "lngLat": [
+      120.28791948460591,
+      14.8278155
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "Santa Rita",
+    "lngLat": [
+      120.30304649742268,
+      14.877818000000001
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "West Bajac-bajac",
+    "lngLat": [
+      120.28623822446826,
+      14.843593
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "barangay",
+    "name": "West Tapinac",
+    "lngLat": [
+      120.28038307146292,
+      14.8333975
+    ],
+    "elevation": null,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Nabunton Mountain",
+    "lngLat": [
+      120.3499997,
+      14.877502
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Boars Tusk",
+    "lngLat": [
+      120.333333,
+      14.933333
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Boouillao",
+    "lngLat": [
+      120.2501559,
+      14.8836259
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Mabolinoc",
+    "lngLat": [
+      120.284444,
+      14.949722
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Susongdalaga",
+    "lngLat": [
+      120.35,
+      14.883333
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Dangas",
+    "lngLat": [
+      120.3712491,
+      14.9338262
+    ],
+    "elevation": 820.0,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Familiar Peak",
+    "lngLat": [
+      120.333333,
+      14.833333
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Balakibok",
+    "lngLat": [
+      120.3269441,
+      14.9300013
+    ],
+    "elevation": 907.0,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Santa Rita",
+    "lngLat": [
+      120.364722,
+      14.824167
+    ],
+    "elevation": 485.0,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Lomboy",
+    "lngLat": [
+      120.233333,
+      14.933333
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Maritan",
+    "lngLat": [
+      120.3100039,
+      14.797497
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "place",
+    "name": "Holy Spirit Subdivision",
+    "lngLat": [
+      120.3052523,
+      14.8564597
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Triboa",
+    "lngLat": [
+      120.2703503,
+      14.7849239
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Roosevelt Park Village",
+    "lngLat": [
+      120.3743216,
+      14.8519964
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Edgewater",
+    "lngLat": [
+      120.2663351,
+      14.786474
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Marian Hills",
+    "lngLat": [
+      120.2649152,
+      14.8630393
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Fiesta Communities",
+    "lngLat": [
+      120.2452322,
+      14.8876232
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Booitlao",
+    "lngLat": [
+      120.2579691,
+      14.8759997
+    ],
+    "elevation": 207.0,
+    "priority": 2
+  },
+  {
+    "kind": "place",
+    "name": "Olongapo Port",
+    "lngLat": [
+      120.2963537,
+      14.8181465
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Subic Bay Gateway Park",
+    "lngLat": [
+      120.2962935,
+      14.8290006
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Forest View Leisure Resisdences",
+    "lngLat": [
+      120.3208317,
+      14.801977
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Subic Techno Park",
+    "lngLat": [
+      120.302064,
+      14.7925698
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Subic Homes",
+    "lngLat": [
+      120.328267,
+      14.8001979
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "The Village Club",
+    "lngLat": [
+      120.3181626,
+      14.8014903
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Maligaya Village",
+    "lngLat": [
+      120.2361811,
+      14.8662193
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Saint James",
+    "lngLat": [
+      120.2462767,
+      14.8593905
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "East Kalayaan",
+    "lngLat": [
+      120.3117514,
+      14.8383938
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Zamatam",
+    "lngLat": [
+      120.3702669,
+      14.9179906
+    ],
+    "elevation": 860.0,
+    "priority": 2
+  },
+  {
+    "kind": "place",
+    "name": "Roosevelt",
+    "lngLat": [
+      120.3603857,
+      14.8464551
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Purok 2-A",
+    "lngLat": [
+      120.3586324,
+      14.8439799
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Pastolan",
+    "lngLat": [
+      120.3475662,
+      14.8137644
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Tipo",
+    "lngLat": [
+      120.3497618,
+      14.844387
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.2817645,
+      14.9070932
+    ],
+    "elevation": 145.0,
+    "priority": 2
+  },
+  {
+    "kind": "place",
+    "name": "Upper Kalaklan",
+    "lngLat": [
+      120.2730786,
+      14.8304008
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Kale Hills",
+    "lngLat": [
+      120.2738893,
+      14.8396694
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Purok 6",
+    "lngLat": [
+      120.2730632,
+      14.8384715
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Pamatawan",
+    "lngLat": [
+      120.2203665,
+      14.9243909
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Purok 1",
+    "lngLat": [
+      120.2638397,
+      14.8802097
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Naugsol",
+    "lngLat": [
+      120.2642004,
+      14.8800765
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Ilwas",
+    "lngLat": [
+      120.2364276,
+      14.8820832
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "peak",
+    "name": "Mount Lobso",
+    "lngLat": [
+      120.2646083,
+      14.8567194
+    ],
+    "elevation": 110.0,
+    "priority": 2
+  },
+  {
+    "kind": "place",
+    "name": "Aningway Sacatihan",
+    "lngLat": [
+      120.2289448,
+      14.9141734
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Matain",
+    "lngLat": [
+      120.2435777,
+      14.8535842
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3569068,
+      14.9124476
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3668188,
+      14.9011931
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3738865,
+      14.9371972
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3616044,
+      14.9432802
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3542608,
+      14.9357425
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3699688,
+      14.9201638
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3699967,
+      14.9086402
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.2253789,
+      14.9058003
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.2259368,
+      14.9010206
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.2276587,
+      14.9050071
+    ],
+    "elevation": NaN,
+    "priority": 2
+  },
+  {
+    "kind": "place",
+    "name": "Kakilingan",
+    "lngLat": [
+      120.3307199,
+      14.8617844
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Tinagkan",
+    "lngLat": [
+      120.2631017,
+      14.8735357
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Santo Tomas",
+    "lngLat": [
+      120.256423,
+      14.8569319
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "San Isidro",
+    "lngLat": [
+      120.2560802,
+      14.8624063
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Calapandayan",
+    "lngLat": [
+      120.2352843,
+      14.8735475
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Mangan-Vaca",
+    "lngLat": [
+      120.2376958,
+      14.8887188
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Wawandue",
+    "lngLat": [
+      120.2310772,
+      14.8780801
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Purok 2",
+    "lngLat": [
+      120.2378752,
+      14.8890391
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Purok 3B",
+    "lngLat": [
+      120.2398353,
+      14.8883039
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Purok 3",
+    "lngLat": [
+      120.241072,
+      14.8903782
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Kalye Putol",
+    "lngLat": [
+      120.2401462,
+      14.8896473
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Magdalena Subdivision",
+    "lngLat": [
+      120.2546337,
+      14.8554535
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Upper Mabayuan",
+    "lngLat": [
+      120.2875887,
+      14.8569052
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Villa Miranda Subdivision",
+    "lngLat": [
+      120.3077012,
+      14.8587952
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Buena Vista Homes",
+    "lngLat": [
+      120.3077951,
+      14.8615174
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Zone 1",
+    "lngLat": [
+      120.3272522,
+      14.8503788
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Purok 3",
+    "lngLat": [
+      120.2283601,
+      14.9132287
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3099945,
+      14.9197238
+    ],
+    "elevation": 757.0,
+    "priority": 2
+  },
+  {
+    "kind": "peak",
+    "name": "",
+    "lngLat": [
+      120.3166652,
+      14.9091698
+    ],
+    "elevation": 689.0,
+    "priority": 2
+  },
+  {
+    "kind": "place",
+    "name": "Purok 6-C",
+    "lngLat": [
+      120.3042742,
+      14.8575324
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Iram",
+    "lngLat": [
+      120.3302747,
+      14.8604363
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Baliwet",
+    "lngLat": [
+      120.328137,
+      14.8614772
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "",
+    "lngLat": [
+      120.23707981665297,
+      14.86733295
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Subic Bay Freeport Zone",
+    "lngLat": [
+      120.28210751866635,
+      14.82032195
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Camella Subic",
+    "lngLat": [
+      120.23174232948026,
+      14.91354965
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Fiesta Communities Prime Subic",
+    "lngLat": [
+      120.23328684480768,
+      14.9108427
+    ],
+    "elevation": null,
+    "priority": 1
+  },
+  {
+    "kind": "place",
+    "name": "Alta Vista",
+    "lngLat": [
+      120.26054915720809,
+      14.857678400000001
+    ],
+    "elevation": null,
+    "priority": 1
+  }
+]

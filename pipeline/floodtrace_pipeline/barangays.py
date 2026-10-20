@@ -71,7 +71,7 @@ def barangays(cfg: dict | None = None) -> None:
         zipped.extractall(extract)
     gdb = _find_gdb(extract)
     layers = gpd.list_layers(gdb)["name"].tolist()
-    layer = next((name for name in layers if "adm4" in name.lower()), layers[0])
+    layer = next((name for name in layers if "admin4" in name.lower()), layers[0])
     selected = select_olongapo(gpd.read_file(gdb, layer=layer))
     if len(selected) != 17:
         raise RuntimeError(f"expected exactly 17 Olongapo barangays, found {len(selected)}")
@@ -82,13 +82,15 @@ def barangays(cfg: dict | None = None) -> None:
         grid_data["width"], grid_data["height"], grid_data["originE"], grid_data["originN"],
     )
     utm = selected.to_crs(grid.crs)
-    raster = rasterize_barangays(utm, grid)
+    ordered = utm.sort_values("name", key=lambda values: values.astype(str).str.casefold()).reset_index(drop=True)
+    ordered["index"] = np.arange(len(ordered), dtype=np.uint8)
+    raster = rasterize_barangays(ordered, grid)
     hydro_dir = public / "hydro"
     overlay_dir = public / "overlays"
     hydro_dir.mkdir(parents=True, exist_ok=True)
     overlay_dir.mkdir(parents=True, exist_ok=True)
     raster.tofile(hydro_dir / "barangay.u8")
-    write_geojson(utm, overlay_dir / "barangays.geojson")
+    write_geojson(ordered[["geometry", "index", "name", "pcode"]], overlay_dir / "barangays.geojson")
     print(f"barangays: {len(selected)}")
 
 

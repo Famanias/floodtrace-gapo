@@ -10,10 +10,10 @@ const calibration = (a: number): BasinCalibration => ({
 });
 
 export const BASIN_CALIBRATION: Record<BasinId, BasinCalibration> = {
-  kalaklan: calibration(10),
-  'santa-rita': calibration(10),
-  mabayuan: calibration(10),
-  'outlet-2': calibration(10),
+  kalaklan: calibration(13.6779),
+  'santa-rita': calibration(14.2713),
+  mabayuan: calibration(0.855366),
+  'outlet-2': calibration(0.985215),
 };
 
 export function buildBasinModels(

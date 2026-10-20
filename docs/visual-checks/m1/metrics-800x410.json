@@ -1,0 +1,33 @@
+{
+  "page": "spike",
+  "viewport": {
+    "width": 800,
+    "height": 410
+  },
+  "views": {
+    "overview": {
+      "fpsAvg": 122.60735644138647,
+      "fpsP5": 60.24096385542037,
+      "frameMsP95": 16.600000000000364,
+      "drawCalls": 1295,
+      "triangles": 9144051,
+      "instances": 140294
+    },
+    "oblique": {
+      "fpsAvg": 177.01410924185285,
+      "fpsP5": 175.4385964912057,
+      "frameMsP95": 5.700000000000728,
+      "drawCalls": 840,
+      "triangles": 7012831,
+      "instances": 149610
+    },
+    "close": {
+      "fpsAvg": 180.00919025832619,
+      "fpsP5": 178.57142857135898,
+      "frameMsP95": 5.600000000002183,
+      "drawCalls": 642,
+      "triangles": 6068767,
+      "instances": 149603
+    }
+  }
+}
