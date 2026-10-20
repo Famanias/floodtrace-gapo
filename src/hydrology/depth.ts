@@ -9,7 +9,7 @@ export function floodDepth(hEff: number, hand: number): number {
   return Math.max(0, hEff - hand);
 }
 
-export function cellStage(basinIndex: number, stagesByIndex: readonly number[]): number | null {
+export function cellStage(basinIndex: number, stagesByIndex: ArrayLike<number>): number | null {
   if (basinIndex === -2) return null;
   if (basinIndex === -1) return 0;
   return stagesByIndex[basinIndex] ?? 0;
