@@ -1,0 +1,65 @@
+[area]
+west = 120.22
+south = 14.75
+east = 120.38
+north = 14.95
+origin_lon = 120.2865
+origin_lat = 14.8386
+crs = "EPSG:32651"
+cell_size_m = 30.0
+
+[paths]
+cache = "pipeline/cache"
+work = "pipeline/work"
+reports = "pipeline/reports"
+public_data = "public/data"
+[terrain]
+sea_level_max_m = 0.5
+sea_min_depth_m = 2.0
+sea_depth_slope = 0.02
+sea_max_depth_m = 40.0
+
+[drainage]
+stream_threshold_km2 = 1.0
+breach_max_dist_cells = 10
+tidal_reach_m = 2500.0
+tidal_max_elev_m = 6.0
+outlets_report_top_n = 12
+
+[[basins]]
+id = "kalaklan"
+name = "Kalaklan River"
+waterway_name = "Kalaklan River"
+outlet_lonlat = [120.272246, 14.827308]
+
+[[basins]]
+id = "santa-rita"
+name = "Santa Rita River"
+waterway_name = "Santa Rita River"
+outlet_lonlat = [120.308560, 14.864047]
+
+[[basins]]
+id = "mabayuan"
+name = "Mabayuan River"
+waterway_name = "Mabayuan River"
+outlet_lonlat = [120.305541, 14.905200]
+
+[[basins]]
+id = "outlet-2"
+name = "Matain River"
+outlet_lonlat = [120.304140, 14.928216]
+
+[event]
+id = "carina-2024"
+name = "Typhoon Carina + Habagat"
+location = "Olongapo City, Zambales"
+search_start = "2024-07-15"
+search_end = "2024-07-31"
+window_hours = 120
+lead_in_hours = 24
+weather_lat = 14.8386
+weather_lon = 120.2865
+marine_lat = 14.80
+marine_lon = 120.24
+tide_fit_start = "2024-01-01"
+tide_fit_end = "2024-12-31"

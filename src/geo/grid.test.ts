@@ -1,0 +1,3 @@
+import { describe, expect, it } from 'vitest'; import { AssetFormatError } from '../data/errors'; import { cellCenterScene, parseGrid, sceneToGrid } from './grid';
+const json={crs:'EPSG:32651',cellSize:30,width:4,height:3,west:1000,north:5000,originE:1060,originN:4940,originLonLat:[0,0],boundsLonLat:[0,0,0,0]};
+describe('grid',()=>{it('places cell centres in the scene frame',()=>expect(cellCenterScene(parseGrid(json),0,0)).toEqual([-45,-45]));it('inverts cell centres to fractional grid coordinates',()=>{expect(sceneToGrid(parseGrid(json),-45,-45)).toEqual({col:0,row:0});expect(sceneToGrid(parseGrid(json),-30,-45)).toEqual({col:0.5,row:0});});it('rejects malformed grid json',()=>expect(()=>parseGrid({width:4})).toThrow(AssetFormatError));});

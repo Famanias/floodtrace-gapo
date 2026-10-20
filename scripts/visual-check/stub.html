@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>FloodTrace visual check stub</title>
+  <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b1020}canvas{display:block;width:100%;height:100%}</style>
+</head>
+<body>
+<canvas width="1560" height="800"></canvas>
+<script>
+(() => {
+  const names = ['overview', 'oblique', 'close'];
+  const canvas = document.querySelector('canvas');
+  const context = canvas.getContext('2d');
+  let current = 'overview';
+  let renderVersion = 0;
+  function draw() {
+    const gradients = { overview: ['#0c1f3d', '#34a1a5'], oblique: ['#22173d', '#e38f62'], close: ['#301b22', '#f0bd62'] };
+    const [top, bottom] = gradients[current];
+    const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height);
+    gradient.addColorStop(0, top); gradient.addColorStop(1, bottom);
+    context.fillStyle = gradient; context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = 'rgba(255,255,255,.85)'; context.font = '700 72px system-ui';
+    context.fillText('FloodTrace', 90, 130);
+    context.font = '400 36px system-ui'; context.fillText(current, 96, 190);
+    context.strokeStyle = 'rgba(255,255,255,.3)'; context.lineWidth = 4;
+    for (let i = 0; i < 9; i += 1) { context.beginPath(); context.arc(780, 390, 70 + i * 44, 0, Math.PI * 2); context.stroke(); }
+    renderVersion += 1;
+  }
+  function idle() {
+    return new Promise((resolve) => { let frames = 0; function tick() { draw(); if (++frames >= 30) resolve(); else requestAnimationFrame(tick); } requestAnimationFrame(tick); });
+  }
+  function measure(ms) {
+    return new Promise((resolve) => {
+      const samples = []; let previous = performance.now(); const end = previous + ms;
+      function tick(now) { samples.push(now - previous); previous = now; if (now < end) requestAnimationFrame(tick); else {
+        const usable = samples.filter((value) => value > 0); const sorted = [...usable].sort((a, b) => a - b); const p95 = sorted[Math.max(0, Math.ceil(.95 * sorted.length) - 1)] || 0; const avg = usable.reduce((sum, value) => sum + value, 0) / (usable.length || 1);
+        resolve({ fpsAvg: 1000 / avg, fpsP5: p95 ? 1000 / p95 : 0, frameMsP95: p95, drawCalls: 1, triangles: 0, instances: 1 });
+      }} requestAnimationFrame(tick);
+    });
+  }
+  draw();
+  window.__visualCheck = { ready: Promise.resolve(), views: () => names.slice(), setView: async (name) => { if (!names.includes(name)) throw new Error('Unknown view: ' + name); current = name; renderVersion += 1; draw(); }, idle, measure };
+})();
+</script>
+</body>
+</html>

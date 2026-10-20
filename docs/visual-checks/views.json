@@ -1,0 +1,10 @@
+{
+  "videoPath": "D:/downloads/I9C5fnlHLSd31oxb.mp4",
+  "mapCrop": { "x": 0, "y": 82, "width": 2838, "height": 1456 },
+  "outputWidth": 1560,
+  "views": [
+    { "name": "overview", "referenceTime": "00:00:00.500" },
+    { "name": "oblique", "referenceTime": "00:00:54.000" },
+    { "name": "close", "referenceTime": "00:01:30.000" }
+  ]
+}

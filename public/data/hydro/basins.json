@@ -1,0 +1,50 @@
+[
+  {
+    "index": 0,
+    "id": "kalaklan",
+    "name": "Kalaklan River",
+    "outletLngLat": [
+      120.272246,
+      14.827308
+    ],
+    "areaKm2": 89.4321,
+    "curveNumber": 72.31,
+    "touchesEdge": false
+  },
+  {
+    "index": 1,
+    "id": "santa-rita",
+    "name": "Santa Rita River",
+    "outletLngLat": [
+      120.307168,
+      14.86403
+    ],
+    "areaKm2": 64.8486,
+    "curveNumber": 71.45,
+    "touchesEdge": false
+  },
+  {
+    "index": 2,
+    "id": "mabayuan",
+    "name": "Mabayuan River",
+    "outletLngLat": [
+      120.305001,
+      14.903839
+    ],
+    "areaKm2": 2.3796,
+    "curveNumber": 71.41,
+    "touchesEdge": false
+  },
+  {
+    "index": 3,
+    "id": "outlet-2",
+    "name": "Matain River",
+    "outletLngLat": [
+      120.30276,
+      14.927116
+    ],
+    "areaKm2": 3.0771,
+    "curveNumber": 70.23,
+    "touchesEdge": false
+  }
+]
