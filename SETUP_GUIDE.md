@@ -98,6 +98,7 @@ uv run --project pipeline python -m floodtrace_pipeline barangays
 uv run --project pipeline python -m floodtrace_pipeline overlays
 uv run --project pipeline python -m floodtrace_pipeline basemap
 uv run --project pipeline python -m floodtrace_pipeline event
+uv run --project pipeline python -m floodtrace_pipeline ortho
 ```
 
 Or run the complete sequence:

@@ -1,27 +1,30 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { createHeightSampler } from '../src/geo/heightSampler';
+import { getOlongapoLocalTime } from '../src/geo/solar';
 import { installVisualCheck, summarizeFrameTimes, type FrameMetrics } from '../src/devtools/visualCheck';
 import { loadSpikeData } from './data';
 import { clampAboveTerrain, applyView } from './camera';
 import { VIEWS } from './heroes';
-import { installAtmosphere, setFogEnabled } from './atmosphere';
-import { createTerrain } from './terrain';
+import { installAtmosphere } from './atmosphere';
+import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled, type LoadedOrtho } from './terrain';
 import { installHud } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
-import { loadBuildings } from './buildings';
+import { applyBuildingsOrtho, loadBuildings, setBuildingsNightFactor, setBuildingsOrthoEnabled } from './buildings';
 import { createRoads } from './roads';
-import { createSea, createFloodPlane } from './water';
+import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
 import { createOverlays } from './overlays';
-import { createPost, setPostDistance } from './post';
+import { createPost, setPostAoEnabled, setPostDistance } from './post';
 import type { EffectComposer } from 'postprocessing';
 
-const capture = new URLSearchParams(location.search).get('capture') === '1';
+const params = new URLSearchParams(location.search);
+const capture = params.get('capture') === '1';
 if (capture) document.body.classList.add('capture');
 
-const MAX_VISIBLE_TREE_INSTANCES = 150_000;
-const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'vegetation', 'roads', 'overlays'] as const;
-type OptionalLayer = typeof OPTIONAL_LAYERS[number];
+// Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
+const MAX_VISIBLE_TREE_INSTANCES = 80_000;
+const OPTIONAL_LAYERS = ['landcover', 'ortho', 'sea', 'buildings', 'vegetation', 'roads', 'overlays'] as const;
+type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -42,40 +45,83 @@ async function start() {
   const data = await loadSpikeData();
   const sample = createHeightSampler(data.grid, data.height);
   const scene = new THREE.Scene();
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'default',
+  });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.info.autoReset = false;
+  // Cap pixelRatio to 1 to keep fill-rate light and prevent GPU spikes on high-DPI displays.
   renderer.setPixelRatio(1);
   renderer.setSize(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
+
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 120000);
   const controls = new MapControls(camera, renderer.domElement);
-  controls.maxPolarAngle = 80 * Math.PI / 180;
+  controls.maxPolarAngle = (82 * Math.PI) / 180;
   controls.minDistance = 20;
-  controls.maxDistance = 90000;
+  controls.maxDistance = 65000;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  installAtmosphere(scene, VIEWS.overview.distance);
+
+  // Optional ?hour=16.75 query param overrides live Olongapo local time (e.g. for deterministic captures)
+  const queryHour = params.get('hour');
+  const parsedHour = queryHour !== null ? Number(queryHour) : Number.NaN;
+  const liveClock = getOlongapoLocalTime();
+  let useLiveTime = !Number.isFinite(parsedHour) && !capture;
+  const initialHours = Number.isFinite(parsedHour) ? parsedHour : capture ? 16.5 : liveClock.hours;
+
+  const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear);
 
   const terrain = createTerrain(data.grid, data.height, data.landcover.ok ? data.landcover.value : undefined);
   scene.add(terrain);
-  // Keep stable layer groups in the scene. Successful optional loads are
-  // attached to these groups so HUD toggles remain valid while assets arrive.
-  const buildings = new THREE.Group(); buildings.name = 'buildings'; scene.add(buildings);
-  const vegetation = buildVegetation([], new Float32Array()); scene.add(vegetation.group);
+
+  // Keep stable layer groups in the scene so HUD toggles remain valid while assets arrive.
+  const buildings = new THREE.Group();
+  buildings.name = 'buildings';
+  scene.add(buildings);
+
+  const vegetation = buildVegetation([], new Float32Array());
+  scene.add(vegetation.group);
   let vegetationRuntime: VegetationBuild = vegetation;
-  const roads = new THREE.Group(); roads.name = 'roads'; scene.add(roads);
-  const overlays = new THREE.Group(); overlays.name = 'overlays'; scene.add(overlays);
-  const sea = createSea(data.sea.ok ? data.sea.value : undefined, data.height, data.grid); scene.add(sea);
-  // Keep a shallow flood visible in the default capture state; the HUD slider can still set it to 0.
-  const flood = createFloodPlane(2); scene.add(flood);
+
+  const roads = new THREE.Group();
+  roads.name = 'roads';
+  scene.add(roads);
+
+  const overlays = new THREE.Group();
+  overlays.name = 'overlays';
+  scene.add(overlays);
+
+  const seaBytes = data.sea.ok ? data.sea.value : undefined;
+  const sea = createSea(seaBytes, data.height, data.grid);
+  scene.add(sea);
+
+  // Start at 0 m flood so Subic Bay & Olongapo are crystal clear; sea cells are masked out when raised.
+  const flood = createFloodPlane(0, seaBytes, data.grid);
+  scene.add(flood);
+
+  let fogEnabled = true;
+  let orthoEnabled = true;
+  let loadedOrtho: LoadedOrtho | undefined;
+  let postEnabled = true;
+  let aoEnabled = false;
+
+  const syncAtmosphereConsumers = () => {
+    updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
+    setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
+    renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
+  };
+  syncAtmosphereConsumers();
 
   const layerStatus: Record<string, string> = {
     terrain: 'loaded',
     landcover: data.landcover.ok ? 'loaded' : `missing (${data.landcover.error})`,
+    ortho: 'loading',
     sea: data.sea.ok ? 'loaded' : `missing (${data.sea.error})`,
     buildings: 'loading',
     vegetation: 'loading',
@@ -84,13 +130,16 @@ async function start() {
   };
   const pendingLoads: Promise<void>[] = [];
   const loadLayer = <T>(name: OptionalLayer, loader: () => Promise<T>, apply: (value: T) => void): void => {
-    const task = Promise.resolve().then(loader).then((value) => {
-      apply(value);
-      layerStatus[name] = 'loaded';
-    }).catch((error: unknown) => {
-      layerStatus[name] = `missing (${errorMessage(error)})`;
-      console.warn(`optional ${name} layer unavailable`, error);
-    });
+    const task = Promise.resolve()
+      .then(loader)
+      .then((value) => {
+        apply(value);
+        layerStatus[name] = 'loaded';
+      })
+      .catch((error: unknown) => {
+        layerStatus[name] = `missing (${errorMessage(error)})`;
+        console.warn(`optional ${name} layer unavailable`, error);
+      });
     pendingLoads.push(task);
   };
 
@@ -98,10 +147,10 @@ async function start() {
   let previous = performance.now();
   let post: EffectComposer | undefined;
   try {
-    post = createPost(renderer, scene, camera);
+    post = createPost(renderer, scene, camera, aoEnabled);
   } catch (error) {
-    // Rendering still works without postprocessing on constrained GPUs, and
-    // the HUD reports the actual state instead of a stale hard-coded label.
+    postEnabled = false;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
     console.warn('post-processing unavailable', error);
   }
 
@@ -119,7 +168,6 @@ async function start() {
   };
   const idle = async () => {
     await Promise.allSettled(pendingLoads);
-    // Wait for a full settle window after asynchronous layers and view changes.
     await waitFrames(30);
   };
   const target = new THREE.Vector3();
@@ -130,12 +178,22 @@ async function start() {
     target.set(...pose);
     controls.target.copy(target);
     controls.update();
-    if (post) setPostDistance(post, camera.position.distanceTo(target));
+    const dist = camera.position.distanceTo(target);
+    atmosphere.updateForCamera(controls.target, dist);
+    if (post) setPostDistance(post, dist);
     await idle();
   };
 
+  // Start on a dramatic oblique overview of Olongapo & Subic Bay
+  const startPose = applyView(camera, VIEWS.oblique, sample(0, 0));
+  target.set(...startPose);
+  controls.target.copy(target);
+  controls.update();
+  atmosphere.updateForCamera(controls.target, camera.position.distanceTo(target));
+
   const loading = document.getElementById('loading');
   if (loading) loading.remove();
+
   installHud({
     renderer,
     camera,
@@ -150,21 +208,76 @@ async function start() {
     overlays,
     flood,
     postProcessingEnabled: Boolean(post),
-    aoEnabled: Boolean(post),
+    aoEnabled,
+    initialHours,
+    initialLiveTime: useLiveTime,
+    getAtmosphereState: () => atmosphere.state,
     layerStatus: () => ({ ...layerStatus }),
-    onFog: (enabled) => setFogEnabled(scene, enabled),
+    onFog: (enabled) => {
+      fogEnabled = enabled;
+      atmosphere.setFogEnabled(enabled);
+      updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
+    },
+    onOrtho: (enabled) => {
+      orthoEnabled = enabled;
+      setTerrainOrthoEnabled(terrain, enabled);
+      setBuildingsOrthoEnabled(buildings, enabled);
+    },
+    onShadows: (enabled) => {
+      renderer.shadowMap.enabled = enabled;
+      atmosphere.setShadowsEnabled(enabled);
+    },
+    onPostProcessing: (enabled) => {
+      postEnabled = enabled && Boolean(post);
+      renderer.toneMapping = postEnabled ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    },
+    onAo: (enabled) => {
+      aoEnabled = enabled;
+      if (post) setPostAoEnabled(post, enabled);
+    },
+    onTimeChange: (hours, live) => {
+      useLiveTime = live;
+      if (live) {
+        const now = getOlongapoLocalTime();
+        atmosphere.setTime(now.hours, now.dayOfYear);
+      } else {
+        atmosphere.setTime(hours);
+      }
+      syncAtmosphereConsumers();
+    },
+    onSelectView: (viewName) => {
+      void setView(viewName);
+    },
   });
 
-  // Kick off each optional layer independently. A failed fetch or malformed
-  // layer is visible in the HUD while the rest of the scene keeps rendering.
-  loadLayer('vegetation', async () => {
-    const loaded = await loadVegetation();
-    return buildVegetation(loaded.tiles, loaded.instances, data.grid, data.height);
-  }, (loaded) => {
-    moveChildren(vegetation.group, loaded.group);
-    vegetationRuntime = loaded;
+  // Load high-res satellite ortho, vegetation, batched buildings, roads, and overlays independently
+  loadLayer('ortho', loadOrthoImagery, (loaded) => {
+    loadedOrtho = loaded;
+    applyTerrainOrtho(terrain, loaded);
+    setTerrainOrthoEnabled(terrain, orthoEnabled);
+    applyBuildingsOrtho(buildings, loaded);
+    setBuildingsOrthoEnabled(buildings, orthoEnabled);
   });
-  loadLayer('buildings', loadBuildings, (loaded) => moveChildren(buildings, loaded));
+  loadLayer(
+    'vegetation',
+    async () => {
+      const loaded = await loadVegetation();
+      return buildVegetation(loaded.tiles, loaded.instances, data.grid, data.height);
+    },
+    (loaded) => {
+      moveChildren(vegetation.group, loaded.group);
+      vegetationRuntime = loaded;
+    },
+  );
+  loadLayer('buildings', loadBuildings, (loaded) => {
+    buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
+    moveChildren(buildings, loaded);
+    setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
+    if (loadedOrtho) {
+      applyBuildingsOrtho(buildings, loadedOrtho);
+      setBuildingsOrthoEnabled(buildings, orthoEnabled);
+    }
+  });
   loadLayer('roads', () => createRoads(sample, data.grid), (loaded) => roads.add(loaded));
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
@@ -179,22 +292,44 @@ async function start() {
     }
     return visible;
   };
+
+  let lastLiveSyncMs = performance.now();
   const render = (now: number) => {
     const dt = now - previous;
     previous = now;
     if (dt > 0) frames.push(dt);
+
+    // Pause GPU work when tab is hidden so the system stays completely idle
+    if (document.hidden) {
+      requestAnimationFrame(render);
+      return;
+    }
+
+    if (useLiveTime && now - lastLiveSyncMs > 15_000) {
+      lastLiveSyncMs = now;
+      const clock = getOlongapoLocalTime();
+      atmosphere.setTime(clock.hours, clock.dayOfYear);
+      syncAtmosphereConsumers();
+    }
+
     controls.update();
     updateVegetation();
+
     const seaMaterial = sea.material as THREE.ShaderMaterial;
-    if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0002;
+    if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0003;
+
     const clamped = clampAboveTerrain([camera.position.x, camera.position.y, camera.position.z], sample);
     camera.position.set(...clamped);
     const above = Math.max(0.5, camera.position.y - sample(camera.position.x, camera.position.z));
     camera.near = THREE.MathUtils.clamp(0.05 * above, 0.5, 50);
     camera.updateProjectionMatrix();
+
+    const dist = camera.position.distanceTo(controls.target);
+    atmosphere.updateForCamera(controls.target, dist);
+
     renderer.info.reset();
-    if (post) {
-      setPostDistance(post, camera.position.distanceTo(controls.target));
+    if (post && postEnabled) {
+      setPostDistance(post, dist);
       post.render();
     } else {
       renderer.render(scene, camera);
@@ -209,9 +344,9 @@ async function start() {
     setView,
     idle,
     measure: async (ms: number): Promise<FrameMetrics> => {
-      const start = frames.length;
+      const startIdx = frames.length;
       await new Promise((resolve) => setTimeout(resolve, ms));
-      const summary = summarizeFrameTimes(frames.slice(start));
+      const summary = summarizeFrameTimes(frames.slice(startIdx));
       return {
         ...summary,
         drawCalls: renderer.info.render.calls,
@@ -221,6 +356,7 @@ async function start() {
     },
   };
   installVisualCheck(api);
+
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();

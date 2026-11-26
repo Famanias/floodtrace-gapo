@@ -6,3 +6,4 @@
 - **OpenStreetMap:** © OpenStreetMap contributors, ODbL 1.0.
 Philippines administrative boundaries (PSA/NAMRIA via OCHA HDX COD-AB), CC BY-IGO.
 Weather and sea-level data by Open-Meteo.com (Historical Weather and Marine APIs), CC BY 4.0.
+- **Satellite ortho imagery:** Esri World Imagery (Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community) — cached offline for research prototype visualization.
