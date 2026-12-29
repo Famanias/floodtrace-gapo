@@ -83,7 +83,7 @@ export function openingAt(style: number, seed: number, storeys: number, wall: nu
 const list = (name: string, colors: readonly (readonly number[])[]) =>
   `const vec3 ${name}[${colors.length}] = vec3[${colors.length}](${colors.map((c) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`).join(', ')});`;
 
-/** The same rules for the shader. */
+/** The same rules for the shader. WebGL does not allow ?: between structs. */
 export const OPENINGS_GLSL = /* glsl */ `
 ${list('TRIM_COLORS', TRIM_COLORS)}
 ${list('ACCENT_COLORS', ACCENT_COLORS)}
@@ -110,15 +110,19 @@ Opening openingAt(int style, int seed, int storeys, int wall, bool front, int do
   if (style == 3) {
     if (level > 0) return none;
     if (front && (bay == doorBay || r0 < 50)) return Opening(7, vec2(0.08, 0.0), vec2(0.92, 0.62), roll);
-    return r0 < 170 ? Opening(6, vec2(0.08, 0.74), vec2(0.92, 0.86), roll) : none;
+    if (r0 < 170) return Opening(6, vec2(0.08, 0.74), vec2(0.92, 0.86), roll);
+    return none;
   }
   if (style == 4) {
-    if (level == 0) return front || r0 < 60 ? Opening(3, vec2(0.04, 0.02), vec2(0.96, 0.8), roll) : none;
-    return (bay >> 2) % 3 == (seed & 1) ? Opening(3, vec2(0.04, 0.12), vec2(0.96, 0.88), roll) : none;
+    if (level == 0 && !front && r0 >= 60) return none;
+    if (level == 0) return Opening(3, vec2(0.04, 0.02), vec2(0.96, 0.8), roll);
+    if ((bay >> 2) % 3 != (seed & 1)) return none;
+    return Opening(3, vec2(0.04, 0.12), vec2(0.96, 0.88), roll);
   }
   if (style == 2) {
     if (level == 0 && bay == doorBay) return Opening(2, vec2(0.16, 0.0), vec2(0.84, 0.76), roll);
-    return front || r0 < 200 ? Opening(1, vec2(0.12, 0.32), vec2(0.88, 0.78), roll) : none;
+    if (!front && r0 >= 200) return none;
+    return Opening(1, vec2(0.12, 0.32), vec2(0.88, 0.78), roll);
   }
   if (level == 0 && style == 1 && front) return Opening(r0 < 105 ? 4 : 3, vec2(0.07, 0.0), vec2(0.93, 0.72), roll);
   if (level == 0 && bay == doorBay) return Opening(2, vec2(0.31, 0.0), vec2(0.69, 0.72), roll);

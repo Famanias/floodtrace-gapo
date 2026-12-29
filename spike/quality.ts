@@ -1,3 +1,4 @@
+import type { DetailRange } from './buildingDetails';
 import type { RoadOptions } from './roads';
 
 /** How much to draw. "Light" keeps the whole city on a phone by leaving out what a small screen hardly shows. */
@@ -12,6 +13,8 @@ export interface Quality {
   shadowMapSize: number;
   /** Leave out parapets, roof tanks and cooling units. */
   simpleBuildings: boolean;
+  /** Where window frames, porches, gutters and other exterior parts appear around the camera. Undefined leaves them out. */
+  buildingDetail: DetailRange | undefined;
   /** How many times larger the ground mesh's allowed height errors are. */
   groundError: number;
   maxTrees: number;
@@ -31,6 +34,7 @@ const FULL: Quality = {
   shadowsWhileMoving: true,
   shadowMapSize: 2048,
   simpleBuildings: false,
+  buildingDetail: { midM: 450, nearM: 180, sliceMs: 3, maxTriangles: 2_500_000 },
   groundError: 1,
   // Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
   maxTrees: 80_000,
@@ -47,6 +51,8 @@ const LIGHT: Quality = {
   shadowsWhileMoving: false,
   shadowMapSize: 1024,
   simpleBuildings: true,
+  // Phones close pages that hold too much, so keep only the nearest houses.
+  buildingDetail: { midM: 150, nearM: 70, sliceMs: 2, maxTriangles: 350_000 },
   groundError: 3,
   maxTrees: 12_000,
   roads: { details: false },

@@ -1,9 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { BUILDING_KINDS, HEIGHT_SOURCES, parseFootprints } from './buildingData';
-import { buildBuildings, describeHeights } from './buildings';
+import { BUILDING_KINDS, HEIGHT_SOURCES, parseFootprints, type Footprint } from './buildingData';
+import { BUILDING_SETS, buildBuildings, describeHeights, detailsOf } from './buildings';
 
 const DATA = new URL('../public/data/buildings/', import.meta.url);
+
+async function published(set: string): Promise<Footprint[]> {
+  const meta: unknown = JSON.parse(await readFile(new URL(`${set}.json`, DATA), 'utf8'));
+  const file = await readFile(new URL(`${set}.bin`, DATA));
+  return parseFootprints(meta, file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+}
 
 function packed(change: (meta: Record<string, unknown>) => void = () => {}) {
   // One triangle: 6 coordinates, then the other columns.
@@ -49,20 +55,26 @@ describe('building footprints', () => {
     expect(() => parseFootprints(null, new ArrayBuffer(0))).toThrow('malformed');
   });
 
-  it('builds the whole city from the published data, and hides buildings on request', async () => {
-    const meta: unknown = JSON.parse(await readFile(new URL('osm.json', DATA), 'utf8'));
-    const file = await readFile(new URL('osm.bin', DATA));
-    const footprints = parseFootprints(meta, file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+  it('hides buildings on request and tells mapped heights from estimates', async () => {
+    const footprints = await published('osm');
     expect(footprints.length).toBeGreaterThan(58_000);
     const hidden = footprints[0]!.id;
-    const group = await buildBuildings(footprints, { ground: () => 0, hiddenIds: new Set([hidden]) });
+    const group = await buildBuildings(footprints, { ground: () => 0, hiddenIds: new Set([hidden]), simple: true });
     expect(describeHeights(group)).toMatch(/^1\d\d mapped, 57,\d{3} estimated$/);
-    let triangles = 0;
-    for (const mesh of group.children) {
-      const { geometry } = mesh as import('three').Mesh;
-      triangles += geometry.getIndex()!.count / 3;
-      expect(Number.isFinite(geometry.boundingSphere!.radius)).toBe(true);
-    }
-    expect(triangles).toBeLessThan(2_000_000);
+    expect(detailsOf(group)).toBeUndefined();
   }, 30_000);
+
+  it('keeps the walls and roofs of the whole city within what graphics chips can draw', async () => {
+    const footprints = (await Promise.all(BUILDING_SETS.map(published))).flat();
+    for (const [simple, limit] of [[false, 1_350_000], [true, 1_100_000]] as const) {
+      const group = await buildBuildings(footprints, { ground: () => 0, simple });
+      let triangles = 0;
+      for (const mesh of group.children) {
+        const { geometry } = mesh as import('three').Mesh;
+        triangles += geometry.getIndex()!.count / 3;
+        expect(Number.isFinite(geometry.boundingSphere!.radius)).toBe(true);
+      }
+      expect(triangles).toBeLessThan(limit);
+    }
+  }, 60_000);
 });
