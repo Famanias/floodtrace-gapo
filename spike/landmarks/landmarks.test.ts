@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildLandmarks, LANDMARK_OSM_IDS, siteToScene, validateLandmarkSites } from './index';
+import { buildLandmarks, LANDMARK_OSM_IDS, landmarkGrounds, siteToScene, validateLandmarkSites } from './index';
 import { clipRing, insetRing, ModelBuilder, rect, type Point } from './kit';
 import { MODELS, type LandmarkId } from './models';
 import { pickLabels } from './names';
@@ -56,6 +56,12 @@ describe('landmark placement', () => {
     expect(() => validateLandmarkSites([{ ...sites[0], id: 'toString' }])).toThrow('no model');
     expect(() => validateLandmarkSites([{ ...sites[0], x: Number.NaN }])).toThrow('position');
     expect(() => validateLandmarkSites([{ ...sites[0], outline: [[0, 0], [1, 1]] }])).toThrow('outline');
+  });
+
+  it('knows the land each landmark fills', () => {
+    for (const site of sites) expect(site.grounds, site.id).toHaveLength(4);
+    const [box] = landmarkGrounds({ id: 'ulo-ng-apo', x: 100, z: 50, angleDeg: 0, outline: [], replacesOsmIds: [], grounds: [-1, 2, -3, 4] });
+    expect(box!.outline).toEqual([99, 53, 102, 53, 102, 46, 99, 46]);
   });
 
   it.each(sites.map((site) => [site.id, site] as const))('builds %s at its stated height and inside its outline', (id, site) => {

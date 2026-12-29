@@ -16,6 +16,8 @@ export interface LandmarkSite {
   /** Counter-clockwise outline in the model's own frame. Empty when the landmark is not mapped as a building. */
   outline: Point[];
   replacesOsmIds: number[];
+  /** The box that the model fills with its own gardens and paving: u from, u to, v from, v to. */
+  grounds?: [number, number, number, number];
 }
 
 /** Scene position of a point given in a landmark's own frame. */

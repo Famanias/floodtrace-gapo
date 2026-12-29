@@ -31,6 +31,7 @@ The ground data puts the shoreline on Waterfront Road, so the two seaside monume
 
 - `surfaces.ts` computes every surface in the shader: stained masonry, plaster, panels, glass with curtains and night lights, granite, paving, leaves, bronze.
 - `kit.ts`, `facades.ts` and `props.ts` hold the shapes that the landmarks share.
+- City trees and weeds keep out of the land each landmark fills (`landmarkGrounds`), because the models bring their own gardens.
 - Power poles and cables keep away from the smaller landmarks (`landmarkClearings`), so that none hangs in front of them.
 - All landmarks together take three draw calls. The full version has about 430,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 127,000.
 
