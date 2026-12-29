@@ -8,19 +8,19 @@ Every landmark is drawn by our own code in `spike/landmarks`. No 3D models, text
 
 | Landmark | Taken from a source | Guessed |
 |---|---|---|
-| Ulo ng Apo | Position and island size (roundabout in OpenStreetMap), and that it shows an elder's head | Height, face, colors, plinth, direction it looks |
+| Ulo ng Apo | Position and island size (roundabout in OpenStreetMap); head, headband, hair, earrings, necklace, disc, plinth, warriors, hedge and colors (photos [1](https://commons.wikimedia.org/wiki/File:Head_of_Apo_Monument,_Olongapo_City,_Aug_2025.jpg), [2](https://commons.wikimedia.org/wiki/File:Ulo_ng_Apo.JPG)) | Exact heights (estimated from a photo), direction it looks, the fourth warrior (three are visible) |
 | Kalaklan Lighthouse | Position, 15 m white concrete post, shelter, large lantern ([Lighthouse Directory](https://www.ibiblio.org/lighthouse/phlnw.htm)) | Proportions |
-| Subic Bay Marina Lighthouse | Outline (OpenStreetMap); 27 m, octagonal, white and red, red lantern (Lighthouse Directory) | Taper, windows, gallery height |
-| Spanish Gate | Outline (OpenStreetMap); stone, archway, guardrooms, gun ports ([marker database](https://www.hmdb.org/m.asp?m=68100), [Atlas Obscura](https://atlasobscura.com/places/subic-spanish-gate)) | Height, arch size, parapet, stone color |
+| Subic Bay Marina Lighthouse | Outline (OpenStreetMap); 27 m, octagonal (Lighthouse Directory); tiers and colors (distant [photo](https://commons.wikimedia.org/wiki/File:Lighthouse_Marina,_Subic_Bay_-_panoramio.jpg)) | Door, small details |
+| Spanish Gate | Outline (OpenStreetMap); archway, guardrooms, gun ports ([marker database](https://www.hmdb.org/m.asp?m=68100)); turrets, broken rear wall, stone, cannon (side [photo](https://commons.wikimedia.org/wiki/File:Side_view_of_Spanish_Gate_1.jpg)) | Heights, arch size, middle of the front, second cannon |
 | St. Joseph Parish Church | Outline, aisles, nave, front and two 15 m bell towers (OpenStreetMap) | Doors, windows, colors, spires, crosses |
 | St. Columban Church | Fan-shaped outline (OpenStreetMap), height (height map) | Roof form, colors, windows, cross |
-| Olongapo City Hall | Outline (OpenStreetMap), heights (height map) | Facade, columns, colors, porch, flagpole, front side |
+| Olongapo City Hall | Outline (OpenStreetMap), heights (height map); gable, columns, balcony, sign, color ([photo](https://commons.wikimedia.org/wiki/File:Olongapo_City_Hall.jpg)) | Sides, back, and which side is the front |
 | SM City Olongapo Central | Outline (OpenStreetMap), heights of its parts (height map) | Facades, colors, which part is the car park |
 | SM City Olongapo Downtown | Outline, storeys, helipad (OpenStreetMap), heights of its parts (height map) | Facades, colors |
-| Harbor Point | Outlines (OpenStreetMap), heights of its parts (height map) | Facades, colors, skylight |
+| Harbor Point | Outlines (OpenStreetMap), heights of its parts (height map); entrance stone, sign and canopy ([photo](https://commons.wikimedia.org/wiki/File:Harbor_Point,Subicjf7556.JPG)) | Other facades, skylight, and which entrance the photo shows |
 | Subic Bay Exhibition and Convention Center | Outline (OpenStreetMap), two long halls and their heights (height map) | Roof curve, glazing, colors |
 
-Photos of the real landmarks could not be opened while this was made, so the guessed parts still need a look by someone who knows the city.
+The photos were only looked at. None of them is in this repository. No photo was seen for the other six landmarks, so their guessed parts still need a look by someone who knows the city.
 
 ## Missing buildings
 
