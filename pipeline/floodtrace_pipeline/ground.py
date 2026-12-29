@@ -14,7 +14,7 @@ estimate (see channels.py). Depths, bank slopes and road grades are estimates.
                                (bay runs from 0 in the river to 1 where it opens into the sea). River mouths outside
                                the square use the same columns and rows, which are then below 0 or past the last one.
 * ``terrain/shore.bin``        new 30 m heights for the cells around the mapped shore outside the square, for drawing
-                               only (see shore.py): cell indices as u32, then heights as f32
+                               only (see shore.py): cell indices as u32, heights as f32, and 0 land, 1 sea or 2 river as u8
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from .channels import (
 from .config import load_config, repo_path
 from .fit_roads import OPEN_KINDS
 from .grid import Grid, make_grid
-from .shore import LowWater, apply_shore, corner_weights, drawn_heights, dry_points, encode_shore, low_water
+from .shore import LowWater, apply_shore, corner_weights, drawn_heights, dry_points, encode_shore, low_water, water_kind
 
 HEIGHT_OFFSET_M = -60.0
 HEIGHT_SCALE_M = 0.02
@@ -535,7 +535,13 @@ def fine_ground(cfg: Mapping, grid: Grid, ground30: np.ndarray, sea30: np.ndarra
     fine["height"] = (upsample(drawn30, city, 1) * (1 - inner) + fine["height"] * inner).astype(np.float32)
     fine["channel"] = np.where(inner > 0.5, fine["channel"], fine["channel"] * 2 * inner).astype(np.uint8)
     water = fine["water"]
-    fine["water"] = water[((inner > 0.5) | onward)[water[:, 1].astype(int), water[:, 0].astype(int)]]
+    water = water[((inner > 0.5) | onward)[water[:, 1].astype(int), water[:, 0].astype(int)]]
+    # Right at the edge a river that runs on is as wide as the 30 m ground makes it, so its surface has to reach as far.
+    wider = _local_max((fine["height"] < WATER_LEVEL_MIN_M) & onward & (border < 80.0) & (sea_edge < 0), 1)
+    wider[water[:, 1].astype(int), water[:, 0].astype(int)] = False
+    r, c = np.nonzero(wider)
+    level = np.full(len(r), WATER_LEVEL_MIN_M)
+    fine["water"] = np.concatenate((water, np.column_stack((c, r, level, level - fine["height"][r, c], *np.zeros((3, len(r)))))))
     return fine
 
 
@@ -549,8 +555,8 @@ def _running_on(running, mouths: LowWater, city: CitySquare):
 
 def _taper(offset: np.ndarray, border: np.ndarray, step: float) -> np.ndarray:
     """Let the water narrow to a point before the edge of the square, because the ground outside has no room for it."""
-    closing = 1.0 - smoothstep(45.0, 190.0, border)
-    half = np.maximum(_local_max(offset, int(45.0 / step)), 0.0)
+    closing = 1.0 - smoothstep(40.0, 150.0, border)
+    half = np.maximum(_local_max(offset, int(20.0 / step)), 0.0)
     return np.where(closing > 0, offset - closing * (half + 2.0), offset).astype(np.float32)
 
 
@@ -770,7 +776,7 @@ def ground(cfg: Mapping | None = None) -> None:
     on_land = footprints[~standing_in_water(footprints, water, layers.piers)]
     mouths = low_water(areas["kind"], areas.geometry.values, layers.waterways.geometry.values, on_land, ground30, sea, grid)
     drawn30 = _draw_shore(cfg, grid, ground30, sea, city, layers, on_land, water, mouths)
-    (out / "shore.bin").write_bytes(encode_shore(ground30, drawn30))
+    (out / "shore.bin").write_bytes(encode_shore(ground30, drawn30, water_kind(drawn30, mouths, grid)))
     result = fine_ground(
         cfg, grid, ground30, sea, reproject_to_grid(_dem_paths(cfg), city.as_grid(grid), Resampling.cubic),
         flow_accumulation(height, sea) * grid.cell ** 2 / 1e6, layers, city, drawn30, mouths,

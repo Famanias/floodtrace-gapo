@@ -66,7 +66,7 @@ async function loadCityGround(): Promise<{ city: CityGround; water: Float32Array
 interface DrawnGround {
   ground: Ground;
   water?: Float32Array;
-  /** The sea mask with the mapped shore in it. */
+  /** The sea mask with the mapped shore in it: 1 for the sea and 2 for river mouths, which stand at sea level but have no beaches. */
   drawnSea?: Uint8Array;
   groundError?: string;
 }

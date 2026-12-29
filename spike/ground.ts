@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GridInfo } from '../src/geo/grid';
-import { buildGroundMaps } from './groundCover';
+import { BEACH_FRONT_MAX_X, buildGroundMaps } from './groundCover';
 import { buildCanopyTexture, buildDetailTexture, DETAIL_SIZE } from './groundTextures';
 
 /**
@@ -69,6 +69,7 @@ vGroundNormal = mat3(modelMatrix) * objectNormal;`;
 
 const FRAGMENT_PARS = /* glsl */ `
 #include <common>
+#define BEACH_FRONT_MAX_X ${BEACH_FRONT_MAX_X.toFixed(1)}
 uniform sampler2D uCoverA;
 uniform sampler2D uCoverB;
 uniform sampler2D uSite;
@@ -193,8 +194,9 @@ if (vGroundPos.y < -3.0) {
   seabed *= mix(0.8, 1.15, clumps.r);
   vec3 mud = mix(srgb(38.0, 56.0, 50.0), srgb(56.0, 72.0, 58.0), patches.r);
   vec3 water = mix(mud, seabed, smoothstep(-0.2, -1.2, elevation));
-  // The 10 m land cover calls some shores and banks water that the map shows as land. Above the water they are sand.
-  water = mix(water, sand, smoothstep(0.0, 0.3, elevation));
+  // The 10 m land cover calls some shores and banks water that the map shows as land. Above the water they are sand,
+  // or concrete east of the beaches, where they are piers, quays and river walls.
+  water = mix(water, p.x > BEACH_FRONT_MAX_X ? concrete : sand, smoothstep(0.0, 0.3, elevation));
 
   // ---- Wetland and mangrove: dense dark leaves over mud ----
   vec3 wetland = mix(srgb(46.0, 42.0, 30.0), srgb(44.0, 70.0, 34.0), smoothstep(0.15, 0.45, crowns.r)) * mix(0.7, 1.2, crowns.r);

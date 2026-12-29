@@ -76,20 +76,22 @@ export function decodeCityHeights(header: CityHeader, buffer: ArrayBuffer): Floa
 
 /**
  * Put the mapped shore into the 30 m heights and the sea mask that are drawn. The file from the pipeline's `ground`
- * stage lists the changed cells and then their heights. The flood calculation never sees this.
+ * stage lists the changed cells, then their heights, then 0 for land, 1 for sea and 2 for a river mouth. The flood
+ * calculation never sees this.
  */
 export function applyShore(buffer: ArrayBuffer, heights: Float32Array, sea?: Uint8Array): { heights: Float32Array; sea?: Uint8Array } {
-  if (buffer.byteLength % 8 !== 0) throw new AssetFormatError(`shore file has ${buffer.byteLength} bytes, expected a multiple of 8`);
-  const count = buffer.byteLength / 8;
+  if (buffer.byteLength % 9 !== 0) throw new AssetFormatError(`shore file has ${buffer.byteLength} bytes, expected a multiple of 9`);
+  const count = buffer.byteLength / 9;
   const cells = new Uint32Array(buffer, 0, count);
   const values = new Float32Array(buffer, count * 4, count);
+  const kinds = new Uint8Array(buffer, count * 8, count);
   const drawn = heights.slice();
   const water = sea?.slice();
   for (let i = 0; i < count; i++) {
     const cell = cells[i];
     if (cell >= heights.length || !Number.isFinite(values[i])) throw new AssetFormatError(`shore file has an invalid cell ${cell}`);
     drawn[cell] = values[i];
-    if (water) water[cell] = values[i] < 0 ? 1 : 0;
+    if (water) water[cell] = kinds[i];
   }
   return { heights: drawn, sea: water };
 }

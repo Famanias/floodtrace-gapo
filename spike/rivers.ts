@@ -73,9 +73,10 @@ const FRAGMENT_SHADER = `
 
     // Dark green, silty water that hides the bed within about a metre.
     float murk = 1.0 - exp(-2.2 * max(vDepth, 0.0));
-    // The lowest reaches lie just above the sea sheet, whose bright shallows would shine through at the banks.
+    // The lowest reaches lie just above the sea sheet, whose bright shallows would shine through at the banks. The sheet
+    // stays solid even where it runs under a bank, because on slopes that face away the ground is drawn a little back.
     float overSea = 1.0 - smoothstep(0.1, 0.4, vWorldPosition.y);
-    float cover = mix(murk, 1.0 - exp(-12.0 * max(vDepth, 0.0)), overSea);
+    float cover = mix(murk, 1.0, overSea);
     vec3 day = mix(vec3(0.060, 0.066, 0.042), vec3(0.010, 0.024, 0.017), smoothstep(0.0, 1.2, vDepth));
     day *= 0.92 + 0.16 * noise(p * 0.035);
     vec3 body = mix(day, vec3(0.012, 0.020, 0.026), uNightFactor);
