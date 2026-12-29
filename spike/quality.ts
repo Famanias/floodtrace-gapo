@@ -1,4 +1,5 @@
 import type { RoadOptions } from './roads';
+import type { RoadsideOptions } from './roadside';
 
 /** How much to draw. "Light" keeps the whole city on a phone by leaving out what a small screen hardly shows. */
 export interface Quality {
@@ -16,6 +17,8 @@ export interface Quality {
   groundError: number;
   maxTrees: number;
   roads: RoadOptions;
+  /** Poles, wires, lamps and vehicles near the viewer. */
+  roadside: RoadsideOptions;
   rainDrops: number;
   /** Free each mesh's memory once the graphics card has it. */
   dropMeshCopies: boolean;
@@ -35,6 +38,7 @@ const FULL: Quality = {
   // Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
   maxTrees: 80_000,
   roads: {},
+  roadside: {},
   rainDrops: 9_000,
   dropMeshCopies: false,
   adaptResolution: false,
@@ -50,6 +54,7 @@ const LIGHT: Quality = {
   groundError: 3,
   maxTrees: 12_000,
   roads: { details: false },
+  roadside: { radius: 450 },
   rainDrops: 2_500,
   dropMeshCopies: true,
   adaptResolution: true,

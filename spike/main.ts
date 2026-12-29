@@ -12,7 +12,8 @@ import { createTerrain } from './terrain';
 import { installHud, setLandmarkChoices } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
 import { describeHeights, loadBuildings, setBuildingsNightFactor } from './buildings';
-import { createRoads } from './roads';
+import { createRoads, setRoadsWeather } from './roads';
+import { createRoadside, type Roadside } from './roadside';
 import { loadRoadLines, RoadIndex } from './roadNetwork';
 import { createRivers, riverSurface } from './rivers';
 import { settleTrees } from './settleTrees';
@@ -162,6 +163,9 @@ async function start() {
   roads.name = 'roads';
   scene.add(roads);
 
+  let roadside: Roadside | undefined;
+  let roadWetness = 0;
+
   const overlays = new THREE.Group();
   overlays.name = 'overlays';
   scene.add(overlays);
@@ -188,6 +192,10 @@ async function start() {
     if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     landmarkRuntime?.setNightFactor(atmosphere.state.lighting.nightFactor);
+    // Storm clouds darken the day a little, but not enough to switch the street lamps on.
+    const lampsOn = THREE.MathUtils.smoothstep(atmosphere.state.lighting.nightFactor, 0.35, 0.85);
+    setRoadsWeather(roads, { wet: roadWetness, night: lampsOn });
+    roadside?.setNight(lampsOn);
     flood?.syncAtmosphere(atmosphere.state, fogEnabled);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
@@ -389,6 +397,8 @@ async function start() {
     sea,
     setStorm: (sky) => {
       atmosphere.setStorm(sky);
+      // Streets shine in any real rain, and stay damp under storm cloud.
+      roadWetness = Math.max(Math.min(1, sky.rainMmPerHour / 5), 0.45 * sky.overcast);
       syncAtmosphereConsumers();
     },
     setClock: (hours, dayOfYear) => {
@@ -447,11 +457,18 @@ async function start() {
     'roads',
     async () => {
       if (roadLines.error) throw roadLines.error;
-      return createRoads(roadLines.lines, roadIndex, ground, data.landcover.ok ? data.landcover.value : undefined, quality.roads);
+      const landcover = data.landcover.ok ? data.landcover.value : undefined;
+      return {
+        surface: createRoads(roadLines.lines, roadIndex, ground, landcover, quality.roads),
+        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, quality.roadside),
+      };
     },
-    (loaded) => {
-      if (quality.dropMeshCopies) dropMeshCopies(loaded);
-      roads.add(loaded);
+    ({ surface, furniture }) => {
+      if (quality.dropMeshCopies) dropMeshCopies(surface);
+      roads.userData.roadMaterial = surface.userData.roadMaterial;
+      roads.add(surface, furniture.group);
+      roadside = furniture;
+      syncAtmosphereConsumers();
     },
   );
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
@@ -469,6 +486,7 @@ async function start() {
   };
 
   // Tree shadows follow the instance counts, which change with distance, frustum culling, and the cap.
+  let roadsideShadowsStale = false;
   const shadowTreeCounts: number[] = [];
   const requestShadowUpdateForTrees = () => {
     if (!vegetation.group.visible) return;
@@ -533,7 +551,12 @@ async function start() {
       cameraMovedMs = now;
     }
     const shadowsMayMove = quality.shadowsWhileMoving || now - cameraMovedMs > SHADOW_REST_MS;
-    if (shadowsMayMove) requestShadowUpdateForTrees();
+    if (roads.visible && roadside && (capture ? roadside.settle(camera) : roadside.update(camera))) roadsideShadowsStale = true;
+    if (shadowsMayMove) {
+      requestShadowUpdateForTrees();
+      if (roadsideShadowsStale) requestShadowUpdate();
+      roadsideShadowsStale = false;
+    }
     landmarkNames.update(camera, innerWidth, innerHeight);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;

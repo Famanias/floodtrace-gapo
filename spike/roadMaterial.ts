@@ -549,10 +549,10 @@ if (uNight * vLit > 0.0) {
   vec3 warm = vec3(1.0, 0.66, 0.33);
   // Several roads' lamps meet in a junction: settle on their average so no road's pools end in a hard line.
   float middle = roadKind < 3.5 ? 1.0 - smoothstep(-1.0, 2.5, vJunction.x) : 0.0;
-  float pool = mix(lamps.x, 0.45, middle);
+  float pool = mix(lamps.x, 0.24, middle);
   // Soft shoulder: a glint may be bright but never a flat white disc.
   float shine = 0.09 * glint * lamps.y * (1.0 - middle);
-  totalEmissiveRadiance += power * warm * (look.color * pool * 1.5 + 0.55 * shine / (shine + 0.55));
+  totalEmissiveRadiance += power * warm * (look.color * pool * 1.1 + 0.55 * shine / (shine + 0.55));
 }`;
 
 /** The three.js shader lines this material builds on. Exported so a test can notice when three.js renames one. */

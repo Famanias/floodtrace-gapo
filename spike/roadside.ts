@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { sceneToGrid } from '../src/geo/grid';
 import type { Ground } from '../src/geo/ground';
+import type { LineJunctions } from './roadJunctions';
+import { edgeOpen, findJunctions, placeAt } from './roadJunctions';
 import type { RoadClass, RoadIndex, RoadLine, RoadStation } from './roadNetwork';
 import { HALF_WIDTH, roadStations } from './roadNetwork';
 import type { FurnitureKind, NightUniform } from './roadsideModels';
@@ -8,6 +10,7 @@ import {
   buildFurnitureGeometry, createFurnitureMaterial, createHaloGeometry, createHaloMaterial, createWireGeometry,
   createWireMaterial, LAMP_HEAD_M, POWER_TIES, TELECOM_TIES, trackPixelSize,
 } from './roadsideModels';
+import { KERB_M, LIFT_M } from './roads';
 import type { VehicleKind } from './roadVehicles';
 import { buildVehicleGeometry, createVehicleMaterial, VEHICLES } from './roadVehicles';
 
@@ -64,9 +67,6 @@ interface LineItems {
   spans: Span[];
 }
 
-/** Carriageway height over the ground; the same as LIFT_M in roads.ts. */
-const LIFT_M: Record<RoadClass, number> = { local: 0.16, minor: 0.2, major: 0.24 };
-const KERB_M = 0.15;
 const BUILT_UP = 50;
 
 const CELL_M = 250;
@@ -109,8 +109,10 @@ const PARKED_ON_MINOR = 0.4;
 const BUNCHED = 0.55;
 /** Share of vehicles kept where no houses stand. */
 const OPEN_COUNTRY_SHARE = 0.4;
-/** Room left before a junction, for the zebra crossing and stop line where there is one. */
-const JUNCTION_GAP_M: Record<RoadClass, number> = { major: 6.5, minor: 6.5, local: 2 };
+/** Room left before a junction's mouth: behind the stop line on the way in, and past the zebra crossing on the way out. */
+const JUNCTION_GAP_M = { in: 5.6, out: 4.4, plain: 0.5 };
+/** Room left where a side street joins a bigger road. */
+const SIDE_STREET_GAP_M = 2;
 
 /** Repeatable random numbers, so that a street always looks the same. */
 function randomFrom(seed: number): () => number {
@@ -186,13 +188,17 @@ function frame(at: Vec3, left: THREE.Vector3, forward: THREE.Vector3): Float32Ar
 
 /** Decides what stands where along one road. Pure: the same road always gets the same things. */
 export class RoadsidePlanner {
+  private readonly junctions: LineJunctions[];
+
   constructor(
     private readonly lines: RoadLine[],
     private readonly index: RoadIndex,
     private readonly ground: Ground,
     private readonly landcover?: Uint8Array,
     private readonly withVehicles = true,
-  ) {}
+  ) {
+    this.junctions = findJunctions(lines).lines;
+  }
 
   plan(id: number): LineItems {
     const items: LineItems = { poles: [], lamps: [], small: [], vehicles: [], spans: [] };
@@ -240,7 +246,7 @@ export class RoadsidePlanner {
   private free(track: Track, s: number, across: number, id: number): boolean {
     if (s < 0 || s > track.length) return false;
     const p = track.at(s);
-    if (p.bridge || !this.builtUp(p.x, p.z)) return false;
+    if (p.bridge || !this.builtUp(p.x, p.z) || !edgeOpen(this.junctions[id], Math.sign(across), s)) return false;
     const [x, , z] = track.point(s, across);
     return !this.inWater(x, z) && this.gapToOthers(x, z, id) > ROAD_GAP_M;
   }
@@ -282,7 +288,7 @@ export class RoadsidePlanner {
       const across = side * (track.line.halfWidth + LAMP.offset);
       const p = track.at(s);
       // Lit wherever the centre line is in built-up land and not on a bridge.
-      if (p.bridge || !this.builtUp(p.x, p.z)) continue;
+      if (p.bridge || !this.builtUp(p.x, p.z) || !edgeOpen(this.junctions[id], side, s)) continue;
       const [x, , z] = track.point(s, across);
       if (this.inWater(x, z) || this.gapToOthers(x, z, id) <= 0.1) continue;
       const light = 0.85 + 0.25 * tone;
@@ -293,6 +299,7 @@ export class RoadsidePlanner {
   /** Signs and bollards where a road runs into a wider one. */
   private addSmall(items: LineItems, track: Track, id: number, random: () => number): void {
     const { roadClass, halfWidth, points } = track.line;
+    if (this.junctions[id].unmarked) return;
     for (const [end, inward] of [[0, 1], [track.length, -1]] as const) {
       const [chance, tone] = [random(), random()];
       const [x, z] = points[inward > 0 ? 0 : points.length - 1];
@@ -355,12 +362,10 @@ export class RoadsidePlanner {
         if (this.gapToOthers(x, z, id) < 0.1) return false;
       }
       const [tx, tz] = p.forward;
-      for (const roadClass of ['major', 'local'] as const) {
-        const wide = roadClass === 'major';
-        const gap = this.index.edgeDistance(p.x, p.z, (segment) =>
-          segment.line !== id && segment.halfWidth > HALF_WIDTH.local === wide && Math.abs(segment.dx * tx + segment.dz * tz) < 0.9);
-        if (gap < JUNCTION_GAP_M[roadClass]) return false;
-      }
+      if (this.index.crossingDistance(p.x, p.z, id, tx, tz) < SIDE_STREET_GAP_M) return false;
+      const { stop, cross, ahead } = placeAt(this.junctions[id], s + along * length);
+      const incoming = across * ahead < 0;
+      if (stop < (cross ? JUNCTION_GAP_M[incoming ? 'in' : 'out'] : JUNCTION_GAP_M.plain)) return false;
     }
     return true;
   }
