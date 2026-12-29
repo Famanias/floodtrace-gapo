@@ -25,12 +25,13 @@ Every landmark is drawn by our own code in `spike/landmarks`. No 3D models, text
 
 The last four have not been compared with any photo, so they need a look by someone who knows the city. The advertisements and most shop names are invented.
 
-The ground data puts the shoreline on Waterfront Road, so the two seaside monuments carry their own strip of park. They are drawn 3 m closer to the sea than their published positions, to stay clear of the road.
+The ground data puts the shoreline on Waterfront Road, so the two seaside monuments carry their own strip of park at a fixed height, level with the road. They are drawn 3 m closer to the sea than their published positions, to stay clear of the road.
 
 ### Drawing them
 
 - `surfaces.ts` computes every surface in the shader: stained masonry, plaster, panels, glass with curtains and night lights, granite, paving, leaves, bronze.
 - `kit.ts`, `facades.ts` and `props.ts` hold the shapes that the landmarks share.
+- Power poles and cables keep away from the smaller landmarks (`landmarkClearings`), so that none hangs in front of them.
 - All landmarks together take three draw calls. The full version has about 430,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 127,000.
 
 ## Missing buildings

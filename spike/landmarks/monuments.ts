@@ -90,6 +90,22 @@ function flag(m: ModelBuilder, u: number, v: number, y: number): void {
       m.quad('paint', color, at(b, low), at(a, low), at(a, low + 0.75), at(b, low + 0.75));
     }
   }
+  // White triangle at the pole with the golden sun, a little in front of the cloth on both sides.
+  for (const side of [-1, 1]) {
+    const at = (s: number, h: number, off = 0.05): Vec => [u + s, v + Math.sin(s * 2.2) * 0.12 + side * off, y + 6.2 + h];
+    const face = (color: string, points: Vec[]) => m.tri('paint', color, points[0]!, points[side < 0 ? 1 : 2]!, points[side < 0 ? 2 : 1]!);
+    for (const [s0, s1] of [[0, 0.45], [0.45, 0.9], [0.9, 1.3]] as const) {
+      const [h0, h1] = [0.75 * (1 - s0 / 1.3), 0.75 * (1 - s1 / 1.3)];
+      face('#f7f7f2', [at(s0, 0.75 - h0), at(s1, 0.75 - h1), at(s1, 0.75 + h1)]);
+      face('#f7f7f2', [at(s0, 0.75 - h0), at(s1, 0.75 + h1), at(s0, 0.75 + h0)]);
+    }
+    for (let i = 0; i < 8; i += 1) {
+      const point = (angle: number, r: number): Vec => at(0.43 + Math.cos(angle) * r, 0.75 + Math.sin(angle) * r, 0.07);
+      const angle = (i * Math.PI) / 4;
+      face('#fcd116', [at(0.43, 0.75, 0.07), point(angle - 0.39, 0.13), point(angle + 0.39, 0.13)]);
+      face('#fcd116', [point(angle - 0.16, 0.12), point(angle, 0.24), point(angle + 0.16, 0.12)]);
+    }
+  }
 }
 
 function inang(m: ModelBuilder): void {
