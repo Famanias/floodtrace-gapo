@@ -406,13 +406,13 @@ def place(mapped: gpd.GeoDataFrame, added: gpd.GeoDataFrame, city: City) -> list
             elif not last:
                 stuck.append((i, skip_water))
             else:
-                worst, amount = max(blocked.items(), key=lambda item: item[1])
-                share = amount / area[i]
-                if i >= count and share > 0.5:
+                share = float(shapes[i].intersection(obstacle).area) / area[i]
+                doubled = blocked.get("another building", 0.0) / area[i]
+                if i >= count and (share > 0.5 or doubled > MAX_CUT):
                     gone[i] = True
-                    note(i, "removed", f"detected mostly inside {worst}", share=round(share, 3))
+                    note(i, "removed", f"detected mostly inside {why}" if share > 0.5 else "detected twice", share=round(share, 3))
                 else:
-                    note(i, "conflict", f"still overlaps {why}", share=round(min(1.0, sum(blocked.values()) / area[i]), 3))
+                    note(i, "conflict", f"still overlaps {why}", share=round(share, 3))
         todo = stuck
 
     centres = shapely.centroid(first)

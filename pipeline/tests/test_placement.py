@@ -87,6 +87,9 @@ def test_added_footprints_give_way_and_are_removed_only_when_mostly_in_the_way()
     assert 1 not in found
     assert found[100]["action"] == "moved" and found[100]["shape"].intersection(mapped[0]).area < 0.3
     assert found[101]["action"] == "removed" and found[102]["action"] == "removed"
+    # Squeezed in between two others, with no way out and too much to trim.
+    between = [box(0, 0, 10, 20), box(13, 0, 23, 20), box(8.5, 0, 14.5, 12), box(0, -9, 23, -0.1), box(5, 12.1, 18, 30)]
+    assert run(between[:2] + between[3:], [between[2]])[100]["reason"] == "detected twice"
     assert run([], [box(0, 0, 5, 5)], landmarks=shapes(box(-20, -20, 20, 20)))[100]["action"] == "removed"
 
 
