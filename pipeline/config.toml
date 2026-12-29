@@ -63,3 +63,15 @@ marine_lat = 14.80
 marine_lon = 120.24
 tide_fit_start = "2024-01-01"
 tide_fit_end = "2024-12-31"
+
+# Google Open Buildings 2.5D Temporal v1 (CC BY 4.0), 2023 rasters that overlap [area].
+[building_heights]
+base_url = "https://storage.googleapis.com/open-buildings-temporal-data/v1/geotiffs/33964_2023_06_30"
+tiles = [
+  "tile_4hZy5jKN_9c.tif",
+  "tile_KpT6YImYY78.tif",
+  "tile_nDGTq7j9630.tif",
+  "tile_pQ7I4S6j6vA.tif",
+  "tile_psOHcxKi_q8.tif",
+  "tile_roWNnuwVpbA.tif",
+]

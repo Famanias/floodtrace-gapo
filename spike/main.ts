@@ -10,7 +10,7 @@ import { installAtmosphere } from './atmosphere';
 import { createTerrain } from './terrain';
 import { installHud } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
-import { loadBuildings, setBuildingsNightFactor } from './buildings';
+import { describeHeights, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { createRoads } from './roads';
 import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
 import { createOverlays } from './overlays';
@@ -299,10 +299,11 @@ async function start() {
       vegetationRuntime = loaded;
     },
   );
-  loadLayer('buildings', loadBuildings, (loaded) => {
+  loadLayer('buildings', () => loadBuildings({ ground: sample }), (loaded) => {
     buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
     moveChildren(buildings, loaded);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
+    layerStatus['building heights'] = describeHeights(loaded);
   });
   loadLayer('roads', () => createRoads(sample, data.grid), (loaded) => roads.add(loaded));
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
