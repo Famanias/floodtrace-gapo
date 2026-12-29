@@ -12,7 +12,7 @@ It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 mons
 
 **Works today**
 
-- A 3D demo of the city with terrain, buildings, roads, bridges, rivers, trees, sea and time-of-day lighting.
+- A 3D demo of the city with terrain, buildings, landmarks, roads, bridges, rivers, trees, sea and time-of-day lighting. Every shape and surface is drawn by code in this repository, with no 3D models or photos from elsewhere.
 - A storm player. Pick a storm and press play to see the rain, the rivers rise and the streets fill, with bridge levels and the barangays in water over time.
 - Flood calculations behind the player, for rainfall, rivers, tides and street water. The [flood notes](docs/data/hydrology.md) compare them with reported floods and list what they get wrong. Some settings are assumptions.
 
@@ -50,7 +50,13 @@ This writes a small site to `dist/web` (about 15 MB), with the data packed and e
 
 ![Olongapo City from above, with the river running past dense blocks of buildings](docs/images/city.jpg)
 
-![Closer view of city blocks with colored roofs and a few trees](docs/images/street.jpg)
+![A downtown street between houses and shops, with green hills behind](docs/images/street.jpg)
+
+![The Ulo ng Apo monument in the middle of its roundabout](docs/images/landmark.jpg)
+
+![Brown water between the houses of Santa Rita during the simulated flood of 28 August 2026](docs/images/flood.jpg)
+
+*Santa Rita at 6:30 AM on 29 August 2026 in the simulation.*
 
 *Map data in all screenshots © OpenStreetMap contributors.*
 

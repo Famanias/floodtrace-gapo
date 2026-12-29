@@ -20,8 +20,8 @@ export interface WaterMesh {
   neighbours: Int32Array;
 }
 
-/** Shallower water than this on land is wet ground, not a flood. */
-const MIN_DEPTH_CM = 3;
+/** Shallower water than this on land is wet ground, not a flood. Thinner films look like brown ponds from the air. */
+const MIN_DEPTH_CM = 8;
 /** A thin sheet running down a slope steeper than this is runoff. Drawn as a flood it would look like a pond on a hillside. */
 const RUNOFF_DEPTH_CM = 25;
 const RUNOFF_SLOPE = 0.04;
