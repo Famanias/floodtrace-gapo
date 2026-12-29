@@ -25,14 +25,14 @@ input{width:120px;height:44px;accent-color:#17586b}
 .tag{position:fixed;left:0;top:0;background:#fff;border-radius:7px;padding:5px 9px;font-size:13px;line-height:1.3;font-weight:600;max-width:190px;pointer-events:none;box-shadow:0 2px 8px #0b202b40;will-change:transform}
 .tag::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:16px;background:#fff}
 #err{position:fixed;inset:40% 20px auto;text-align:center}
-@media(max-width:700px){h1{font-size:22px}header{top:12px;left:14px}header p{font-size:14px}#ui{gap:6px 10px;padding:8px}#views{display:grid;grid-template-columns:repeat(4,auto);gap:0}#views button{padding:0 7px;font-size:13px}button{padding:0 10px;font-size:14px}.tag{max-width:140px}label{font-size:14px}}
+@media(max-width:700px){h1{font-size:22px}header{top:12px;left:14px}header p{font-size:14px}#ui{gap:6px 10px;padding:8px}#views{display:grid;grid-template-columns:repeat(4,auto);gap:0}#views button{padding:0 7px;font-size:13px;min-width:max-content}button{padding:0 10px;font-size:14px}.tag{max-width:140px}label{font-size:14px}}
 </style></head><body>
 <canvas id="c" tabindex="0" aria-label="3D river mock-up. Drag to turn, scroll or pinch to zoom, arrow keys to turn."></canvas>
 <header><h1>River wall mock-up</h1><p id="sub">Santa Rita River bend. Drag to turn, scroll or pinch to zoom.</p></header>
 <div id="tags"></div>
 <div id="ui">
  <div class="g" id="mode" role="group" aria-label="River banks"><button data-m="0" aria-pressed="false">Without walls</button><button data-m="1" aria-pressed="true">With walls</button></div>
- <div class="g" id="views" role="group" aria-label="Views"><button data-v="wide">Whole bend</button><button data-v="water">On the water</button><button data-v="stone">Stone wall</button><button data-v="conc">Concrete wall</button></div>
+ <div class="g" id="views" role="group" aria-label="Views"><button data-v="wide">Whole bend</button><button data-v="water">On water</button><button data-v="stone">Stone</button><button data-v="conc">Concrete</button></div>
  <label for="lvl">Water level<input id="lvl" type="range" min="-3.7" max="-0.5" step="0.05" value="-3.7"></label>
  <button id="lab" aria-pressed="true">Labels</button>
 </div>
