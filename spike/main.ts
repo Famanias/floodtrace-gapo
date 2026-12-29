@@ -469,7 +469,7 @@ async function start() {
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     layerStatus['building heights'] = describeHeights(loaded);
   });
-  loadLayer('landmarks', () => loadLandmarks(sample), (loaded) => {
+  loadLayer('landmarks', () => loadLandmarks(sample, !quality.simpleBuildings), (loaded) => {
     landmarkRuntime = loaded;
     moveChildren(landmarks, loaded.models);
     landmarkNames.set(loaded.names);
