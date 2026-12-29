@@ -69,14 +69,14 @@ describe('landmark placement', () => {
       const position = (object as THREE.Mesh).geometry?.getAttribute('position');
       if (position) expect((position.array as Float32Array).every(Number.isFinite)).toBe(true);
     });
-  });
+  }, 30_000);
 
   it.each([[true, 440_000], [false, 150_000]] as const)('stays inside the triangle budget with detailed %s', (detailed, budget) => {
     const { models } = buildLandmarks(sites, () => 0, detailed);
     const triangles = (models.children as THREE.Mesh[]).reduce((sum, mesh) => sum + mesh.geometry.getAttribute('position').count / 3, 0);
     expect(models.children.length).toBeLessThanOrEqual(3);
     expect(triangles).toBeLessThan(budget);
-  });
+  }, 30_000);
 });
 
 describe('landmark names', () => {

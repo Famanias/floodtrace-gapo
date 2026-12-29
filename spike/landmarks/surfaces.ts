@@ -130,7 +130,7 @@ LandmarkLook landmarkLook(vec3 base) {
     look.color *= mix(0.95, 0.55 + 0.85 * tufts, fine) * (0.75 + 0.5 * lmClouds(at * 0.4));
     look.color = mix(look.color, look.color * vec3(1.5, 1.2, 0.8), smoothstep(0.55, 0.8, lmClouds(at * 0.23 + 5.0)) * 0.5);
     look.roughness = 1.0;
-    look.bump = 0.05 * tufts * fine;
+    look.bump = 0.02 * tufts * fine;
   } else if (kind < 8.5) { // polished granite
     float speck = lmHash(floor(at * 130.0));
     float tile = max(lmJoint(at.x, 0.9, 0.006), lmJoint(at.y, 0.7, 0.006));
