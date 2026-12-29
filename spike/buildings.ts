@@ -76,23 +76,22 @@ function normalizeForMerge(source: THREE.BufferGeometry): THREE.BufferGeometry |
   }
   const clean = new THREE.BufferGeometry();
   clean.setAttribute('position', pos.clone());
-
-  // Normalize vertex colors to 3-component float RGB so every chunk merges identically
-  const srcColor = nonIndexed.getAttribute('color');
-  const rgb = new Float32Array(pos.count * 3);
-  if (srcColor) {
-    const normalized = srcColor.normalized;
-    const scale = normalized && srcColor.array instanceof Uint8Array ? 1 / 255 : normalized && srcColor.array instanceof Uint16Array ? 1 / 65535 : 1;
-    for (let i = 0; i < pos.count; i++) {
-      rgb[i * 3] = srcColor.getX(i) * scale;
-      rgb[i * 3 + 1] = srcColor.getY(i) * scale;
-      rgb[i * 3 + 2] = srcColor.getZ(i) * scale;
-    }
-  } else {
-    rgb.fill(0.82);
-  }
-  clean.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
   clean.computeVertexNormals();
+
+  // Store colors and normals as normalized bytes in one layout so every chunk merges identically.
+  // The fourth byte keeps each vertex 4-byte aligned; for colors it is read as alpha, so it must be 1.
+  // getX/Y/Z already return normalized source colors as 0..1, so they need no further scaling.
+  const srcColor = nonIndexed.getAttribute('color');
+  const srcNormal = clean.getAttribute('normal');
+  const color = new THREE.BufferAttribute(new Uint8Array(pos.count * 4), 4, true);
+  const normal = new THREE.BufferAttribute(new Int8Array(pos.count * 4), 4, true);
+  for (let i = 0; i < pos.count; i++) {
+    if (srcColor) color.setXYZW(i, srcColor.getX(i), srcColor.getY(i), srcColor.getZ(i), 1);
+    else color.setXYZW(i, 0.82, 0.82, 0.82, 1);
+    normal.setXYZW(i, srcNormal.getX(i), srcNormal.getY(i), srcNormal.getZ(i), 0);
+  }
+  clean.setAttribute('color', color);
+  clean.setAttribute('normal', normal);
   nonIndexed.dispose();
   return clean;
 }
