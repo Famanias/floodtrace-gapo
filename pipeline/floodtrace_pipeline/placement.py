@@ -52,6 +52,7 @@ IN_WATER = 0.5
 # Roads and their covered parts come from two copies of the map that differ by a few metres.
 COVERED_MARGIN_M = 6.0
 PIER_MARGIN_M = 2.0
+PIER_WET_SHARE = 0.25  # a pier with less of it over water is part of the shore
 # Smaller buildings that a road crosses are houses drawn in the wrong place, not gates or halls.
 GATE_AREA_M2, HALL_AREA_M2 = 100.0, 300.0
 # Landmarks without a mapped outline are drawn about this wide.
@@ -504,6 +505,19 @@ def write_report(data: dict, path: Path) -> None:
     path.write_text(f'{head[:-2]},\n  "buildings": [\n{rows}\n  ]\n}}\n', encoding="utf-8")
 
 
+def standing_piers(structures: gpd.GeoDataFrame, water: gpd.GeoDataFrame) -> dict:
+    """The piers mapped as an area that stand over water, for the browser. The others are part of the ground there."""
+    wet = shapely.union_all(shapely.make_valid(water.geometry.to_numpy()))
+    piers = structures[(structures["kind"] == "pier") & structures.geom_type.isin(["Polygon", "MultiPolygon"])]
+    piers = piers[shapely.area(shapely.intersection(piers.geometry.to_numpy(), wet)) > PIER_WET_SHARE * piers.area.to_numpy()]
+    features = [{"type": "Feature", "properties": {"name": name} if name else {},
+                 "geometry": {"type": "Polygon", "coordinates": [[[round(x, 7), round(y, 7)] for x, y in ring.coords]
+                                                                  for ring in (part.exterior, *part.interiors)]}}
+                for name, shape in zip(piers["name"].fillna(""), piers.geometry.to_crs("EPSG:4326"))
+                for part in getattr(shape, "geoms", [shape])]
+    return {"type": "FeatureCollection", "features": features}
+
+
 def placement(cfg: dict | None = None) -> None:
     cfg = cfg or load_config()
     work, public = repo_path(cfg["paths"]["work"]) / "osm", repo_path(cfg["paths"]["public_data"])
@@ -516,6 +530,8 @@ def placement(cfg: dict | None = None) -> None:
     gpd.GeoDataFrame({"osm_id": [entry["id"] for entry in changed], "action": [entry["action"] for entry in changed],
                       "kind": [entry.get("kind", "") for entry in changed]},
                      geometry=[entry["shape"] for entry in changed], crs=grid.crs).to_file(work / FILE, driver="GPKG", layer="placement", index=False)
+    piers = standing_piers(*(gpd.read_file(work / f"{name}.gpkg").to_crs(grid.crs) for name in ("structures", "water_areas")))
+    (public / "osm" / "piers.geojson").write_text(json.dumps(piers, separators=(",", ":")) + "\n", encoding="utf-8")
     data = report(entries, {"osm": len(mapped), "ml": len(added)})
     write_report(data, repo_path(cfg["paths"]["reports"]) / "placement.json")
     for name, row in data["counts"].items():

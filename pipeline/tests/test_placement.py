@@ -7,6 +7,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from floodtrace_pipeline import placement as p
 from floodtrace_pipeline.buildings import write_footprints
 from floodtrace_pipeline.grid import Grid
+from floodtrace_pipeline.placement import standing_piers
 
 NAN = float("nan")
 NONE = np.empty(0, dtype=object)
@@ -177,3 +178,12 @@ def test_what_floats_in_the_open_sea_is_left_out_unless_a_pier_carries_it():
     parts = {"bay": sea, "mapped_water": sea, "open_sea": sea}
     assert run([box(0, 0, 9, 9)], **parts)[1]["action"] == "removed"
     assert run([box(0, 0, 9, 9)], **parts, piers=sea)[1]["action"] == "kept"
+
+
+def test_only_piers_over_water_go_to_the_browser():
+    sea = gpd.GeoDataFrame({"kind": ["ocean"]}, geometry=[box(0, 0, 100, 100)], crs="EPSG:32651")
+    shapes = [box(10, 10, 20, 60), box(95, 10, 150, 20), box(30, 10, 40, 60), LineString([(50, 10), (50, 60)])]
+    built = gpd.GeoDataFrame({"kind": ["pier", "pier", "quay", "pier"], "name": ["Main Pier", None, None, None]}, geometry=shapes, crs="EPSG:32651")
+    features = standing_piers(built, sea)["features"]
+    assert [feature["properties"] for feature in features] == [{"name": "Main Pier"}]
+    assert features[0]["geometry"]["type"] == "Polygon"

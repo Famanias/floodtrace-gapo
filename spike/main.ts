@@ -14,6 +14,7 @@ import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
 import { loadSite } from './plants/loadSite';
 import type { BuildingDetails } from './buildingDetails';
 import { describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
+import { loadPiers } from './piers';
 import { createRoads, setRoadsWeather } from './roads';
 import { createRoadside, type Roadside } from './roadside';
 import { loadOccupied } from './roadObstacles';
@@ -488,16 +489,21 @@ async function start() {
       if (roadLines.error) throw roadLines.error;
       const landcover = data.landcover.ok ? data.landcover.value : undefined;
       // The roads must also load when the list of landmarks does not.
-      const [occupied, clearings] = await Promise.all([loadOccupied(), loadLandmarkSites().then(landmarkClearings, () => [])]);
+      const [occupied, clearings, piers] = await Promise.all([
+        loadOccupied(),
+        loadLandmarkSites().then(landmarkClearings, () => []),
+        loadPiers(ground, roadLines.lines),
+      ]);
       return {
         surface: createRoads(roadLines.lines, roadIndex, ground, landcover, { ...quality.roads, occupied }),
         furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, { ...quality.roadside, occupied, clearings }),
+        piers,
       };
     },
-    ({ surface, furniture }) => {
-      if (quality.dropMeshCopies) dropMeshCopies(surface);
+    ({ surface, furniture, piers }) => {
+      if (quality.dropMeshCopies) [surface, piers].forEach(dropMeshCopies);
       roads.userData.roadMaterial = surface.userData.roadMaterial;
-      roads.add(surface, furniture.group);
+      roads.add(surface, furniture.group, piers);
       roadside = furniture;
       syncAtmosphereConsumers();
     },
