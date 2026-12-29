@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
-import { createHeightSampler } from '../src/geo/heightSampler';
 import { getOlongapoLocalTime } from '../src/geo/solar';
 import { installVisualCheck, summarizeFrameTimes, type FrameMetrics } from '../src/devtools/visualCheck';
 import { loadSpikeData } from './data';
@@ -49,7 +48,8 @@ async function start() {
   // loaded independently below so one missing optional layer never prevents
   // the terrain, HUD, or visual-check API from coming up.
   const data = await loadSpikeData();
-  const sample = createHeightSampler(data.grid, data.height);
+  const { ground } = data;
+  const { sample } = ground;
   const scene = new THREE.Scene();
 
   const renderer = new THREE.WebGLRenderer({
@@ -92,8 +92,7 @@ async function start() {
   const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear);
 
   const terrain = createTerrain(
-    data.grid,
-    data.height,
+    ground,
     data.landcover.ok ? data.landcover.value : undefined,
     data.sea.ok ? data.sea.value : undefined,
   );
@@ -136,7 +135,7 @@ async function start() {
   syncAtmosphereConsumers();
 
   const layerStatus: Record<string, string> = {
-    terrain: 'loaded',
+    terrain: data.groundError ? `error (30 m only: ${data.groundError})` : 'loaded',
     landcover: data.landcover.ok ? 'loaded' : `missing (${data.landcover.error})`,
     sea: data.sea.ok ? 'loaded' : `missing (${data.sea.error})`,
     buildings: 'loading',

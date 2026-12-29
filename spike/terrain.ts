@@ -1,46 +1,42 @@
 import * as THREE from 'three';
 import type { GridInfo } from '../src/geo/grid';
-import { cellCenterScene } from '../src/geo/grid';
-import { createGroundMaterial } from './ground';
+import { citySampleScene, type Ground } from '../src/geo/ground';
+import { createGroundMaterial, setGroundChannel } from './ground';
+import { buildBaseGeometry, buildCityGeometries } from './groundMesh';
 
-export function createTerrain(grid: GridInfo, heights: Float32Array, landcover?: Uint8Array, sea?: Uint8Array): THREE.Mesh {
-  const width = Math.floor(grid.width);
-  const height = Math.floor(grid.height);
-  const count = width * height;
-  const positions = new Float32Array(count * 3);
-  const indices: number[] = [];
-
-  for (let row = 0; row < height; row++) {
-    for (let col = 0; col < width; col++) {
-      const i = row * width + col;
-      const [x, z] = cellCenterScene(grid, row, col);
-      const y = heights[i] ?? 0;
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = z;
-    }
-  }
-  for (let row = 0; row < height - 1; row++) {
-    for (let col = 0; col < width - 1; col++) {
-      const a = row * width + col;
-      const b = a + 1;
-      const c = a + width;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-
+export function createTerrain(ground: Ground, landcover?: Uint8Array, sea?: Uint8Array): THREE.Mesh {
+  const { grid, heights, city } = ground;
+  const geometry = buildBaseGeometry(ground);
   geometry.computeBoundingSphere();
 
-  const mesh = new THREE.Mesh(geometry, createGroundMaterial(grid, heights, landcover, sea));
+  const material = createGroundMaterial(grid, heights, landcover, sea);
+  if (city) {
+    const { header, channel } = city;
+    const [x, z] = citySampleScene(grid, header, 0, 0);
+    // Texels are centred on the samples, so the mask starts half a cell before the first one.
+    const half = header.cellSize / 2;
+    setGroundChannel(material, {
+      data: channel,
+      size: header.size,
+      minX: x - half,
+      minZ: z - half,
+      extent: header.size * header.cellSize,
+    });
+  }
+
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
   mesh.castShadow = true;
+
+  // The fine city square fills the hole in the 30 m mesh and shares its material.
+  for (const cityGeometry of buildCityGeometries(ground)) {
+    const cityMesh = new THREE.Mesh(cityGeometry, material);
+    cityMesh.name = 'terrain-city';
+    cityMesh.receiveShadow = true;
+    cityMesh.castShadow = true;
+    mesh.add(cityMesh);
+  }
   return mesh;
 }
 

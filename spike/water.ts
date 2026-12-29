@@ -55,7 +55,8 @@ const SEA_FRAGMENT_SHADER = `
     // The raster rows are north-to-south, so invert V to keep the grid aligned.
     vec2 gridUv = vec2(clamp(vUv.x, 0.0, 1.0), clamp(1.0 - vUv.y, 0.0, 1.0));
     float mask = texture2D(uMask, gridUv).r;
-    if (mask < 0.5) discard;
+    // Run on under the land for one cell: the ground, which is above sea level there, draws the shoreline.
+    if (mask < 0.004) discard;
 
     float bathymetry = texture2D(uHeight, gridUv).r;
     float waterDepth = max(0.0, -bathymetry);

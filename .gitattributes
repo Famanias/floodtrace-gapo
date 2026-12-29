@@ -4,3 +4,4 @@
 *.png binary
 *.tif binary
 *.bin binary
+*.u16 binary
