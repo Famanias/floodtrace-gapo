@@ -9,6 +9,6 @@
   "heightScale": 0.02,
   "heightOffset": -60.0,
   "bedMask": 200,
-  "waterVertices": 104351,
+  "waterVertices": 104352,
   "note": "Interpolated from the 30 m Copernicus DEM. Water edges follow OpenStreetMap; channels mapped only as a line, depths, banks and road grades are estimates, not survey data."
 }

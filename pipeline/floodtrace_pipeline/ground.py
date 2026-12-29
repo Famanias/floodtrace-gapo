@@ -33,6 +33,7 @@ from .channels import (
     yield_to_buildings,
 )
 from .config import load_config, repo_path
+from .fit_roads import OPEN_KINDS
 from .grid import Grid, make_grid
 
 HEIGHT_OFFSET_M = -60.0
@@ -241,6 +242,11 @@ def _parts(geom):
         yield np.asarray(line.coords, dtype=np.float64)[:, :2]
 
 
+def _without_bridges(roads):
+    """Roads that lie on the ground. A mapped bridge may cross at a slant and still never stands on the bank."""
+    return roads[~roads["bridge"].to_numpy(dtype=bool)] if "bridge" in roads else roads
+
+
 def _road_lines(roads, half_widths: Mapping[str, float]):
     """Centre lines with their half width: the road's own where one was fitted, otherwise that of its class."""
     own = roads["half_width_m"] if "half_width_m" in roads else [math.nan] * len(roads)
@@ -430,7 +436,7 @@ def roads_along_water(offset: np.ndarray, roads, city: CitySquare, half_widths: 
     keep = np.zeros((size, size), dtype=bool)
     reach = np.zeros((size, size), dtype=np.float32)
     step = city.step / 2
-    for coords, half_width in _road_lines(roads, half_widths):
+    for coords, half_width in _road_lines(_without_bridges(roads), half_widths):
         p = _densify(coords, step)
         c = np.rint((p[:, 0] - city.west) / city.step).astype(int)
         r = np.rint((city.north - p[:, 1]) / city.step).astype(int)
@@ -459,7 +465,7 @@ class MapLayers:
     waterways: object
     water_areas: object
     roads: object
-    buildings: np.ndarray  # footprints of both building sets
+    buildings: np.ndarray  # footprints of both building sets, without open roofs
     piers: np.ndarray      # mapped piers and quays
 
 
@@ -646,7 +652,9 @@ def _read_layers(osm: Path, grid: Grid, city: CitySquare) -> MapLayers:
     roads = read("roads_fitted" if (osm / "roads_fitted.gpkg").exists() else "roads")
     span = (city.size - 1) * city.step
     square = shapely.box(city.west, city.north - span, city.west + span, city.north).buffer(200.0)
-    footprints = np.concatenate([read(name).geometry.values for name in ("buildings", "buildings_ml")])
+    sets = [read(name) for name in ("buildings", "buildings_ml")]
+    # Roofs on posts and gates let the water through beneath them, so they say nothing about the bank.
+    footprints = np.concatenate([b.geometry.values[~b["kind"].isin(OPEN_KINDS).to_numpy()] for b in sets])
     structures = read("structures")
     return MapLayers(read("waterways"), read("water_areas"), roads, footprints[shapely.intersects(footprints, square)],
                      structures.geometry.values[structures["kind"].isin(["pier", "quay"])])

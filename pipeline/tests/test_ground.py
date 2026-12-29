@@ -156,6 +156,18 @@ def test_roads_along_water_uses_the_width_of_the_road_itself():
     assert strip([9.0, 2.0])[:, 20].sum() > strip([2.0, 2.0])[:, 20].sum()
 
 
+def test_a_mapped_bridge_is_never_a_road_on_the_bank():
+    g = grid()
+    city = make_city_square(g, 0.0, 0.0, 16, 8)
+    offset = np.full((129, 129), -20.0, dtype=np.float32)
+    offset[60:69] = 3.0
+    y = city.north - 64 * city.step
+    line = LineString([(city.west, y), (city.west + 480, y)])
+    roads = gpd.GeoDataFrame({"road_class": ["local"], "bridge": [True], "geometry": [line]}, crs=g.crs)
+    assert not roads_along_water(offset, roads, city, {"local": 2.25}).any()
+    assert roads_along_water(offset, roads.assign(bridge=False), city, {"local": 2.25}).any()
+
+
 def test_fitted_roads_replace_the_raw_ones(tmp_path):
     g = grid()
     city = make_city_square(g, 0.0, 0.0, 16, 8)
@@ -164,7 +176,8 @@ def test_fitted_roads_replace_the_raw_ones(tmp_path):
     frames = {
         "waterways": {"kind": ["river"], "geometry": [line]}, "water_areas": {"kind": ["river"], "geometry": [here]},
         "roads": {"road_class": ["local"], "geometry": [line]}, "structures": {"kind": ["bridge"], "geometry": [here]},
-        "buildings": {"osm_id": [1], "geometry": [here]}, "buildings_ml": {"osm_id": [2], "geometry": [here]},
+        "buildings": {"osm_id": [1, 3], "kind": ["house", "roof"], "geometry": [here, here]},
+        "buildings_ml": {"osm_id": [2], "kind": ["yes"], "geometry": [here]},
     }
     for name, data in frames.items():
         gpd.GeoDataFrame(data, crs=g.crs).to_file(tmp_path / f"{name}.gpkg")
