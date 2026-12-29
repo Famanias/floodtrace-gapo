@@ -46,6 +46,55 @@ export function wetCurveNumber(cn: number): number {
   return cn / (0.427 + 0.00573 * cn);
 }
 
+/** Pits shallower than this are left alone. */
+const MIN_PIT_M = 0.1;
+/** Low fields nearer the sea than this do hold water after rain, so their hollows stay. */
+const HILL_FOOT_M = 6;
+
+/**
+ * Close the pits that satellite heights leave on hillsides, where no one lives. Every real hollow there has an outlet
+ * too narrow for a 30 m grid, so without this each one would hold a pond. `faces` lists neighbouring cells in pairs,
+ * with -1 for the sea. Pits that hold any built-up cell stay as they are.
+ */
+export function closeEmptyPits(level: Float64Array, faces: readonly number[], outlets: readonly number[], builtUp: (cell: number) => boolean): number[] {
+  const neighbours: number[][] = Array.from(level, () => []);
+  const spill = new Float64Array(level.length).fill(Infinity);
+  for (const cell of outlets) spill[cell] = level[cell];
+  for (let face = 0; face < faces.length; face += 2) {
+    const [one, two] = [faces[face], faces[face + 1]];
+    if (two < 0) { spill[one] = level[one]; continue; }
+    neighbours[one].push(two);
+    neighbours[two].push(one);
+  }
+  // Water leaves a cell over the lowest rim on the way out. Sweep back and forth until nothing changes.
+  for (let changed = true, forward = true; changed; forward = !forward) {
+    changed = false;
+    for (let step = 0; step < level.length; step += 1) {
+      const cell = forward ? step : level.length - 1 - step;
+      if (spill[cell] === level[cell]) continue;
+      let rim = Infinity;
+      for (const other of neighbours[cell]) rim = Math.min(rim, spill[other]);
+      const next = Math.max(level[cell], rim);
+      if (next < spill[cell]) { spill[cell] = next; changed = true; }
+    }
+  }
+  const closed: number[] = [];
+  const seen = new Uint8Array(level.length);
+  const inPit = (cell: number) => Number.isFinite(spill[cell]) && spill[cell] - level[cell] > MIN_PIT_M;
+  for (let start = 0; start < level.length; start += 1) {
+    if (seen[start] || !inPit(start)) continue;
+    const pit = [start];
+    seen[start] = 1;
+    for (let next = 0; next < pit.length; next += 1) {
+      for (const other of neighbours[pit[next]]) if (!seen[other] && inPit(other)) { seen[other] = 1; pit.push(other); }
+    }
+    if (pit.some(builtUp)) continue;
+    for (const cell of pit) level[cell] = spill[cell];
+    closed.push(...pit);
+  }
+  return closed;
+}
+
 export interface CityInputs {
   grid: GridInfo;
   raster: HydroRaster;
@@ -180,6 +229,11 @@ export function buildCityModel(inputs: CityInputs): CityModel {
       else if (indexOf[other] >= 0 && (dr > 0 || dc > 0)) faces.push(index, indexOf[other]);
     }
   });
+  closeEmptyPits(
+    level, faces, Array.from(cells.keys()).filter((index) => channelOf[index] >= 0 || wide[cells[index]] === 1),
+    (index) => landcover[cells[index]] === BUILT_UP || ground[cells[index]] < HILL_FOOT_M,
+  );
+
   const tidal = new Uint8Array(cells.length);
   const queue: number[] = [];
   const reachTide = (index: number) => {

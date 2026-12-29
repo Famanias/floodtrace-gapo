@@ -95,7 +95,9 @@ for (const id of ids) {
 
   const kind = Uint8Array.from(cells, (cell, index) => (
     model.channelOf[index] >= 0 ? CELL_RIVER : domain.ground[index] < ground[cell] ? CELL_WATER : CELL_LAND));
-  await writeFile(`${DATA}/flood/cells.bin`, gzipSync(encodeCells({ cell: cells, ground: Float32Array.from(domain.ground), kind }), { level: 9 }));
+  // The model closes pits on hillsides. Depth is saved above the ground as it is drawn, so no water hangs over them.
+  const drawnGround = Float32Array.from(cells, (cell, index) => (kind[index] === CELL_LAND ? ground[cell] : domain.ground[index]));
+  await writeFile(`${DATA}/flood/cells.bin`, gzipSync(encodeCells({ cell: cells, ground: drawnGround, kind }), { level: 9 }));
 
   const bridges = BRIDGES.map((bridge) => {
     const [x, , z] = lngLatToScene(bridge.lngLat);
