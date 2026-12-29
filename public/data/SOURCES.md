@@ -6,4 +6,10 @@
 - **OpenStreetMap:** © OpenStreetMap contributors, ODbL 1.0.
 Philippines administrative boundaries (PSA/NAMRIA via OCHA HDX COD-AB), CC BY-IGO.
 Weather and sea-level data by Open-Meteo.com (Historical Weather and Marine APIs), CC BY 4.0.
-- **Satellite ortho imagery:** Esri World Imagery (Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community) — cached offline for research prototype visualization.
+- **Satellite ortho imagery:** Esri World Imagery (Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community). These images are not included in this repository; `public/data/ortho/` is ignored by Git. To fetch them for local use, subject to Esri's terms, run the existing pipeline step from the repository root (needs network access):
+
+  ```powershell
+  uv run --project pipeline python -m floodtrace_pipeline ortho
+  ```
+
+  Without them, the 3D view uses plain land-cover and roof colors.

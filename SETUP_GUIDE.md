@@ -81,7 +81,7 @@ npm.cmd audit --omit=dev --audit-level=high
 
 ## Rebuild pipeline data
 
-The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, and the Carina replay. Rebuilding all data is optional and requires network access.
+The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, and the Carina replay. Satellite images are not included: the 3D spike runs without them, and the `ortho` stage below downloads them into the ignored `public/data/ortho` directory (see `public/data/SOURCES.md`). Rebuilding all data is optional and requires network access.
 
 Run individual stages in this order:
 
@@ -160,9 +160,10 @@ Capture the M0/M1 spike with a lightweight viewport:
 npm.cmd run visual:capture -- --page spike --out docs/visual-checks/m1 --viewport 800x410
 ```
 
-Compare the captured views with the reference frames:
+The reference frames and side-by-side comparisons are not included in this repository because they show third-party video. If you have the reference video, set its path as described below, extract the frames, and then compare the captured views with them:
 
 ```powershell
+npm.cmd run visual:reference
 npm.cmd run visual:compare -- --out docs/visual-checks/m1
 ```
 
@@ -183,7 +184,7 @@ src/                    React shell, data parsers, and hydrology engine
 spike/                  M0 Three.js visual spike
 pipeline/               Offline Python data pipeline
 public/data/            Bundled runtime assets
-docs/visual-checks/m1/ M1 low-load captures, metrics, and comparisons
+docs/visual-checks/m1/ M1 low-load captures and metrics
 docs/data/hydrology.md  Hydrology equations, sources, and limitations
 pipeline/config.toml    Study area, source paths, basin, and event configuration
 ```

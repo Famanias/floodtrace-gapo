@@ -3,6 +3,7 @@ dist/
 pipeline/cache/
 pipeline/work/
 pipeline/.venv/
+public/data/ortho/
 .superpowers/
 test-results/
 __pycache__/

@@ -12,4 +12,4 @@ Each round was captured with `npm.cmd run visual:capture -- --page spike --out d
 | 5 | Tested close hero bearing 35° (then reverted to 30°). | 164.6 | 180.0 | No visible improvement in close framing; the original 30° view is retained. |
 | 6 | Tested terrain height-fog falloff `0.0005` (then reverted to `0.0004`). | 153.1 | 180.0 | No visible improvement and overview FPS varied down; the `0.0004` value is retained. Two consecutive no-improvement rounds ended the search. |
 
-The final captured frames and side-by-side comparisons are `overview.png`, `oblique.png`, `close.png` and their `*-compare.png` siblings in this directory.
+The final captured frames are `overview.png`, `oblique.png` and `close.png` in this directory. The side-by-side comparisons are not included in this repository because they show third-party video.

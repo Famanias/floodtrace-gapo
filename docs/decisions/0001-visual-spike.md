@@ -17,11 +17,13 @@ Milestone 0 needs one reproducible Three.js scene that can be judged against the
 
 ### Captures
 
-| view | reference | final capture | side-by-side compare |
-|---|---|---|---|
-| overview | [reference/overview.png](../visual-checks/reference/overview.png) | [m0/overview.png](../visual-checks/m0/overview.png) | [m0/overview-compare.png](../visual-checks/m0/overview-compare.png) |
-| oblique | [reference/oblique.png](../visual-checks/reference/oblique.png) | [m0/oblique.png](../visual-checks/m0/oblique.png) | [m0/oblique-compare.png](../visual-checks/m0/oblique-compare.png) |
-| close | [reference/close.png](../visual-checks/reference/close.png) | [m0/close.png](../visual-checks/m0/close.png) | [m0/close-compare.png](../visual-checks/m0/close-compare.png) |
+| view | final capture |
+|---|---|
+| overview | [m0/overview.png](../visual-checks/m0/overview.png) |
+| oblique | [m0/oblique.png](../visual-checks/m0/oblique.png) |
+| close | [m0/close.png](../visual-checks/m0/close.png) |
+
+The reference frames and side-by-side comparisons are not included in this repository because they show third-party video.
 
 The seven-round log is in [m0/iterations.md](../visual-checks/m0/iterations.md). The final metrics source is [metrics-1920x1080.json](../visual-checks/m0/metrics-1920x1080.json).
 
@@ -71,7 +73,7 @@ The n8ao pass and AGX grade add contact separation and keep the close city view 
 
 ## Exit criteria
 
-- [ ] Style match — requires the user's visual sign-off; the reference and final compare images are linked above.
+- [ ] Style match — requires the user's visual sign-off; the final captures are linked above.
 - [ ] Full performance budget — fps target/floor and tree instances pass, but all three draw-call counts exceed 300.
 - [ ] OSM coverage — five gap tiles remain and are recorded in the coverage report.
 - [x] Basin set — four selected basins are present and none touches the final bounds.
