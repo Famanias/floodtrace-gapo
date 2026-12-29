@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { GridInfo } from '../src/geo/grid';
 import { createHeightSampler } from '../src/geo/heightSampler';
 
 export type Species = 0 | 1 | 2;
@@ -220,8 +219,8 @@ function instanceTint(x: number, z: number, species: Species): THREE.Color {
 export function buildVegetation(
   tiles: VegetationTile[],
   instances: Float32Array,
-  _grid?: GridInfo,
-  _heights?: Float32Array,
+  /** Height of the drawn ground. Without it, trees keep the height stored in their file. */
+  ground?: (x: number, z: number) => number,
 ): VegetationBuild {
   const geometries = createSpeciesGeometries();
   const materials: Record<Species, THREE.MeshStandardMaterial> = {
@@ -244,10 +243,12 @@ export function buildVegetation(
     for (let i = 0; i < tile.count; i++) {
       const offset = (tile.start + i) * 6;
       const species = Math.max(0, Math.min(2, Math.round(instances[offset + 5] ?? 0))) as Species;
+      const x = instances[offset] ?? 0;
+      const z = instances[offset + 2] ?? 0;
       bySpecies[species].push([
-        instances[offset] ?? 0,
-        instances[offset + 1] ?? 0,
-        instances[offset + 2] ?? 0,
+        x,
+        ground ? ground(x, z) : (instances[offset + 1] ?? 0),
+        z,
         instances[offset + 3] ?? 1,
         instances[offset + 4] ?? 0,
         species,

@@ -306,7 +306,7 @@ async function start() {
     'vegetation',
     async () => {
       const loaded = await loadVegetation();
-      return buildVegetation(loaded.tiles, loaded.instances, data.grid, data.height);
+      return buildVegetation(loaded.tiles, loaded.instances, sample);
     },
     (loaded) => {
       moveChildren(vegetation.group, loaded.group);
