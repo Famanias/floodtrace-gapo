@@ -20,10 +20,7 @@ export function showLoading(): LoadingNote {
   let scene = false;
   const refresh = () => {
     if (!element) return;
-    if (scene && waiting.size === 0) {
-      element.remove();
-      return;
-    }
+    element.hidden = scene && waiting.size === 0;
     const names = [...waiting].map((layer) => NAMES[layer]).filter(Boolean);
     element.textContent = !scene ? `Loading Olongapo 3D${downloaded || '…'}` : `Adding ${names.join(', ') || 'details'}${downloaded || '…'}`;
   };

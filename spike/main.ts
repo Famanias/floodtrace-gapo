@@ -271,18 +271,21 @@ async function start() {
   };
   const target = new THREE.Vector3();
   /** An upright phone sees a narrow strip, so step back to fit the same streets. */
-  const fitView = (view: ViewSpec): ViewSpec => ({ ...view, distance: view.distance * Math.min(2, Math.max(1, 1.1 / camera.aspect)) });
-  const setView = async (name: string) => {
-    const landmark = landmarkRuntime?.views.get(name as LandmarkId);
-    const view = landmark?.view ?? VIEWS[name as keyof typeof VIEWS];
-    if (!view) throw new Error(`Unknown view: ${name}`);
-    const pose = applyView(camera, fitView(view), landmark?.targetY ?? sample(0, 0));
-    target.set(...pose);
+  const fitView = (view: ViewSpec): ViewSpec => ({ ...view, distance: view.distance * Math.min(1.6, Math.max(1, 1.1 / camera.aspect)) });
+  /** Look at a view at once, without a flight. */
+  const jumpTo = (view: ViewSpec, targetY: number) => {
+    target.set(...applyView(camera, fitView(view), targetY));
     controls.target.copy(target);
     controls.update();
     const dist = camera.position.distanceTo(target);
     atmosphere.updateForCamera(controls.target, dist);
     if (post) setPostDistance(post, dist);
+  };
+  const setView = async (name: string) => {
+    const landmark = landmarkRuntime?.views.get(name as LandmarkId);
+    const view = landmark?.view ?? VIEWS[name as keyof typeof VIEWS];
+    if (!view) throw new Error(`Unknown view: ${name}`);
+    jumpTo(view, landmark?.targetY ?? sample(0, 0));
     await idle();
   };
 
@@ -309,11 +312,7 @@ async function start() {
   controls.addEventListener('start', () => { flight = undefined; });
 
   // Start on a dramatic oblique overview of Olongapo & Subic Bay
-  const startPose = applyView(camera, fitView(VIEWS.oblique), sample(0, 0));
-  target.set(...startPose);
-  controls.target.copy(target);
-  controls.update();
-  atmosphere.updateForCamera(controls.target, camera.position.distanceTo(target));
+  jumpTo(VIEWS.oblique, sample(0, 0));
 
   loadingNote.sceneReady();
 
@@ -563,6 +562,11 @@ async function start() {
     ready: idle(),
     views: () => [...Object.keys(VIEWS), ...(landmarkRuntime?.views.keys() ?? [])],
     setView,
+    look: (view: ViewSpec) => {
+      const [x, , z] = lngLatToScene(view.target);
+      jumpTo(view, sample(x, z));
+      noteActivity();
+    },
     idle,
     measure: async (ms: number): Promise<FrameMetrics> => {
       const startIdx = frames.length;

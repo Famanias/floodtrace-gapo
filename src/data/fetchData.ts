@@ -4,9 +4,9 @@
  * `npm run build:web` packs these files small enough for a phone (scripts/pack-web-data.ts). That build unpacks them
  * here, so callers always see the original bytes.
  */
-const env = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
-const BASE = env.VITE_DATA_BASE ?? '/data/';
-const PACKED = env.VITE_DATA_PACKED === '1';
+// Scripts run by tsx have no import.meta.env.
+const BASE: string = import.meta.env?.VITE_DATA_BASE ?? '/data/';
+const PACKED = import.meta.env?.VITE_DATA_PACKED === '1';
 
 export interface PackedFile {
   /** Name inside the packed folder. */
