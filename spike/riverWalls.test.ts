@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STONE_LEAN, stationAt, sweepProfile, wallSection, wallStations } from './riverWalls';
+import { STONE_LEAN, stationAt, sweepProfile, wallFaceAt, wallSection, wallStations } from './riverWalls';
 
 // Walking east, the land is to the north (-z).
 const run = { line: [[0, 0], [10, 0], [20, 0]] as [number, number][], top: (x: number) => 4 + x / 10, bed: 0 };
@@ -33,8 +33,15 @@ describe('river walls', () => {
     expect(wallStations({ ...run, line: [[0, 0]] })).toEqual([]);
   });
 
+  it('steps the slabs out at the ledge', () => {
+    const above = wallFaceAt('slabs', 2.01, 4, 0);
+    const below = wallFaceAt('slabs', 1.99, 4, 0);
+    expect(wallFaceAt('slabs', 4, 4, 0)).toBeCloseTo(0);
+    expect(above - below).toBeGreaterThan(1.4);
+  });
+
   it('draws sections that reach from below the bed to the top', () => {
-    for (const kind of ['stone', 'concrete'] as const) {
+    for (const kind of ['slabs', 'stone', 'concrete'] as const) {
       const ys = wallSection(kind, 4, 0).map((p) => p[1]);
       expect(Math.min(...ys)).toBeLessThan(0);
       expect(Math.max(...ys)).toBeGreaterThanOrEqual(4);

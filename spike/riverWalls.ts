@@ -1,34 +1,39 @@
 import * as THREE from 'three';
 
 /**
- * River walls as they are built in Olongapo: sloped river stone set in mortar, or upright concrete.
+ * River walls as they are built in Olongapo: sloped concrete slabs in two tiers, sloped river stone set in mortar, or
+ * upright concrete.
  * All lengths are metres, x east, y up and z south, like the rest of the scene.
  *
- * What is known: a 2013 photo of the East Bajac-bajac channel shows both kinds side by side, with a hollow-block wall
- * on top of the stone. Drain holes every 2 m follow the public works (DPWH/JICA) guideline. Heights, railings, joint
+ * What is known: a 2019 news photo from West Bajac-bajac shows the slabs, with a ledge halfway up and no railing. A
+ * 2013 photo of the East Bajac-bajac channel shows stone beside upright concrete, with a hollow-block wall on the stone. Drain holes every 2 m follow the public works (DPWH/JICA) guideline. Heights, railings, joint
  * spacing and stains are estimates.
  */
 export type Height = number | ((x: number, z: number) => number);
 
 export interface WallRun {
-  kind: 'stone' | 'concrete';
+  kind: 'slabs' | 'stone' | 'concrete';
   /** River-side top edge as scene [x, z] points. The land is on the left when walking along it. */
   line: [number, number][];
   /** Level of the land behind the wall. */
   top: Height;
   /** Level of the river bed in front of it. */
   bed: Height;
-  /** What stands on top. Concrete runs always have a low guard wall. */
+  /** What stands on top of stone. Upright concrete always has a low guard wall, and slabs have nothing. */
   guard?: 'railing' | 'blocks' | 'none';
   /** Width of a concrete path behind the wall, if there is one. */
   path?: number;
-  /** Distances along the run, in metres, of street drain outlets and of steps down the stone. */
+  /** Distances along the run, in metres, of street drain outlets and of steps down a sloped wall. */
   outlets?: number[];
   steps?: number[];
 }
 
 /** Metres that the stone leans back for every metre it rises. */
 export const STONE_LEAN = 0.93;
+const SLAB_LEAN = 0.95;
+/** The slabs' ledge: how high up it lies, as a share of the wall, and how wide it is. */
+const LEDGE_SHARE = 0.5;
+const LEDGE_M = 1.5;
 const STATION_M = 2;
 const FOOTING_M = 1;
 const DRAIN_SPACING_M = 2;
@@ -119,6 +124,19 @@ export function sweepProfile(stations: Station[], profile: Profile, tile: number
   return geometry;
 }
 
+/** Where the wall's face stands at a height, as a distance from the top edge: 0 or less, towards the river. */
+export function wallFaceAt(kind: WallRun['kind'], y: number, top: number, bed: number): number {
+  if (kind === 'concrete') return -0.24;
+  if (kind === 'stone') return -(top - y) * STONE_LEAN;
+  return -(top - y) * SLAB_LEAN - (y < bed + (top - bed) * LEDGE_SHARE ? LEDGE_M : 0);
+}
+
+const slabsFace: Profile = ({ top, bed }) => {
+  const ledge = bed + (top - bed) * LEDGE_SHARE;
+  const inner = -(top - ledge) * SLAB_LEAN;
+  const toe = wallFaceAt('slabs', bed, top, bed);
+  return [[toe - 0.5, bed - 0.3, 0.5], [toe - 0.5, bed + 0.1, 0.55], [toe, bed + 0.1, 0.55], [inner - LEDGE_M, ledge, 0.92], [inner, ledge + 0.03, 0.85], [0, top + 0.05, 1], [0.4, top + 0.05, 1], [0.4, top - 0.1, 0.9]];
+};
 const stoneFace: Profile = ({ top, bed }) => {
   const toe = -(top - bed) * STONE_LEAN;
   const at = (f: number, shade: number): ProfilePoint => [toe * (1 - f), bed + (top - bed) * f, shade];
@@ -130,6 +148,12 @@ const concreteFace: Profile = ({ top, bed }) => [[0, top + GUARD_M], [-0.14, top
 /** Cross-section outline of a run, for drawing where a wall is cut open: closed, as [distance, height] pairs. */
 export function wallSection(kind: WallRun['kind'], top: number, bed: number): [number, number][] {
   if (kind === 'concrete') return [[0, top + GUARD_M], [0.25, top + GUARD_M], [0.25, top - 0.2], [0.8, bed - FOOTING_M], [-1.3, bed - FOOTING_M], [-1.3, bed - 0.2], [-0.28, bed - 0.2], [-0.22, top - 0.1], [-0.14, top]];
+  if (kind === 'slabs') {
+    const ledge = bed + (top - bed) * LEDGE_SHARE;
+    const inner = -(top - ledge) * SLAB_LEAN;
+    const foot = wallFaceAt(kind, bed, top, bed);
+    return [[foot, bed], [inner - LEDGE_M, ledge], [inner, ledge], [0, top + 0.05], [0.4, top + 0.05], [0.4, top - 0.2], [inner + 0.15, ledge - 0.3], [inner - LEDGE_M + 0.15, ledge - 0.3], [foot + 0.4, bed - FOOTING_M], [foot - 0.5, bed - FOOTING_M], [foot - 0.5, bed]];
+  }
   const toe = -(top - bed) * STONE_LEAN;
   return [[toe, bed], [0, top], [1, top], [1, top - 0.6], [toe + 0.8, bed - FOOTING_M], [toe - 0.8, bed - FOOTING_M], [toe - 0.8, bed]];
 }
@@ -252,6 +276,37 @@ function concreteTexture(random: Random): THREE.Texture {
   });
 }
 
+/** Pale slabs cast side by side on the slope, with open joints, patches and cracks. */
+const slabTexture = (random: Random) => drawn(1024, 512, (g) => {
+  const { width: w, height: h } = g.canvas;
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = ['#bdb9ab', '#b3b0a4', '#c3bfb1', '#b8b4a6'][i];
+    g.fillRect((i * w) / 4, 0, w / 4, h);
+  }
+  speckle(g, random, 260, ['#cdc9bb', '#a19e92', '#b9ad95'], 10, 60, 0.16);
+  speckle(g, random, 6000, ['#7b786e', '#dedaca'], 0.5, 1.5, 0.35);
+  for (let i = 0; i < 40; i++) {
+    g.globalAlpha = random(0.16);
+    g.fillStyle = '#5a5746';
+    g.fillRect(random(w), 0, random(26, 4), h);
+  }
+  g.globalAlpha = 0.8;
+  g.fillStyle = '#55534a';
+  for (let i = 0; i < 4; i++) g.fillRect((i * w) / 4, 0, 5, h);
+  g.strokeStyle = '#4f4d45';
+  g.lineWidth = 1.6;
+  for (let i = 0; i < 7; i++) {
+    let x = random(w - 160, 40);
+    let y = random(h);
+    g.globalAlpha = 0.6;
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let k = 0; k < 9; k++) g.lineTo((x += random(18, -8)), (y += random(30, 6)));
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+});
+
 const plainTexture = (random: Random) => drawn(256, 256, (g) => {
   g.fillStyle = '#b9b6ac';
   g.fillRect(0, 0, 256, 256);
@@ -293,6 +348,7 @@ function createMaterials() {
   return {
     stone: face({ map: stone, bumpMap: stoneBump, bumpScale: 5 }),
     concrete: face({ map: concreteTexture(random) }),
+    slabs: face({ map: slabTexture(random) }),
     plain: face({ map: plain }),
     blocks: face({ map: blockTexture(random) }),
     post: new THREE.MeshStandardMaterial({ map: plain, color: '#dedbd0', roughness: 0.9 }),
@@ -348,12 +404,13 @@ export function createRiverWalls(runs: WallRun[]): THREE.Group {
     const length = stations[stations.length - 1].s;
     const stone = run.kind === 'stone';
     const guard = run.guard ?? (stone ? 'railing' : 'none');
-    /** Where the wall's face stands at a height above the bed. */
-    const faceAt = (at: Station, y: number) => (stone ? -(at.top - y) * STONE_LEAN : -0.24);
+    const faceAt = (at: Station, y: number) => wallFaceAt(run.kind, y, at.top, at.bed);
 
     if (stone) {
       add('wall-stone', sweepProfile(stations, stoneFace, 4), materials.stone);
       add('wall-coping', sweepProfile(stations, ({ top }) => [[-0.05, top - 0.12], [-0.05, top + 0.22], [0.8, top + 0.22], [0.8, top]], 3), materials.plain);
+    } else if (run.kind === 'slabs') {
+      add('wall-slabs', sweepProfile(stations, slabsFace, 12), materials.slabs);
     } else {
       add('wall-concrete', sweepProfile(stations, concreteFace, 12, true), materials.concrete);
       add('wall-guard-back', sweepProfile(stations, ({ top }) => [[0.25, top], [0.25, top + GUARD_M]].reverse() as ProfilePoint[], 12, true), materials.concrete);
@@ -361,7 +418,7 @@ export function createRiverWalls(runs: WallRun[]): THREE.Group {
       add('wall-toe', sweepProfile(stations, ({ bed }) => [[-1.3, bed - 0.1, 0.5], [-1.3, bed + 0.75, 0.6], [-0.26, bed + 0.75, 0.6]], 3), materials.plain);
     }
     if (run.path) {
-      const from = stone ? 0.8 : 0.25;
+      const from = { slabs: 0.4, stone: 0.8, concrete: 0.25 }[run.kind];
       add('wall-path', sweepProfile(stations, ({ top }) => [[from, top + 0.05], [from + run.path!, top + 0.05], [from + run.path!, top - 0.1]], 5), materials.plain);
     }
 
@@ -386,16 +443,16 @@ export function createRiverWalls(runs: WallRun[]): THREE.Group {
         const y = at.bed + (at.top - at.bed) * share;
         const d = faceAt(at, y);
         holes.push({ at, d: d - 0.02, y, tilt: Math.PI / 2 });
-        if (!stone) stains.push({ at, d: d - 0.03, y: y - 0.45 });
+        if (run.kind === 'concrete') stains.push({ at, d: d - 0.03, y: y - 0.45 });
       }
     }
     for (const s of run.outlets ?? []) {
       const at = stationAt(stations, s);
       const y = at.bed + (at.top - at.bed) * 0.6;
       pipes.push({ at, d: faceAt(at, y) - 0.06, y });
-      if (!stone) pipeStains.push({ at, d: faceAt(at, y) - 0.035, y: y - 1.1 });
+      if (run.kind === 'concrete') pipeStains.push({ at, d: faceAt(at, y) - 0.035, y: y - 1.1 });
     }
-    if (stone) for (const s of run.steps ?? []) {
+    if (run.kind !== 'concrete') for (const s of run.steps ?? []) {
       const at = stationAt(stations, s);
       const rise = 0.255;
       for (let y = at.top - 0.1; y > at.bed + 0.6; y -= rise) treads.push({ at, d: faceAt(at, y) - 0.02, y: y - 0.12 });

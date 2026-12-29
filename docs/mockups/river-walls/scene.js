@@ -1,7 +1,7 @@
 // Scene for the river wall mock-up. The walls come from spike/riverWalls.ts, the module the city app will use;
 // everything else here (houses, trees, ground, water) only stands in for the city.
 import * as T from 'three';
-import { createRiverWalls, wallSection } from '../../../spike/riverWalls.ts';
+import { createRiverWalls, wallFaceAt, wallSection } from '../../../spike/riverWalls.ts';
 
 const $=i=>document.getElementById(i),cv=$('c');
 let seed=7;const R=(a=1,b=0)=>{seed=(seed*16807)%2147483647;return b+(a-b)*(seed/2147483647)};
@@ -58,30 +58,30 @@ for(const d of[-OUT,OUT])sweep([[d,0],[d,-9]],mCut,{par:land});sweep([[-OUT,-9],
 function cut(s,prof,mat,par){const sh=new T.Shape(prof.map(p=>new T.Vector2(p[0],p[1])));const g=new T.ShapeGeometry(sh),q=g.attributes.position,f=at(s);for(let i=0;i<q.count;i++){const d=q.getX(i),y=q.getY(i);q.setXYZ(i,f.p.x+f.n.x*d+f.t.x*(s?.02:-.02),y,f.p.z+f.n.z*d+f.t.z*(s?.02:-.02))}g.computeVertexNormals();const o=new T.Mesh(g,mat);par.add(o);return o}
 const mSoil=S({color:'#86694a',side:T.DoubleSide}),mWall=S({color:'#c9c6bc',side:T.DoubleSide});
 for(const s of[0,L]){cut(s,[[-OUT,0],[-20.5,0],[-17.5,-3.2],[-15,FLOOR],[15,FLOOR],[17.5,-3.2],[22,0],[OUT,0],[OUT,-9],[-OUT,-9]],mSoil,bare);
- const A=wallSection('stone',0,-4.2).map(([d,y])=>[20.4+d,y]),B=wallSection('concrete',0,-4.2).map(([d,y])=>[-16.8-d,y]);
+ const A=(s?wallSection('slabs',0,-4.2):wallSection('stone',0,-4.2)).map(([d,y])=>[(s?22:20.4)+d,y]),B=wallSection('concrete',0,-4.2).map(([d,y])=>[-16.8-d,y]);
  cut(s,[[-OUT,0],[-17,0],[-17.6,-5.2],[-15.5,-5.2],[-15.5,FLOOR],[15.7,FLOOR],[15.7,-5.2],[17.3,-5.2],[21.4,-.6],[21.4,0],[OUT,0],[OUT,-9],[-OUT,-9]],mSoil,wall);
  cut(s,A,mWall,wall);cut(s,B,mWall,wall)}
 // ---------- WITHOUT walls: loose earth and grass
 sweep([[15,FLOOR,.6],[17.5,-3.2,.8],[19.5,-1.4,1],[22,0,1],[24,0,1]],mEarth,{par:bare,uv:9});
 sweep([[-24,0,1],[-20.5,0,1],[-19,-1.4,1],[-17.5,-3.2,.8],[-15,FLOOR,.6]],mEarth,{par:bare,uv:9});
 // ---------- WITH walls: the runs are handed over just as the city will hand over its own banks
-const BED=-4.2,S1=L*.36,BR=L*.76;
+const BED=-4.2,SL=22,S1=L*.36,BR=L*.76;
 const run=(d,s0,s1)=>{const a=[],n=Math.ceil(Math.abs(s1-s0)/2);for(let i=0;i<=n;i++){const p=P(s0+(s1-s0)*i/n,d);a.push([p.x,p.z])}return a};
 wall.add(createRiverWalls([
  {kind:'stone',line:run(20.4,0,S1),top:0,bed:BED,guard:'blocks',path:2.85},
- {kind:'stone',line:run(20.4,S1,BR-4),top:0,bed:BED,path:2.85,steps:[L*.19]},
- {kind:'stone',line:run(20.4,BR+4,L),top:0,bed:BED,path:2.85},
- {kind:'stone',line:run(20.4,BR-4,BR+4),top:0,bed:BED,guard:'none'},
+ {kind:'slabs',line:run(SL,S1,L),top:0,bed:BED,path:1.65,steps:[L*.2],outlets:[L*.1]},
  {kind:'concrete',line:run(-16.8,L,0),top:0,bed:BED,outlets:[.12,.37,.6,.84].map(f=>f*L)},
 ]));
 sweep([[-24,0],[-16.6,0]],mYard,{par:wall,uv:14});
 const cPost=S({color:'#c5c2b7',map:plain}),cyl=(r,h,n=10)=>new T.CylinderGeometry(r,r,h,n);
 function many(g,m,list,par,sh=true){const o=new T.InstancedMesh(g,m,list.length),q=new T.Object3D();list.forEach((a,i)=>{q.position.copy(a.p);q.rotation.set(a.rx||0,a.r||0,a.rz||0,'YXZ');q.scale.set(...(a.k||[1,1,1]));q.updateMatrix();o.setMatrixAt(i,q.matrix);if(a.c)o.setColorAt(i,new T.Color(a.c))});o.castShadow=sh;o.receiveShadow=true;par.add(o);return o}
+// close the end of the slabs where the stone begins
+{const f=y=>[SL+wallFaceAt('slabs',y,0,BED),y];cut(S1,[f(BED),f(-2.11),f(-2.09),[SL,.05],[SL+.4,.05],[SL+.4,-5],[16,-5]],mWall,wall)}
 // lamp posts on the riverside path
 {const a=[],h=[];for(let s=S1+8;s<L;s+=19){a.push({p:P(s,23.4,2.1)});h.push({p:P(s,23.4,4.4)})}const bl=S({color:'#20262a',roughness:.5});many(cyl(.06,4.1),bl,a,wall);many(new T.CylinderGeometry(.2,.12,.42,6),S({color:'#f7efd9',emissive:'#fff1c9',emissiveIntensity:.25}),h,wall);many(new T.ConeGeometry(.28,.24,6),bl,h.map(q=>({p:q.p.clone().setY(4.72)})),wall)}
 // silt and grass at the foot of the walls
 const blade=S({color:'#6d8a35',side:T.DoubleSide,roughness:1}),tuft=(()=>{const v=[];for(let i=0;i<9;i++){const a=R(6.28),r=R(.28,.05),h=R(.8,.35),w=.05,x=Math.cos(a)*r,z=Math.sin(a)*r;v.push(x-w,0,z,x+w,0,z+w,x*2.2,h,z*2.2)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.computeVertexNormals();return g})();
-{const a=[],b=[];for(let i=0;i<150;i++){const s=R(L);if(Math.sin(s*.11)>.1)a.push({p:P(s,17.25+R(.5),-3.52+R(.35)),r:R(6),k:[1,R(1,.5),1]})}many(tuft,blade,a,wall,false);
+{const a=[],b=[];for(let i=0;i<420;i++){const s=R(L);if(s>S1&&Math.abs(s-BR)>4&&Math.sin(s*.17)>-.2)a.push({p:P(s,18.65+R(1.2),-2.1),r:R(6),k:[1,R(1,.5),1]})}many(tuft,blade,a,wall,false);
  for(let i=0;i<900;i++){const e=R(),sd=R()<.5?1:-1,s=R(L);b.push({p:P(s,sd*(sd>0?18+e*4.4:17.8+e*2.8),sd>0?(e<.4?-2.8+e*3.6:-1.36+(e-.4)*2.2):(e<.4?-2.9+e*3.6:-1.4+(e-.4)*2.3)),r:R(6),k:[1.5,R(1.7,.6),1.5],c:['#7d9440','#a19a55','#5d7a31'][R(3)|0]})}many(tuft,S({side:T.DoubleSide,roughness:1}),b,bare,false)}
 // ---------- bridge
 {const s=L*.76,g=new T.Group();g.position.copy(P(s,0));g.rotation.y=yaw(s);const bx=(w,h,d,x,y,z,m=cPost)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;g.add(o)};
@@ -110,12 +110,12 @@ const mm=(g,m,l)=>many(g,m,l,land);mm(new T.CylinderGeometry(.16,.28,3.4,8),bark
 // ---------- water
 const mW=new T.MeshStandardMaterial({color:'#3f5648',roughness:.1,metalness:0,normalMap:wave,normalScale:new T.Vector2(.32,.32),transparent:true,opacity:.93,envMapIntensity:1.15,side:T.DoubleSide});
 const water=new T.Group();sc.add(water);
-const surf=[bare,wall].map((_,k)=>{const g=new T.Group();water.add(g);const e=k?[-16.55,20.6]:[-21.5,23];sweep([[e[1],0],[e[0],0]],mW,{par:g,uv:15,sh:false}).receiveShadow=true;return g});
+const surf=[bare,wall].map((_,k)=>{const g=new T.Group();water.add(g);const e=k?[-16.55,21.7]:[-21.5,23];sweep([[e[1],0],[e[0],0]],mW,{par:g,uv:15,sh:false}).receiveShadow=true;return g});
 const mE=new T.MeshStandardMaterial({color:'#4d6a5c',transparent:true,opacity:.85,side:T.DoubleSide,roughness:.4});let ends=[];
 // ---------- labels
-const tags=[[P(L*.3,-16.6,1.1),'Upright concrete wall, about 4 m',1],[P(L*.47,18.6,-1.6),'River stones set in mortar, sloped',1],[P(S1*.55,20.65,2.3),'Hollow-block wall on top',1],[P(L*.62,20.65,1.2),'Pipe railing and path',1],[P(L*.4,-16.4,-1.2),'Street drain outlet',1],[P(L*.5,20,-1),'Bare earth bank',0],[P(L*.32,-19,-1),'Bare earth bank',0]].map(([p,t,m])=>{const e=document.createElement('div');e.className='tag';e.textContent=t;$('tags').append(e);return{p,e,m}});
+const tags=[[P(L*.3,-16.6,1.1),'Upright concrete wall, about 4 m',1],[P(L*.55,21,-.9),'Sloped concrete slabs with a ledge',1],[P(L*.22,18.6,-1.6),'River stones set in mortar',1],[P(S1*.3,20.65,2.3),'Hollow-block wall on top',1],[P(L*.4,-16.4,-1.2),'Street drain outlet',1],[P(L*.5,20,-1),'Bare earth bank',0],[P(L*.32,-19,-1),'Bare earth bank',0]].map(([p,t,m])=>{const e=document.createElement('div');e.className='tag';e.textContent=t;$('tags').append(e);return{p,e,m}});
 // ---------- camera
-const mid=P(L*.5,0),V={wide:{t:P(L*.47,0,-3),y:-1.02,x:.62,r:122},water:{t:P(L*.5,0,-1),y:-1.3,x:.075,r:58},stone:{t:P(L*.5,18.6,-1.2),y:-.2,x:.27,r:27},conc:{t:P(L*.4,-16.5,-1.3),y:2.75,x:.2,r:26}};
+const mid=P(L*.5,0),V={wide:{t:P(L*.47,0,-3),y:-1.02,x:.62,r:122},water:{t:P(L*.5,0,-1),y:-1.3,x:.075,r:58},slab:{t:P(L*.52,19.5,-1.2),y:-.2,x:.3,r:27},stone:{t:P(L*.24,18.6,-1),y:-.55,x:.25,r:25},conc:{t:P(L*.4,-16.5,-1.3),y:2.75,x:.2,r:26}};
 let c={...V.wide,t:V.wide.t.clone()},goal=null;const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const view=k=>{const v=V[k],r=v.r*(innerWidth<innerHeight?(k==='wide'?1.55:1.25):1);let y=v.y;while(y-c.y>Math.PI)y-=2*Math.PI;while(y-c.y<-Math.PI)y+=2*Math.PI;goal={t:v.t.clone(),y,x:v.x,r};if(still){c=goal;goal=null}};
 const place=()=>{c.x=Math.min(1.5,Math.max(.03,c.x));c.r=Math.min(260,Math.max(9,c.r));const h=Math.cos(c.x)*c.r;cam.position.set(c.t.x+Math.sin(c.y)*h,c.t.y+Math.sin(c.x)*c.r,c.t.z+Math.cos(c.y)*h);const lo=(+$('lvl').value)+.7;if(cam.position.y<lo)cam.position.y=lo;cam.lookAt(c.t)};
@@ -128,7 +128,7 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());cv.addEventListener('wh
 cv.addEventListener('keydown',e=>{const k={ArrowLeft:[.08,0],ArrowRight:[-.08,0],ArrowUp:[0,.05],ArrowDown:[0,-.05]}[e.key];if(k){goal=null;c.y+=k[0];c.x+=k[1];e.preventDefault()}if(e.key==='+'||e.key==='=')c.r*=.9;if(e.key==='-')c.r*=1.1});
 // ---------- controls
 let on=1,show=true;
-const level=()=>{const y=+$('lvl').value;water.position.y=y;ends.forEach(o=>{sc.remove(o);o.geometry.dispose()});const prof=on?[[-16.5,y],[-16.5,FLOOR],[W,FLOOR],[16.5+3.9*(y+4.2)/4.2,y]]:[[y>-1.4?-19-(y+1.4)*1.07:-17.5-(y+3.2)*.83,y],[-17.5,Math.min(y,-3.2)],[-15,FLOOR],[15,FLOOR],[17.5,Math.min(y,-3.2)],[y>-1.4?19.5+(y+1.4)*1.78:17.5+(y+3.2)*1.11,y]];ends=[0,L].map(s=>cut(s,prof,mE,sc))};
+const level=()=>{const y=+$('lvl').value;water.position.y=y;ends.forEach(o=>{sc.remove(o);o.geometry.dispose()});const prof=s=>on?[[-16.5,y],[-16.5,FLOOR],[W,FLOOR],[(s?SL:20.4)+wallFaceAt(s?'slabs':'stone',y,0,BED),y]]:[[y>-1.4?-19-(y+1.4)*1.07:-17.5-(y+3.2)*.83,y],[-17.5,Math.min(y,-3.2)],[-15,FLOOR],[15,FLOOR],[17.5,Math.min(y,-3.2)],[y>-1.4?19.5+(y+1.4)*1.78:17.5+(y+3.2)*1.11,y]];ends=[0,L].map(s=>cut(s,prof(s),mE,sc))};
 const mode=m=>{on=m;bare.visible=!m;wall.visible=!!m;surf[0].visible=!m;surf[1].visible=!!m;for(const b of $('mode').children)b.setAttribute('aria-pressed',+b.dataset.m===m);ren.shadowMap.needsUpdate=true;level()};
 $('mode').onclick=e=>{const b=e.target.closest('button');if(b)mode(+b.dataset.m)};
 $('views').onclick=e=>{const b=e.target.closest('button');if(b)view(b.dataset.v)};
