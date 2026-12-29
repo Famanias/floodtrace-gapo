@@ -3,6 +3,7 @@ import type { ViewSpec } from '../../src/geo/view';
 import { sceneToLngLat } from '../../src/geo/projection';
 import { ModelBuilder, SURFACES, type Point, type Surface } from './kit';
 import { MODELS, type LandmarkId } from './models';
+import { fetchData } from '../../src/data/fetchData';
 
 export interface LandmarkSite {
   id: LandmarkId;
@@ -184,7 +185,7 @@ function joinGeometries(geometries: THREE.BufferGeometry[]): THREE.BufferGeometr
 }
 
 export async function loadLandmarks(sample: (x: number, z: number) => number): Promise<Landmarks> {
-  const response = await fetch('/data/landmarks.json');
+  const response = await fetchData('landmarks.json');
   if (!response.ok) throw new Error(`landmark list ${response.status}`);
   return buildLandmarks(validateLandmarkSites(await response.json()), sample);
 }

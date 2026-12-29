@@ -167,6 +167,8 @@ const FRAGMENT_SHADER = `
     float haze = cameraDistance * uFogDensity;
     colour = mix(colour, uHorizon, 1.0 - exp(-haze * haze));
     gl_FragColor = vec4(colour, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 

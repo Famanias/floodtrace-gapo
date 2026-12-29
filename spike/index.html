@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -110,7 +110,14 @@
         color: #f5f2eb;
         z-index: 3;
       }
-      body.capture #hud { display: none; }
+      #loading.note {
+        inset: 12px 12px auto auto;
+        padding: 6px 12px;
+        border-radius: 6px;
+        background: rgba(20, 24, 30, 0.84);
+        pointer-events: none;
+      }
+      body.capture #hud, body.capture #loading.note { display: none; }
     </style>
   </head>
   <body>

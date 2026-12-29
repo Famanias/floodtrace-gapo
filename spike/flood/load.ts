@@ -1,12 +1,13 @@
 import { decodeCells, decodeFrames, type FloodCells, type FloodRun } from '../../src/hydrology/floodRun';
+import { fetchData } from '../../src/data/fetchData';
 
-const ROOT = '/data/flood';
+const ROOT = 'flood';
 
 export interface StormChoice { id: string; name: string }
 export interface LoadedRun { run: FloodRun; frames: Int16Array[] }
 
 async function get(path: string): Promise<Response> {
-  const response = await fetch(`${ROOT}/${path}`);
+  const response = await fetchData(`${ROOT}/${path}`);
   if (!response.ok) throw new Error(`${response.status} ${ROOT}/${path}`);
   return response;
 }

@@ -17,29 +17,109 @@ const CITY_MAX_SPAN = 8;
 /** The city mesh is split this many times per side so that off-screen parts are skipped. */
 const CITY_CHUNKS = 8;
 const SKIRT_M = 1.5;
+/** Blocks of this many 30 m cells per side merge where the ground allows it. */
+const BLOCK = 4;
+const BLOCK_ERROR_M = 1.3;
+/** Merged blocks may miss by twice as much at this distance past the city square, three times at twice that, and so on. */
+const FAR_M = 1500;
 
-/** The 30 m ground mesh, leaving a hole where the fine city square is drawn. */
-export function buildBaseGeometry(ground: Ground): THREE.BufferGeometry {
+/**
+ * Triangles for the 30 m mesh around the hole. Blocks of cells that stay within `errorM` of the ground become a fan
+ * around their middle. A fan keeps every point on a side shared with single cells or the city mesh, so nothing cracks.
+ */
+export function baseTriangles(ground: Ground, errorM: number): number[] {
   const { grid, heights } = ground;
   const { width, height } = grid;
   const hole = ground.city?.header;
-  const positions = new Float32Array(width * height * 3);
-  const normals = new Float32Array(width * height * 3);
-  const normal = new THREE.Vector3();
+  const inHole = (row: number, col: number) =>
+    hole !== undefined && row >= hole.row0 && row < hole.row0 + hole.cells && col >= hole.col0 && col < hole.col0 + hole.cells;
+  const rows = Math.ceil((height - 1) / BLOCK);
+  const cols = Math.ceil((width - 1) / BLOCK);
+  const half = BLOCK / 2;
+
+  /** Errors matter less far from the city square, where nobody stands close. */
+  const allowed = (row: number, col: number): number => {
+    if (!hole) return errorM;
+    const past = Math.max(hole.row0 - row, row - hole.row0 - hole.cells, hole.col0 - col, col - hole.col0 - hole.cells, 0);
+    return errorM * (1 + (past * grid.cellSize) / FAR_M);
+  };
+  const fits = (row: number, col: number): boolean => {
+    if (row + BLOCK > height - 1 || col + BLOCK > width - 1) return false;
+    for (const r of [row, row + BLOCK - 1]) for (const c of [col, col + BLOCK - 1]) if (inHole(r, c)) return false;
+    const limit = allowed(row, col);
+    const at = (r: number, c: number) => heights[(row + half + r) * width + col + half + c]!;
+    for (let r = -half; r <= half; r++) {
+      for (let c = -half; c <= half; c++) {
+        const reach = Math.max(Math.abs(r), Math.abs(c)) / half;
+        if (reach === 0) continue;
+        // Where the line from the middle through this point meets the block's side.
+        const er = r / reach;
+        const ec = c / reach;
+        const side = Math.abs(er) === half
+          ? at(er, -half) + ((at(er, half) - at(er, -half)) * (ec + half)) / BLOCK
+          : at(-half, ec) + ((at(half, ec) - at(-half, ec)) * (er + half)) / BLOCK;
+        if (Math.abs(at(0, 0) * (1 - reach) + side * reach - at(r, c)) > limit) return false;
+      }
+    }
+    return true;
+  };
+  const merged = new Uint8Array(rows * cols);
+  if (errorM > 0) for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) merged[r * cols + c] = fits(r * BLOCK, c * BLOCK) ? 1 : 0;
+  const isMerged = (r: number, c: number) => r < 0 || c < 0 || r >= rows || c >= cols || merged[r * cols + c] === 1;
+
   const index: number[] = [];
-  for (let row = 0; row < height; row++) {
-    for (let col = 0; col < width; col++) {
-      const i = row * width + col;
-      const [x, z] = cellCenterScene(grid, row, col);
-      positions.set([x, heights[i] ?? 0, z], i * 3);
-      // From the heights rather than the faces, so the edge of the hole shades like the city mesh beside it.
-      sampleNormal(heights, width, height, grid.cellSize, i, normal);
-      normals.set([normal.x, normal.y, normal.z], i * 3);
-      if (row === height - 1 || col === width - 1) continue;
-      if (hole && row >= hole.row0 && row < hole.row0 + hole.cells && col >= hole.col0 && col < hole.col0 + hole.cells) continue;
-      index.push(i, i + width, i + 1, i + 1, i + width, i + width + 1);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const row = r * BLOCK;
+      const col = c * BLOCK;
+      if (merged[r * cols + c]) {
+        const rim: number[] = [];
+        const side = (fromRow: number, fromCol: number, stepRow: number, stepCol: number, whole: boolean) => {
+          for (let k = 0; k < BLOCK; k += whole ? BLOCK : 1) rim.push((fromRow + stepRow * k) * width + fromCol + stepCol * k);
+        };
+        side(row, col, 1, 0, isMerged(r, c - 1));
+        side(row + BLOCK, col, 0, 1, isMerged(r + 1, c));
+        side(row + BLOCK, col + BLOCK, -1, 0, isMerged(r, c + 1));
+        side(row, col + BLOCK, 0, -1, isMerged(r - 1, c));
+        const middle = (row + half) * width + col + half;
+        rim.forEach((point, k) => index.push(middle, point, rim[(k + 1) % rim.length]!));
+        continue;
+      }
+      for (let y = row; y < Math.min(row + BLOCK, height - 1); y++) {
+        for (let x = col; x < Math.min(col + BLOCK, width - 1); x++) {
+          if (inHole(y, x)) continue;
+          const i = y * width + x;
+          index.push(i, i + width, i + 1, i + 1, i + width, i + width + 1);
+        }
+      }
     }
   }
+  return index;
+}
+
+/**
+ * The 30 m ground mesh, leaving a hole where the fine city square is drawn. `errorScale` above 1 merges flat parts,
+ * for devices with weak graphics.
+ */
+export function buildBaseGeometry(ground: Ground, errorScale = 1): THREE.BufferGeometry {
+  const { grid, heights } = ground;
+  const { width, height } = grid;
+  const normal = new THREE.Vector3();
+  const slot = new Int32Array(width * height).fill(-1);
+  const used: number[] = [];
+  const index = baseTriangles(ground, errorScale > 1 ? BLOCK_ERROR_M * errorScale : 0).map((i) => {
+    if (slot[i]! < 0) slot[i] = used.push(i) - 1;
+    return slot[i]!;
+  });
+  const positions = new Float32Array(used.length * 3);
+  const normals = new Float32Array(used.length * 3);
+  used.forEach((i, vertex) => {
+    const [x, z] = cellCenterScene(grid, Math.floor(i / width), i % width);
+    positions.set([x, heights[i] ?? 0, z], vertex * 3);
+    // From the heights rather than the faces, so the edge of the hole shades like the city mesh beside it.
+    sampleNormal(heights, width, height, grid.cellSize, i, normal);
+    normals.set([normal.x, normal.y, normal.z], vertex * 3);
+  });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
@@ -122,7 +202,7 @@ function sampleNormal(heights: Float32Array, width: number, height: number, step
 }
 
 /** Adaptive meshes of the fine city square: small triangles on banks and road cuts, large ones on flat ground. */
-export function buildCityGeometries(ground: Ground, roads: RoadLine[] = []): THREE.BufferGeometry[] {
+export function buildCityGeometries(ground: Ground, roads: RoadLine[] = [], errorScale = 1): THREE.BufferGeometry[] {
   if (!ground.city) return [];
   const { header, channel } = ground.city;
   const { size, cellSize } = header;
@@ -130,8 +210,10 @@ export function buildCityGeometries(ground: Ground, roads: RoadLine[] = []): THR
   const onRoad = markRoads(ground, header, roads);
   // Errors are measured in multiples of what each place allows.
   const errors = triangleErrors(heights, size, CITY_MAX_SPAN, (i) => {
-    if (onRoad[i] || channel[i]) return 1 / CLOSE_ERROR_M;
-    return 1 / (heights[i] < LOW_GROUND_M ? LOW_GROUND_ERROR_M : HILL_ERROR_M);
+    // Looser ground than this would show through the roads, which lie 0.16 m above it.
+    if (onRoad[i]) return 1 / (CLOSE_ERROR_M * Math.min(1.5, errorScale));
+    if (channel[i]) return 1 / (CLOSE_ERROR_M * errorScale);
+    return 1 / ((heights[i] < LOW_GROUND_M ? LOW_GROUND_ERROR_M : HILL_ERROR_M) * errorScale);
   });
   const chunkSpan = (size - 1) / CITY_CHUNKS;
   const chunks = Array.from({ length: CITY_CHUNKS * CITY_CHUNKS }, () => [] as number[]);

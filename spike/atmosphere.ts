@@ -10,7 +10,6 @@ import {
 import { CLEAR_SKY, stormLighting, type StormSky } from './flood/stormLight';
 import { shadowExtentForDistance } from './tuning';
 
-const SHADOW_MAP_SIZE = 2048;
 const SUN_DISTANCE_M = 12_000;
 const SHADOW_NEAR_M = 200;
 const SHADOW_FAR_M = 19_000;
@@ -93,6 +92,7 @@ export function installAtmosphere(
   renderer?: THREE.WebGLRenderer,
   initialHours?: number,
   initialDayOfYear?: number,
+  shadowMapSize = 2048,
 ): AtmosphereController {
   const clock = getOlongapoLocalTime();
   const startHours = initialHours ?? clock.hours;
@@ -109,7 +109,7 @@ export function installAtmosphere(
   const sun = new THREE.DirectionalLight('#fff5e6', 2.4);
   sun.name = 'sun-light';
   sun.castShadow = true;
-  sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   sun.shadow.camera.near = SHADOW_NEAR_M;
   sun.shadow.camera.far = SHADOW_FAR_M;
   scene.add(sun);
@@ -164,7 +164,7 @@ export function installAtmosphere(
     const wantedExtent = Math.min(4500, Math.max(180, shadowExtentForDistance(distanceM) * 0.75));
     // Ignore sub-0.1% changes so rounding noise while orbiting does not redraw the shadow map.
     const extent = Math.abs(wantedExtent - shadowExtent) <= shadowExtent * 0.001 ? shadowExtent : wantedExtent;
-    const texelSize = (extent * 2) / SHADOW_MAP_SIZE;
+    const texelSize = (extent * 2) / shadowMapSize;
     const snappedX = Math.round(target.x / texelSize) * texelSize;
     const snappedZ = Math.round(target.z / texelSize) * texelSize;
     const [kx, ky, kz] = state.lighting.keyLightDirection;

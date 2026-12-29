@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGround, parseCityHeader } from '../src/geo/ground';
-import { buildBaseGeometry, buildCityGeometries, triangleErrors, visitTriangles } from './groundMesh';
+import { baseTriangles, buildBaseGeometry, buildCityGeometries, triangleErrors, visitTriangles } from './groundMesh';
 
 const size = 17;
 const bumpy = Float32Array.from({ length: size * size }, (_, i) => Math.sin(i * 0.7) * 3 + (i % 5));
@@ -64,5 +64,44 @@ describe('adaptive city mesh', () => {
     expect(top.get('-45,-45')).toBeCloseTo(heights[7]);
     expect(top.get('75,75')).toBeCloseTo(heights[35]);
     expect(top.get('15,15')).toBeCloseTo(100);
+  });
+});
+
+describe('30 m mesh', () => {
+  const n = 26;
+  const grid = { crs: 'EPSG:32651', cellSize: 30, width: n, height: n, west: 0, north: 30 * n, originE: 0, originN: 0 };
+  // Rough in one corner and even elsewhere, so that merged blocks and single cells meet.
+  const heights = Float32Array.from({ length: n * n }, (_, i) => (i % n < 9 && i < 9 * n ? Math.sin(i * 1.7) * 20 : (i % n) * 2));
+  const header = parseCityHeader({ size: 17, cellSize: 7.5, west: 0, north: 0, row0: 14, col0: 13, cells: 4, heightScale: 1, heightOffset: 0, bedMask: 200, waterVertices: 0 });
+  const ground = { grid, heights, sample: () => 0, channelAt: () => 0, city: { header, heights: new Float32Array(17 * 17), channel: new Uint8Array(17 * 17) } };
+  const at = (i: number): [number, number] => [Math.floor(i / n), i % n];
+
+  it('covers the same ground with fewer triangles and no cracks', () => {
+    const full = baseTriangles(ground, 0);
+    const merged = baseTriangles(ground, 1);
+    expect(full.length / 6).toBe(25 * 25 - 16);
+    expect(merged.length).toBeLessThan(full.length * 0.6);
+    const sides = new Map<string, number>();
+    let area = 0;
+    for (let k = 0; k < merged.length; k += 3) {
+      const corners = merged.slice(k, k + 3);
+      const [[ar, ac], [br, bc], [cr, cc]] = corners.map(at) as [[number, number], [number, number], [number, number]];
+      const up = (br - ar) * (cc - ac) - (bc - ac) * (cr - ar);
+      expect(up).toBeGreaterThan(0);
+      area += up / 2;
+      corners.forEach((p, i) => {
+        const q = corners[(i + 1) % 3]!;
+        const key = `${Math.min(p, q)}-${Math.max(p, q)}`;
+        sides.set(key, (sides.get(key) ?? 0) + 1);
+      });
+    }
+    expect(area).toBe(25 * 25 - 16);
+    for (const [key, count] of sides) {
+      if (count === 2) continue;
+      const [[ar, ac], [br, bc]] = key.split('-').map(Number).map(at) as [[number, number], [number, number]];
+      const outside = (ar === br && (ar === 0 || ar === n - 1)) || (ac === bc && (ac === 0 || ac === n - 1));
+      const aroundHole = [ar, br].every((r) => r >= 14 && r <= 18) && [ac, bc].every((c) => c >= 13 && c <= 17) && Math.abs(ar - br) + Math.abs(ac - bc) === 1;
+      expect(outside || aroundHole).toBe(true);
+    }
   });
 });

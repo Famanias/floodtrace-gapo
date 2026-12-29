@@ -414,8 +414,13 @@ function middle(ring: readonly Vec2[]): Vec2 {
 }
 
 /** A concrete deck behind a low wall, with a stair hut, water tanks or cooling units on some. */
-function flatRoof(out: MeshWriter, id: number, ring: readonly Vec2[], holes: readonly Vec2[][], deck: number, storeys: number, style: BuildingStyle): void {
+function flatRoof(out: MeshWriter, id: number, ring: readonly Vec2[], holes: readonly Vec2[][], deck: number, storeys: number, style: BuildingStyle, simple: boolean): void {
   const seed = Math.floor(seeded(id, 20) * 256);
+  if (simple) {
+    out.material(SURFACE.concrete, style.roofColor, seed);
+    out.level(ring, holes, deck);
+    return;
+  }
   const inner = inset(ring, 0.2);
   if (inner) {
     const top = deck + style.parapetM;
@@ -521,8 +526,11 @@ const toRing = (flat: Float32Array): Vec2[] => {
   return ring;
 };
 
-/** Add one building. Its measured or estimated height is the top of a flat roof, or about three quarters up a pitched one. */
-export function addBuilding(out: MeshWriter, footprint: Footprint, ground: GroundSampler): void {
+/**
+ * Add one building. Its measured or estimated height is the top of a flat roof, or about three quarters up a pitched one.
+ * A simple one leaves out parapets, tanks, stair huts and cooling units, for devices with weak graphics.
+ */
+export function addBuilding(out: MeshWriter, footprint: Footprint, ground: GroundSampler, simple = false): void {
   const { id, kind, heightM } = footprint;
   const ring = toRing(footprint.outer);
   const holes = footprint.holes.map(toRing);
@@ -578,7 +586,7 @@ export function addBuilding(out: MeshWriter, footprint: Footprint, ground: Groun
 
   const wallTop = pieces ? levels.eave - ROOF_GAP_M
     : kind === 'tank' ? levels.eave
-    : levels.eave + (inset(ring, 0.2) ? style.parapetM : 0);
+    : levels.eave + (!simple && inset(ring, 0.2) ? style.parapetM : 0);
   paintWalls();
   ring.forEach((a, i) => wall(out, a, ring[(i + 1) % ring.length]!, levels, wallTop, wallTop));
   for (const hole of holes) hole.forEach((a, i) => wall(out, a, hole[(i + 1) % hole.length]!, levels, levels.eave, levels.eave));
@@ -586,7 +594,7 @@ export function addBuilding(out: MeshWriter, footprint: Footprint, ground: Groun
   if (kind === 'tank') {
     cone(out, ring, levels.eave, style.slope, look);
   } else if (!pieces) {
-    flatRoof(out, id, ring, holes, levels.eave, storeys, style);
+    flatRoof(out, id, ring, holes, levels.eave, storeys, style, simple);
   } else if (style.roof === 'hip' && single && spans(single) === 1) {
     hip(out, single, levels.eave, rise, style.overhangM, look);
   } else {

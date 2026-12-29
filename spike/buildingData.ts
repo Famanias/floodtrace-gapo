@@ -1,4 +1,5 @@
 /** Reader for the packed footprints that pipeline/floodtrace_pipeline/buildings.py writes. */
+import { fetchData } from '../src/data/fetchData';
 
 export const BUILDING_KINDS = [
   'other', 'house', 'commercial', 'industrial', 'school', 'church', 'canopy', 'tank', 'civic', 'apartments',
@@ -102,10 +103,10 @@ export function parseFootprints(rawMeta: unknown, buffer: ArrayBuffer): Footprin
 }
 
 /** Load one packed set, such as "osm". */
-export async function loadFootprints(name: string, basePath = '/data/buildings'): Promise<Footprint[]> {
+export async function loadFootprints(name: string): Promise<Footprint[]> {
   const [metaResponse, binResponse] = await Promise.all([
-    fetch(`${basePath}/${name}.json`),
-    fetch(`${basePath}/${name}.bin`),
+    fetchData(`buildings/${name}.json`),
+    fetchData(`buildings/${name}.bin`),
   ]);
   if (!metaResponse.ok) fail(`${name}.json returned ${metaResponse.status}`);
   if (!binResponse.ok) fail(`${name}.bin returned ${binResponse.status}`);
