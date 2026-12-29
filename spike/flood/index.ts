@@ -24,7 +24,7 @@ const PLACES: { id: string; label: string; view: ViewSpec }[] = [
   { id: 'city', label: 'Whole city', view: { target: [120.2905, 14.8425], distance: 5200, pitchDeg: 48, bearingDeg: 20 } },
   { id: 'santa-rita', label: 'Santa Rita', view: { target: [120.2948, 14.8497], distance: 1300, pitchDeg: 58, bearingDeg: 60 } },
   { id: 'market', label: 'City market', view: { target: [120.2875, 14.8425], distance: 1000, pitchDeg: 58, bearingDeg: 340 } },
-  { id: 'mouth', label: 'River mouth', view: { target: [120.2782, 14.8352], distance: 1500, pitchDeg: 58, bearingDeg: 50 } },
+  { id: 'mouth', label: 'River mouth', view: { target: [120.2768, 14.8312], distance: 1700, pitchDeg: 55, bearingDeg: 235 } },
 ];
 
 export interface FloodViewOptions {

@@ -158,10 +158,12 @@ const FRAGMENT_SHADER = `
       shade = mix(shade, uClassColour[3], smoothstep(0.98, 1.02, depth));
       shade = mix(shade, uClassColour[4], smoothstep(1.48, 1.52, depth));
       colour = shade * max(uLight, vec3(0.35)) * (0.92 + 0.08 * normal.y);
-      alpha = 0.92 * smoothstep(0.02, 0.05, depth);
+      alpha = 0.92 * smoothstep(0.02, 0.05, depth) * smoothstep(0.9, 1.0, vStrength);
     }
 
-    alpha *= smoothstep(0.02, 0.07, depth) * mix(1.0, vStrength * (0.25 + 0.75 * uMud), step(vStrength, 0.999));
+    // Over the bay the mud thins out in uneven drifts, sooner when the rivers run clear.
+    float drift = clamp(vStrength + (noise(p * 0.011).x + noise(p * 0.031).x - 1.0) * 0.8 * vStrength * (1.0 - vStrength), 0.0, 1.0);
+    alpha *= smoothstep(0.02, 0.07, depth) * pow(drift, 1.0 + 2.0 * (1.0 - uMud));
     float haze = cameraDistance * uFogDensity;
     colour = mix(colour, uHorizon, 1.0 - exp(-haze * haze));
     gl_FragColor = vec4(colour, alpha);

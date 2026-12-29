@@ -32,6 +32,8 @@ export const CITY_MODEL = {
 } as const;
 
 const OPEN_WATER_BED_M = -1.5;
+/** Land cover shows a road bridge or a covered stretch as a gap in a canal. Gaps up to this many cells are opened. */
+const CANAL_GAP_CELLS = 3;
 const BUILT_UP = 50;
 const WATER = 80;
 
@@ -68,6 +70,8 @@ export interface CityModel {
   hills: HillInflow[];
   curveNumber: Float32Array;
   drained: Uint8Array;
+  /** Canals and basins, with their level before the storm: the tide where they reach the sea (NaN here), else brim full. */
+  openWater: { cell: number; brimM: number }[];
   /** Channel that the street drains of each cell empty into, or -1 for the sea. */
   drainsTo: Int32Array;
 }
@@ -132,9 +136,35 @@ export function buildCityModel(inputs: CityInputs): CityModel {
       }
     }
   }
-  const level = Float64Array.from(cells, (cell) => (
-    // Canals and basins read as water in the land cover. Rivers are left out: they have their own channels.
-    landcover[cell] === WATER && !besideRiver[cell] && ground[cell] < 6 ? OPEN_WATER_BED_M : ground[cell]));
+  // Canals and basins read as water in the land cover. Rivers are left out: they have their own channels.
+  const open = new Uint8Array(count);
+  for (const cell of cells) if (landcover[cell] === WATER && !besideRiver[cell] && ground[cell] < 6) open[cell] = 1;
+  const wide = open.slice();
+  for (const cell of cells) {
+    if (open[cell] || besideRiver[cell] || ground[cell] >= 6) continue;
+    const row = Math.floor(cell / width);
+    const col = cell % width;
+    /** Steps to the nearest canal or sea cell in one direction. */
+    const reach = (dr: number, dc: number) => {
+      for (let step = 1; step <= CANAL_GAP_CELLS; step += 1) {
+        const r = row + dr * step;
+        const c = col + dc * step;
+        if (r < 0 || r >= height || c < 0 || c >= width) return Infinity;
+        if (open[r * width + c] || basin[r * width + c] === -2) return step;
+      }
+      return Infinity;
+    };
+    const touchesCanal = (dr: number, dc: number, steps: number) => open[(row + dr * steps) * width + col + dc * steps] === 1;
+    for (const [dr, dc] of [[0, 1], [1, 0]]) {
+      const ahead = reach(dr, dc);
+      const behind = reach(-dr, -dc);
+      if (ahead + behind > CANAL_GAP_CELLS + 1) continue;
+      // At least one side has to be a canal. Land between two arms of the sea is a pier, not a bridge.
+      if (touchesCanal(dr, dc, ahead) && touchesCanal(-dr, -dc, behind)) wide[cell] = 1;
+      else if (ahead + behind <= CANAL_GAP_CELLS && (touchesCanal(dr, dc, ahead) || touchesCanal(-dr, -dc, behind))) wide[cell] = 1;
+    }
+  }
+  const level = Float64Array.from(cells, (cell) => (wide[cell] ? OPEN_WATER_BED_M : ground[cell]));
   channelNodes.forEach((node) => { level[indexOf[nodeCell[node]]] = network.nodeBank[node]; });
 
   const faces: number[] = [];
@@ -150,6 +180,24 @@ export function buildCityModel(inputs: CityInputs): CityModel {
       else if (indexOf[other] >= 0 && (dr > 0 || dc > 0)) faces.push(index, indexOf[other]);
     }
   });
+  const tidal = new Uint8Array(cells.length);
+  const queue: number[] = [];
+  const reachTide = (index: number) => {
+    if (index < 0 || tidal[index] || !wide[cells[index]]) return;
+    tidal[index] = 1;
+    queue.push(index);
+  };
+  for (let face = 0; face < faces.length; face += 2) if (faces[face + 1] === -1) reachTide(faces[face]);
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    const col = cells[next] % width;
+    if (col > 0) reachTide(indexOf[cells[next] - 1]);
+    if (col < width - 1) reachTide(indexOf[cells[next] + 1]);
+    reachTide(indexOf[cells[next] - width] ?? -1);
+    reachTide(indexOf[cells[next] + width] ?? -1);
+  }
+  const openWater = Array.from(cells.keys()).filter((index) => wide[cells[index]] === 1)
+    .map((index) => ({ cell: index, brimM: tidal[index] ? Number.NaN : ground[cells[index]] }));
+
   const links: number[] = [];
   const linkLength: number[] = [];
   channelNodes.forEach((node, channel) => {
@@ -184,7 +232,7 @@ export function buildCityModel(inputs: CityInputs): CityModel {
   }
 
   return {
-    network, domain, cells, indexOf, channelOf, nodeChannel, hills,
+    network, domain, cells, indexOf, channelOf, nodeChannel, hills, openWater,
     curveNumber: Float32Array.from(cells, curveAt),
     drained: Uint8Array.from(cells, (cell) => (landcover[cell] === BUILT_UP ? 1 : 0)),
     drainsTo: Int32Array.from(cells, (cell) => (cellNode[cell] >= 0 ? nodeChannel[cellNode[cell]] : -1)),
@@ -292,6 +340,10 @@ export function simulateCity(model: CityModel, storm: CityStorm, onFrame: (frame
     return storm.tideM[from] + (storm.tideM[to] - storm.tideM[from]) * (hour - from);
   };
 
+  for (const { cell, brimM } of model.openWater) {
+    const start = Number.isNaN(brimM) ? storm.tideM[0] : brimM;
+    solver.add(cell, Math.max(0, start - domain.ground[cell]) * cellArea);
+  }
   setInflow(-1);
   solver.advance(CITY_MODEL.spinUpHours * 3600, inflow, storm.tideM[0]);
   onFrame({ hour: 0, tideM: storm.tideM[0], surface });

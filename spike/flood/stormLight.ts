@@ -23,6 +23,8 @@ export function stormLighting(lighting: AtmosphereLighting, { overcast, rainMmPe
   const towards = (colour: string, target: THREE.Color, amount: number) => `#${new THREE.Color(colour).lerp(target, amount).getHexString()}`;
   return {
     ...lighting,
+    // Dark enough for some lit windows, and for the bay to lose its fair-weather blue.
+    nightFactor: lighting.nightFactor + 0.35 * overcast * day,
     sunColor: towards(lighting.sunColor, new THREE.Color(0, 0, 0), 0.95 * overcast),
     hemiSkyColor: towards(lighting.hemiSkyColor, cloud, 0.85 * overcast),
     hemiGroundColor: towards(lighting.hemiGroundColor, cloud, 0.3 * overcast),
