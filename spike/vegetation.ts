@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createHeightSampler } from '../src/geo/heightSampler';
+import { fetchData } from '../src/data/fetchData';
 
 export type Species = 0 | 1 | 2;
 export type VegetationInstance = [x: number, y: number, z: number, scale: number, rotationY: number, species: number];
@@ -311,8 +312,8 @@ export function buildVegetation(
 
 export async function loadVegetation(): Promise<{ tiles: VegetationTile[]; instances: Float32Array }> {
   const [indexResponse, dataResponse] = await Promise.all([
-    fetch('/data/vegetation/index.json'),
-    fetch('/data/vegetation/trees.f32'),
+    fetchData('vegetation/index.json'),
+    fetchData('vegetation/trees.f32'),
   ]);
   if (!indexResponse.ok) throw new Error(`vegetation index ${indexResponse.status}`);
   if (!dataResponse.ok) throw new Error(`vegetation binary ${dataResponse.status}`);

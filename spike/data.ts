@@ -1,12 +1,13 @@
 import type { GridInfo } from '../src/geo/grid';
 import { parseGrid } from '../src/geo/grid';
 import type { CityGround, CityHeader, Ground } from '../src/geo/ground';
+import { fetchData } from '../src/data/fetchData';
 import { CITY_WATER_STRIDE, createGround, decodeCityHeights, parseCityHeader } from '../src/geo/ground';
 
-export async function loadOptional<T>(url: string, read: (r: Response) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+export async function loadOptional<T>(path: string, read: (r: Response) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
   try {
-    const response = await fetch(url);
-    if (!response.ok) return { ok: false, error: `${response.status} ${url}` };
+    const response = await fetchData(path);
+    if (!response.ok) return { ok: false, error: `${response.status} ${path}` };
     return { ok: true, value: await read(response) };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -52,12 +53,12 @@ async function required<T>(result: Promise<{ ok: true; value: T } | { ok: false;
 
 /** The fine ground square near the city, with its low-water surface. */
 async function loadCityGround(): Promise<{ city: CityGround; water: Float32Array }> {
-  const header: CityHeader = await required(loadOptional('/data/terrain/city.json', (r) => r.json().then(parseCityHeader)));
+  const header: CityHeader = await required(loadOptional('terrain/city.json', (r) => r.json().then(parseCityHeader)));
   const count = header.size * header.size;
   const [heights, channel, water] = await Promise.all([
-    required(loadOptional('/data/terrain/city-height.u16', async (r) => decodeCityHeights(header, await r.arrayBuffer()))),
-    required(loadOptional('/data/terrain/city-channel.u8', (r) => readExactRasterBytes(r, count, 'river channel raster'))),
-    required(loadOptional('/data/terrain/city-water.f32', (r) => readExactRasterFloats(r, header.waterVertices * CITY_WATER_STRIDE, 'river water'))),
+    required(loadOptional('terrain/city-height.u16', async (r) => decodeCityHeights(header, await r.arrayBuffer()))),
+    required(loadOptional('terrain/city-channel.u8', (r) => readExactRasterBytes(r, count, 'river channel raster'))),
+    required(loadOptional('terrain/city-water.f32', (r) => readExactRasterFloats(r, header.waterVertices * CITY_WATER_STRIDE, 'river water'))),
   ]);
   return { city: { header, heights, channel }, water };
 }
@@ -67,7 +68,7 @@ async function loadCityGround(): Promise<{ city: CityGround; water: Float32Array
  * without the fine city files to the 30 m ground everywhere.
  */
 async function loadGround(grid: GridInfo, height: Float32Array): Promise<{ ground: Ground; water?: Float32Array; groundError?: string }> {
-  const bare = await loadOptional('/data/terrain/ground.f32', (r) => readExactRasterFloats(r, height.length, 'ground raster'));
+  const bare = await loadOptional('terrain/ground.f32', (r) => readExactRasterFloats(r, height.length, 'ground raster'));
   if (!bare.ok) return { ground: createGround(grid, height), groundError: bare.error };
   try {
     const { city, water } = await loadCityGround();
@@ -78,13 +79,13 @@ async function loadGround(grid: GridInfo, height: Float32Array): Promise<{ groun
 }
 
 export async function loadSpikeData() {
-  const gridResult = await loadOptional('/data/grid.json', (r) => r.json().then(parseGrid));
+  const gridResult = await loadOptional('grid.json', (r) => r.json().then(parseGrid));
   if (!gridResult.ok) throw new Error(gridResult.error);
   const expected = rasterCount(gridResult.value);
   const [height, landcover, sea] = await Promise.all([
-    loadOptional('/data/terrain/height.f32', (r) => readExactRasterFloats(r, expected, 'height raster')),
-    loadOptional('/data/terrain/landcover.u8', (r) => readExactRasterBytes(r, expected, 'landcover raster')),
-    loadOptional('/data/terrain/sea.u8', (r) => readSeaMask(r, expected)),
+    loadOptional('terrain/height.f32', (r) => readExactRasterFloats(r, expected, 'height raster')),
+    loadOptional('terrain/landcover.u8', (r) => readExactRasterBytes(r, expected, 'landcover raster')),
+    loadOptional('terrain/sea.u8', (r) => readSeaMask(r, expected)),
   ]);
   if (!height.ok) throw new Error(height.error);
   const ground = await loadGround(gridResult.value, height.value);

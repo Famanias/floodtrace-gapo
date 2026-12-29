@@ -1,5 +1,6 @@
 import { lngLatToScene } from '../src/geo/projection';
 import type { Ground } from '../src/geo/ground';
+import { fetchData } from '../src/data/fetchData';
 
 export type RoadClass = 'major' | 'minor' | 'local';
 
@@ -90,7 +91,7 @@ export function toRoadLines(features: RoadFeature[]): RoadLine[] {
 }
 
 export async function loadRoadLines(): Promise<RoadLine[]> {
-  const response = await fetch('/data/osm/roads.geojson');
+  const response = await fetchData('osm/roads.geojson');
   if (!response.ok) throw new Error(`roads GeoJSON ${response.status}`);
   const lines = toRoadLines(validateRoadGeoJson(await response.json()));
   if (lines.length === 0) throw new Error('roads GeoJSON contains no drawable segments');
