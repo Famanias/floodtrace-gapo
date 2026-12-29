@@ -81,7 +81,7 @@ npm.cmd audit --omit=dev --audit-level=high
 
 ## Rebuild pipeline data
 
-The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, and the Carina replay. The project uses no satellite photos: the ground is drawn by code in `spike/ground.ts`. Rebuilding all data is optional and requires network access.
+The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, six storms, and their calculated floods. The project uses no satellite photos: the ground is drawn by code in `spike/ground.ts`. Rebuilding all data is optional and requires network access.
 
 Run individual stages in this order:
 
@@ -99,8 +99,20 @@ uv run --project pipeline python -m floodtrace_pipeline hydro-pack
 uv run --project pipeline python -m floodtrace_pipeline barangays
 uv run --project pipeline python -m floodtrace_pipeline overlays
 uv run --project pipeline python -m floodtrace_pipeline basemap
+uv run --project pipeline python -m floodtrace_pipeline building-count
 uv run --project pipeline python -m floodtrace_pipeline event
+uv run --project pipeline python -m floodtrace_pipeline storms
 ```
+
+The `event` stage also fits the tide cycles that `storms` needs. `storms` then writes the rain, wind and tide of every storm in `pipeline/storms.toml`, and replaces the Carina file from `event`.
+
+After changing the ground, the rivers or a storm, calculate the floods that the 3D view plays:
+
+```powershell
+npm run simulate
+```
+
+It takes one to two minutes for each storm. Add a storm's id, such as `npm run simulate -- monsoon-2013`, to run only that one.
 
 Or run the complete sequence:
 
