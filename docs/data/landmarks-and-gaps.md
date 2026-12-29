@@ -36,3 +36,7 @@ The real gaps are spread over the hillside barangays and the edges of the city. 
 Nobody has checked these buildings on the ground, so some will be wrong. The result is `pipeline/work/osm/buildings_ml.gpkg`. It is committed because Overture keeps only its latest releases online. Counts per tile are in `pipeline/reports/building-gaps.json`.
 
 The stage `vegetation-clear` then removes trees that stand in a building, a road or a landmark. It works on the committed tree files and needs no network.
+
+## Screenshots
+
+Taken at 16:30 scene time in `docs/visual-checks/landmarks/`: `city.jpg`, `landmarks-1.jpg`, `landmarks-2.jpg`, `missing-buildings.jpg`.
