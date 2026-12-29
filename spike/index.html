@@ -28,6 +28,18 @@
         max-width: calc(100vw - 32px);
         z-index: 2;
       }
+      #landmark-names { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+      #landmark-names span {
+        position: absolute;
+        top: 0;
+        left: 0;
+        padding: 1px 8px;
+        background: rgba(20, 24, 30, 0.84);
+        border-radius: 4px;
+        line-height: 1.6;
+        white-space: nowrap;
+      }
+      #landmark-names[hidden], #landmark-names [hidden] { display: none; }
       .hud-title {
         letter-spacing: 0.08em;
         color: #f3c08b;

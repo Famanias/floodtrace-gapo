@@ -7,15 +7,16 @@ import { loadSpikeData } from './data';
 import { clampAboveTerrain, applyView } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
-import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled, type LoadedOrtho } from './terrain';
+import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled } from './terrain';
 import { installHud, setLandmarkChoices } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
-import { applyBuildingsOrtho, loadBuildings, setBuildingsNightFactor, setBuildingsOrthoEnabled } from './buildings';
+import { describeHeights, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { createRoads } from './roads';
 import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
 import { createOverlays } from './overlays';
-import { loadLandmarks, type Landmarks } from './landmarks';
+import { LANDMARK_OSM_IDS, loadLandmarks, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
+import { LandmarkNames } from './landmarks/names';
 import { createPost, setPostAoEnabled, setPostDistance } from './post';
 import type { EffectComposer } from 'postprocessing';
 
@@ -104,10 +105,8 @@ async function start() {
   const landmarks = new THREE.Group();
   landmarks.name = 'landmarks';
   scene.add(landmarks);
-  const landmarkNames = new THREE.Group();
-  landmarkNames.name = 'landmark-names';
-  landmarkNames.visible = !capture;
-  scene.add(landmarkNames);
+  const landmarkNames = new LandmarkNames(document.body);
+  landmarkNames.visible = !capture || params.get('names') === '1';
   let landmarkRuntime: Landmarks | undefined;
 
   const vegetation = buildVegetation([], new Float32Array());
@@ -132,7 +131,6 @@ async function start() {
 
   let fogEnabled = true;
   let orthoEnabled = true;
-  let loadedOrtho: LoadedOrtho | undefined;
   let postEnabled = true;
   let aoEnabled = false;
 
@@ -275,7 +273,6 @@ async function start() {
     onOrtho: (enabled) => {
       orthoEnabled = enabled;
       setTerrainOrthoEnabled(terrain, enabled);
-      setBuildingsOrthoEnabled(buildings, enabled);
     },
     onLayerToggle: requestShadowUpdate,
     onShadows: (enabled) => {
@@ -308,11 +305,8 @@ async function start() {
 
   // Load high-res satellite ortho, vegetation, batched buildings, roads, and overlays independently
   loadLayer('ortho', loadOrthoImagery, (loaded) => {
-    loadedOrtho = loaded;
     applyTerrainOrtho(terrain, loaded);
     setTerrainOrthoEnabled(terrain, orthoEnabled);
-    applyBuildingsOrtho(buildings, loaded);
-    setBuildingsOrthoEnabled(buildings, orthoEnabled);
   });
   loadLayer(
     'vegetation',
@@ -325,20 +319,16 @@ async function start() {
       vegetationRuntime = loaded;
     },
   );
-  loadLayer('buildings', loadBuildings, (loaded) => {
+  loadLayer('buildings', () => loadBuildings({ ground: sample, hiddenIds: LANDMARK_OSM_IDS }), (loaded) => {
     buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
     moveChildren(buildings, loaded);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
-    if (loadedOrtho) {
-      applyBuildingsOrtho(buildings, loadedOrtho);
-      setBuildingsOrthoEnabled(buildings, orthoEnabled);
-    }
+    layerStatus['building heights'] = describeHeights(loaded);
   });
   loadLayer('landmarks', () => loadLandmarks(sample), (loaded) => {
     landmarkRuntime = loaded;
     moveChildren(landmarks, loaded.models);
-    moveChildren(landmarkNames, loaded.labels);
-    loaded.labels = landmarkNames;
+    landmarkNames.set(loaded.names);
     loaded.setNightFactor(atmosphere.state.lighting.nightFactor);
     setLandmarkChoices([...loaded.views].map(([id, { name }]) => ({ id, name })));
   });
@@ -409,7 +399,7 @@ async function start() {
     controls.update();
     updateVegetation();
     requestShadowUpdateForTrees();
-    landmarkRuntime?.updateLabels(camera);
+    landmarkNames.update(camera, innerWidth, innerHeight);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
     if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0003;

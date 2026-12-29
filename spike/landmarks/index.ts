@@ -21,7 +21,6 @@ export const LANDMARK_OSM_IDS: ReadonlySet<number> = new Set([
   540967257, 29252684, 103259772, 1420957195, 1420957196, 114541568, 473937732, 836693084, 131639035, 540975625, 540975627, 148064870,
 ]);
 
-const LABEL_RANGE_M = 5_000;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 export function validateLandmarkSites(raw: unknown): LandmarkSite[] {
@@ -89,40 +88,13 @@ function createMaterials(): Record<Surface, THREE.MeshStandardMaterial> {
   };
 }
 
-function createLabel(text: string): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d')!;
-  const font = '600 40px system-ui, sans-serif';
-  context.font = font;
-  canvas.width = Math.ceil(context.measureText(text).width) + 48;
-  canvas.height = 72;
-  context.font = font;
-  context.fillStyle = 'rgba(20, 24, 30, 0.82)';
-  context.beginPath();
-  context.roundRect(0, 0, canvas.width, canvas.height, 14);
-  context.fill();
-  context.fillStyle = '#f5f2eb';
-  context.textBaseline = 'middle';
-  context.fillText(text, 24, canvas.height / 2 + 2);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  // toneMapped and fog are off so the text stays readable at any hour. The size is constant on screen.
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, sizeAttenuation: false, depthWrite: false, toneMapped: false, fog: false }));
-  const height = 0.022;
-  sprite.scale.set((height * canvas.width) / canvas.height, height, 1);
-  sprite.center.set(0.5, 0);
-  sprite.renderOrder = 10;
-  return sprite;
-}
-
 export interface Landmarks {
   models: THREE.Group;
-  labels: THREE.Group;
+  /** Where each name belongs: just above the landmark's highest point. */
+  names: Array<{ name: string; position: THREE.Vector3 }>;
   /** Camera view that frames one landmark, with the height to look at. */
   views: Map<LandmarkId, { name: string; view: ViewSpec; targetY: number }>;
   setNightFactor: (nightFactor: number) => void;
-  /** Hide names that are too far away to be useful. */
-  updateLabels: (camera: THREE.Camera) => void;
 }
 
 /** Direction to look in, in degrees clockwise from north, that shows each landmark's front. */
@@ -137,12 +109,11 @@ export function landmarkView(site: LandmarkSite): ViewSpec {
   return { target: sceneToLngLat(site.x, site.z), distance: Math.max(26, size * 2.7), pitchDeg: size > 40 ? 62 : 74, bearingDeg: FRONT_BEARING[site.id] ?? 0 };
 }
 
-/** Build every landmark. All of them together cost one draw call per surface type, plus the names. */
-export function buildLandmarks(sites: LandmarkSite[], sample: (x: number, z: number) => number, withLabels = true): Landmarks {
+/** Build every landmark. All of them together cost one draw call per surface type. */
+export function buildLandmarks(sites: LandmarkSite[], sample: (x: number, z: number) => number): Landmarks {
   const models = new THREE.Group();
   models.name = 'landmarks';
-  const labels = new THREE.Group();
-  labels.name = 'landmark-names';
+  const names: Landmarks['names'] = [];
   const views: Landmarks['views'] = new Map();
   const merged = new Map<Surface, THREE.BufferGeometry[]>(SURFACES.map((surface) => [surface, []]));
 
@@ -163,11 +134,7 @@ export function buildLandmarks(sites: LandmarkSite[], sample: (x: number, z: num
     }
     if (!model.name) continue;
     views.set(site.id, { name: model.name, view: landmarkView(site), targetY: ground + model.height * 0.42 });
-    if (withLabels) {
-      const label = createLabel(model.name);
-      label.position.set(site.x, ground + model.height + 2, site.z);
-      labels.add(label);
-    }
+    names.push({ name: model.name, position: new THREE.Vector3(site.x, ground + model.height + 2, site.z) });
   }
 
   const materials = createMaterials();
@@ -185,19 +152,14 @@ export function buildLandmarks(sites: LandmarkSite[], sample: (x: number, z: num
     child.receiveShadow = true;
   }
 
-  const position = new THREE.Vector3();
   return {
     models,
-    labels,
+    names,
     views,
     setNightFactor: (nightFactor) => {
       const night = THREE.MathUtils.clamp(nightFactor, 0, 1);
       materials.litGlass.emissiveIntensity = night * 1.1;
       materials.lamp.emissiveIntensity = night * 3;
-    },
-    updateLabels: (camera) => {
-      camera.getWorldPosition(position);
-      for (const label of labels.children) label.visible = label.position.distanceTo(position) < LABEL_RANGE_M;
     },
   };
 }

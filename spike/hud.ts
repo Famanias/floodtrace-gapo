@@ -16,7 +16,7 @@ export interface HudOptions {
   sea: THREE.Object3D;
   buildings: THREE.Object3D;
   landmarks: THREE.Object3D;
-  landmarkNames: THREE.Object3D;
+  landmarkNames: { visible: boolean };
   vegetation: THREE.Object3D;
   roads: THREE.Object3D;
   overlays: THREE.Object3D;
@@ -113,7 +113,7 @@ export function installHud(options: HudOptions): void {
     <label style="display:block;margin-top:7px;color:#d7d0c2">flood level <input id="flood-depth" type="range" min="0" max="15" step="0.1" value="${initialFlood}"> <output id="flood-value">${initialFlood.toFixed(1)} m</output></label>
   `;
 
-  const targetFor = (name: string): THREE.Object3D | undefined =>
+  const targetFor = (name: string): { visible: boolean } | undefined =>
     ({
       terrain: options.terrain,
       buildings: options.buildings,

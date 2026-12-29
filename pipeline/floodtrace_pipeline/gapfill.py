@@ -2,7 +2,7 @@
 
 Candidates are the machine-detected footprints (Google Open Buildings and Microsoft) that Overture Maps
 has already matched against OpenStreetMap. A candidate is kept only when Google's separate 2023
-building-presence raster also sees a building there. The same raster gives its height.
+building-presence raster also sees a building there. Its height is an estimate from the same raster.
 """
 from __future__ import annotations
 
@@ -18,16 +18,16 @@ import shapely
 from rasterio.features import rasterize
 from rasterio.windows import Window, from_bounds
 
-from .buildings import _coverage, _grid_from_json
+from .building_heights import PRESENCE_BAND, read_heights, sample_heights, write_heights
+from .buildings import _coverage, _grid_from_json, write_footprints
 from .config import load_config, repo_path
 from .fetch import fetch_cached
-from .grid import Grid
 
-_BUCKET = "https://storage.googleapis.com/open-buildings-temporal-data/v1"
 _OVERTURE_BUCKET = "overturemaps-us-west-2"
 _BLOCK_M = 1000.0
 # OpenStreetMap way ids are about 1.6 billion in 2026, so ids from here up cannot collide with them.
 FIRST_ID = 3_000_000_000
+NAME = "buildings_ml"
 COLUMNS = ["geometry", "osm_id", "kind", "levels", "height_m", "source", "gers_id", "presence"]
 
 
@@ -90,27 +90,9 @@ def fetch_candidates(release: str, bbox: tuple[float, float, float, float], cach
     return frame
 
 
-def fetch_presence_tiles(grid: Grid, manifest_name: str, cache: Path) -> list[Path]:
-    """Download the 2023 presence and height rasters that cover the grid (about 860 MB in total)."""
-    manifest = json.loads(fetch_cached(f"{_BUCKET}/manifests/{manifest_name}.json", cache / f"{manifest_name}.json").read_text())
-    prefix = manifest["uriPrefix"].replace("gs://open-buildings-temporal-data/v1", _BUCKET)
-    east = grid.west + grid.width * grid.cell
-    south = grid.north - grid.height * grid.cell
-    paths = []
-    for source in manifest["tilesets"][0]["sources"]:
-        affine, size = source["affineTransform"], source["dimensions"]
-        left, top = affine["translateX"], affine["translateY"]
-        right, bottom = left + size["width"] * affine["scaleX"], top + size["height"] * affine["scaleY"]
-        if left < east and right > grid.west and bottom < grid.north and top > south:
-            uri = source["uris"][0]
-            paths.append(fetch_cached(prefix + uri, cache / uri.rsplit("/", 1)[-1]))
-    return paths
-
-
-def sample_presence(geometries: np.ndarray, rasters: list[Path]) -> tuple[np.ndarray, np.ndarray]:
-    """Mean building presence (0 to 1) and presence-weighted height in metres under each footprint."""
+def sample_presence(geometries: np.ndarray, rasters: list[Path]) -> np.ndarray:
+    """Mean building presence, 0 to 1, under each footprint."""
     presence = np.zeros(len(geometries))
-    height = np.full(len(geometries), np.nan)
     bounds = shapely.bounds(geometries)
     centre_x, centre_y = (bounds[:, 0] + bounds[:, 2]) / 2, (bounds[:, 1] + bounds[:, 3]) / 2
     for path in rasters:
@@ -127,23 +109,18 @@ def sample_presence(geometries: np.ndarray, rasters: list[Path]) -> tuple[np.nda
                 window = window.round_offsets().round_lengths(op="ceil")
                 window = Window(window.col_off, window.row_off, window.width + 1, window.height + 1)
                 window = window.intersection(Window(0, 0, raster.width, raster.height))
-                heights, seen = np.maximum(raster.read([2, 3], window=window), 0.0)
-                labels = rasterize(((geometries[i], n + 1) for n, i in enumerate(members)), heights.shape,
+                seen = np.maximum(raster.read(PRESENCE_BAND, window=window), 0.0)
+                labels = rasterize(((geometries[i], n + 1) for n, i in enumerate(members)), seen.shape,
                                    transform=raster.window_transform(window), dtype="int32", all_touched=True).ravel()
                 size = len(members) + 1
                 cells = np.bincount(labels, minlength=size)[1:]
-                total = np.bincount(labels, seen.ravel(), minlength=size)[1:]
-                weighted = np.bincount(labels, (heights * seen).ravel(), minlength=size)[1:]
-                # Neighbouring tiles overlap slightly, so keep the better-covered reading.
-                mean = total / np.maximum(cells, 1)
-                chosen = np.asarray(members)
-                better = mean > presence[chosen]
-                presence[chosen[better]] = mean[better]
-                height[chosen[better]] = (weighted / np.maximum(total, 1e-6))[better]
-    return presence, height
+                mean = np.bincount(labels, seen.ravel(), minlength=size)[1:] / np.maximum(cells, 1)
+                # Neighbouring rasters overlap slightly, so keep the better-covered reading.
+                presence[members] = np.maximum(presence[members], mean)
+    return presence
 
 
-def select_missing(candidates: gpd.GeoDataFrame, known: gpd.GeoDataFrame, presence: np.ndarray, height: np.ndarray,
+def select_missing(candidates: gpd.GeoDataFrame, known: gpd.GeoDataFrame, presence: np.ndarray,
                    on_land: np.ndarray, min_presence: float, max_overlap: float = 0.05) -> gpd.GeoDataFrame:
     """Keep candidates that a second model confirms, on land, and not already mapped."""
     shapes = candidates.geometry.values
@@ -154,7 +131,7 @@ def select_missing(candidates: gpd.GeoDataFrame, known: gpd.GeoDataFrame, presen
     keep = (presence >= min_presence) & on_land & (covered <= max_overlap * shapely.area(shapes))
     out = candidates.loc[keep].copy()
     out["presence"] = np.round(presence[keep], 2)
-    out["height_m"] = np.round(np.clip(height[keep], 3.0, 120.0), 1)
+    out["height_m"] = np.nan  # Nothing is mapped or measured; estimates are kept in a separate file.
     out["kind"] = "yes"
     out["levels"] = np.nan
     out = out.sort_values("gers_id").reset_index(drop=True)
@@ -175,16 +152,18 @@ def gapfill(cfg: dict | None = None) -> None:
     release = settings["overture_release"]
     candidates = fetch_candidates(release, bbox, cache / f"overture-{release}-buildings.gpkg").to_crs(grid.crs)
     known = gpd.read_file(work / "osm" / "buildings.gpkg").to_crs(grid.crs)
-    rasters = fetch_presence_tiles(grid, settings["presence_manifest"], cache / "open-buildings-temporal")
-    presence, height = sample_presence(candidates.geometry.values, rasters)
+    source = cfg["building_heights"]
+    rasters = [fetch_cached(f"{source['base_url']}/{tile}", cache / "open-buildings-temporal" / tile) for tile in source["tiles"]]
+    presence = sample_presence(candidates.geometry.values, rasters)
 
     shape = (grid.height, grid.width)
     sea = np.fromfile(public / "terrain" / "sea.u8", dtype=np.uint8).reshape(shape)
     centres = candidates.geometry.centroid
     cols = np.clip(((centres.x - grid.west) / grid.cell).astype(int), 0, grid.width - 1)
     rows = np.clip(((grid.north - centres.y) / grid.cell).astype(int), 0, grid.height - 1)
-    found = select_missing(candidates, known, presence, height, sea[rows, cols] == 0, settings["min_presence"])
-    found.to_crs("EPSG:4326").to_file(work / "osm" / "buildings_ml.gpkg", driver="GPKG", layer="buildings_ml", index=False)
+    found = select_missing(candidates, known, presence, sea[rows, cols] == 0, settings["min_presence"])
+    found.to_crs("EPSG:4326").to_file(work / "osm" / f"{NAME}.gpkg", driver="GPKG", layer=NAME, index=False)
+    write_heights(NAME, found, sample_heights(found, [str(path) for path in rasters]))
 
     landcover = np.fromfile(public / "terrain" / "landcover.u8", dtype=np.uint8).reshape(shape)
     before = _tile_rows(_coverage(landcover, grid, known))
@@ -204,3 +183,14 @@ def gapfill(cfg: dict | None = None) -> None:
     }
     (repo_path(cfg["paths"]["reports"]) / "building-gaps.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"gapfill: kept {len(found)} of {len(candidates)} candidate buildings")
+    gapfill_pack(cfg)
+
+
+def gapfill_pack(cfg: dict | None = None) -> None:
+    """Pack the committed result for the browser. Needs no network access."""
+    cfg = cfg or load_config()
+    public = repo_path(cfg["paths"]["public_data"])
+    grid = _grid_from_json(public / "grid.json")
+    found = gpd.read_file(repo_path(cfg["paths"]["work"]) / "osm" / f"{NAME}.gpkg").to_crs(grid.crs)
+    meta = write_footprints(found, public / "buildings", "ml", grid, read_heights(NAME))
+    print(f"gapfill-pack: {meta['buildings']} buildings, {meta['byteLength']} bytes, heights {meta['heightSources']}")

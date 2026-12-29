@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { buildLandmarks, LANDMARK_OSM_IDS, siteToScene, validateLandmarkSites } from './index';
 import { clipRing, insetRing, ModelBuilder, rect, type Point } from './kit';
 import { MODELS, type LandmarkId } from './models';
+import { pickLabels } from './names';
 
 const raw: unknown = JSON.parse(readFileSync(new URL('../../public/data/landmarks.json', import.meta.url), 'utf8'));
 const sites = validateLandmarkSites(raw);
@@ -58,7 +59,7 @@ describe('landmark placement', () => {
   });
 
   it.each(sites.map((site) => [site.id, site] as const))('builds %s at its stated height and inside its outline', (id, site) => {
-    const { models } = buildLandmarks([site], () => 7, false);
+    const { models } = buildLandmarks([site], () => 7);
     const bounds = new THREE.Box3().setFromObject(models, true);
     expect(bounds.max.y - 7).toBeGreaterThan(MODELS[id].height * 0.95);
     expect(bounds.max.y - 7).toBeLessThan(MODELS[id].height * 1.05);
@@ -71,9 +72,16 @@ describe('landmark placement', () => {
   });
 
   it('keeps all landmarks together under 150,000 triangles and 10 draw calls', () => {
-    const { models } = buildLandmarks(sites, () => 0, false);
+    const { models } = buildLandmarks(sites, () => 0);
     const triangles = (models.children as THREE.Mesh[]).reduce((sum, mesh) => sum + mesh.geometry.getAttribute('position').count / 3, 0);
     expect(models.children.length).toBeLessThanOrEqual(10);
     expect(triangles).toBeLessThan(150_000);
+  });
+});
+
+describe('landmark names', () => {
+  it('keeps the nearest of two names that would cover each other', () => {
+    const near = { x: 100, y: 50, width: 80, distance: 10 };
+    expect(pickLabels([{ ...near, distance: 900 }, near, { ...near, x: 300 }, { ...near, y: 90 }])).toEqual(new Set([1, 2, 3]));
   });
 });
