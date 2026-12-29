@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { joinSeam, paint, tinted } from './shape';
 
 const RAD = Math.PI / 180;
 
@@ -56,36 +57,13 @@ function relief(lon: number, lat: number): number {
   return r;
 }
 
-function paint(geometry: THREE.BufferGeometry, color: (x: number, y: number, z: number) => THREE.Color): THREE.BufferGeometry {
-  const position = geometry.getAttribute('position');
-  const values = new Float32Array(position.count * 3);
-  for (let i = 0; i < position.count; i += 1) color(position.getX(i), position.getY(i), position.getZ(i)).toArray(values, i * 3);
-  geometry.setAttribute('color', new THREE.BufferAttribute(values, 3));
-  return geometry;
-}
-
-export function tinted(geometry: THREE.BufferGeometry, color: string): THREE.BufferGeometry {
-  const value = new THREE.Color(color);
-  return paint(geometry, () => value);
-}
-
-/** Give both copies of the vertices on a closed grid's seam the same normal, so no line shows. */
-function joinSeam(geometry: THREE.BufferGeometry, columns: number, rows: number): void {
-  const normal = geometry.getAttribute('normal');
-  for (let row = 0; row < rows; row += 1) {
-    const [a, b] = [row * columns, row * columns + columns - 1];
-    const joined = new THREE.Vector3().fromBufferAttribute(normal, a).add(new THREE.Vector3().fromBufferAttribute(normal, b)).normalize();
-    normal.setXYZ(a, joined.x, joined.y, joined.z);
-    normal.setXYZ(b, joined.x, joined.y, joined.z);
-  }
-}
-
 /** The face and scalp, sculpted from a sphere. The chin is at y = 0, the crown near y = size, and it looks along +x. */
-function skull(size: number, skin: THREE.Color, hair: THREE.Color): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(1, 144, 108);
+function skull(size: number, skin: THREE.Color, hair: THREE.Color, detailed: boolean): THREE.BufferGeometry {
+  const [columns, rows] = detailed ? [144, 108] : [72, 54];
+  const geometry = new THREE.SphereGeometry(1, columns, rows);
   const position = geometry.getAttribute('position');
   const colors = new Float32Array(position.count * 3);
-  const [gold, dark] = [new THREE.Color('#cdb98a'), new THREE.Color('#5d3a26')];
+  const [gold, dark, ink] = [new THREE.Color('#cdb98a'), new THREE.Color('#5d3a26'), new THREE.Color('#2a1a14')];
   const color = new THREE.Color();
   const p = new THREE.Vector3();
   for (let i = 0; i < position.count; i += 1) {
@@ -106,18 +84,22 @@ function skull(size: number, skin: THREE.Color, hair: THREE.Color): THREE.Buffer
     color.copy(skin).lerp(hair, cover);
     // Cavities collect grime, which keeps the face readable from far away.
     color.multiplyScalar(THREE.MathUtils.clamp(1 + (r - 1 - cover * 0.075) * 3.4, 0.42, 1.2));
+    // Heavy painted brows, dark lids, and grey streaks where rain runs down.
+    const brow = pair(lon, lat + (Math.abs(lon) - 20) * 0.1, 21, 14.5, 15, 2.6);
+    color.lerp(ink, Math.min(0.85, brow * 1.1));
+    color.multiplyScalar(1 - 0.16 * smooth(0.25, 0.9, Math.sin(lon * 0.9) * Math.sin(lon * 0.31 + 2)));
     if (band > 0.5) color.copy(stitch ? dark : gold);
     color.toArray(colors, i * 3);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
-  joinSeam(geometry, 145, 109);
+  joinSeam(geometry, columns + 1, rows + 1);
   return geometry;
 }
 
 /** Long hair that falls behind the ears onto the shoulders, as one closed body. */
-function longHair(size: number, hair: THREE.Color): THREE.BufferGeometry {
-  const [steps, rows, from, to] = [72, 26, 74, 286];
+function longHair(size: number, hair: THREE.Color, detailed: boolean): THREE.BufferGeometry {
+  const [steps, rows, from, to] = [detailed ? 72 : 36, detailed ? 26 : 10, 74, 286];
   const columns = steps * 2 + 3;
   const position: number[] = [];
   const index: number[] = [];
@@ -178,10 +160,10 @@ function earDisc(radius: number, side: 1 | -1): THREE.BufferGeometry {
  * The Ulo ng Apo bust: long black hair, patterned headband, round ear ornaments and a bead necklace.
  * It stands on y = 0, looks along +x, and its crown is at y = 1.55 * size, where size is chin to crown.
  */
-export function apoBust(size: number): THREE.BufferGeometry[] {
+export function apoBust(size: number, detailed = true): THREE.BufferGeometry[] {
   const [skin, hair, cloth] = [new THREE.Color('#744a37'), new THREE.Color('#2b2320'), '#96604f'];
   const chin = 0.55 * size;
-  const parts = [skull(size, skin, hair).translate(0, chin, 0), longHair(size, hair).translate(0, chin, 0)];
+  const parts = [skull(size, skin, hair, detailed).translate(0, chin, 0), longHair(size, hair, detailed).translate(0, chin, 0)];
   for (const side of [1, -1] as const) parts.push(eye(size, side).translate(0, chin, 0), earDisc(size * 0.17, side).rotateY(side * -0.3).translate(size * 0.05, chin + size * 0.2, side * size * 0.41));
   const shoulders = new THREE.LatheGeometry([[0.66, 0], [0.6, 0.1], [0.5, 0.22], [0.36, 0.31], [0.24, 0.38], [0.21, 0.5], [0.21, 0.75]].map(([r, y]) => new THREE.Vector2(r! * size, y! * size)), 48);
   shoulders.scale(0.86, 1, 1);
@@ -191,22 +173,22 @@ export function apoBust(size: number): THREE.BufferGeometry[] {
     // Beads hang lower over the chest.
     const y = 0.3 - 0.07 * Math.cos(angle);
     const r = 0.43 + 0.05 * Math.cos(angle);
-    parts.push(tinted(new THREE.IcosahedronGeometry(size * 0.056, 1).translate(Math.cos(angle) * r * size * 0.88, y * size, Math.sin(angle) * r * size), i % 2 ? '#c3bba6' : '#9d937d'));
+    parts.push(tinted(new THREE.IcosahedronGeometry(size * 0.056, detailed ? 1 : 0).translate(Math.cos(angle) * r * size * 0.88, y * size, Math.sin(angle) * r * size), i % 2 ? '#c3bba6' : '#9d937d'));
   }
   return parts;
 }
 
 /** A warrior with a spear and a tall shield, standing on y = 0 and looking along +x. */
-export function warrior(height: number): THREE.BufferGeometry[] {
+export function warrior(height: number, detailed = true): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [];
   const [skin, hair, wood] = ['#7d4a38', '#2b2320', '#8d5546'];
   const limb = (from: [number, number, number], to: [number, number, number], radius: number, color: string, end = radius) => {
     const [a, b] = [new THREE.Vector3(...from).multiplyScalar(height), new THREE.Vector3(...to).multiplyScalar(height)];
     const along = b.clone().sub(a);
     const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize());
-    const shaft = new THREE.CylinderGeometry(end * height, radius * height, along.length(), 10, 1, true).applyQuaternion(turn).translate(...a.clone().add(b).multiplyScalar(0.5).toArray());
+    const shaft = new THREE.CylinderGeometry(end * height, radius * height, along.length(), detailed ? 10 : 6, 1, true).applyQuaternion(turn).translate(...a.clone().add(b).multiplyScalar(0.5).toArray());
     parts.push(tinted(shaft, color));
-    for (const [at, r] of [[a, radius], [b, end]] as const) parts.push(tinted(new THREE.SphereGeometry(r * height, 10, 8).translate(...at.toArray()), color));
+    for (const [at, r] of [[a, radius], [b, end]] as const) parts.push(tinted(new THREE.SphereGeometry(r * height, detailed ? 10 : 6, detailed ? 8 : 4).translate(...at.toArray()), color));
   };
   for (const s of [-1, 1]) {
     limb([0.02 * s, 0.03, 0.075 * s], [0.02, 0.26, 0.07 * s], 0.026, skin, 0.036);

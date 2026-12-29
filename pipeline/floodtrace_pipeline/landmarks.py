@@ -36,6 +36,11 @@ POINTS = {
     "ulo-ng-apo": {"lonlat": (120.28433, 14.838895), "angle": 0.0},
     # Position given by the Lighthouse Directory, https://www.ibiblio.org/lighthouse/phlnw.htm
     "kalaklan-lighthouse": {"lonlat": (120.268324, 14.823666), "angle": 0.0},
+    # Both from the Historical Marker Database, https://www.hmdb.org. u runs along the shore, v towards the sea.
+    "hellships-memorial": {"lonlat": (120 + 16.852 / 60, 14 + 49.005 / 60), "angle": 148.0},
+    "inang-laya": {"lonlat": (120 + 16.822 / 60, 14 + 49.022 / 60), "angle": 148.0},
+    # Atlas Obscura gives 14.837418, 120.283181, on the road edge. This is the middle of the park next to it.
+    "marikit-park-jet": {"lonlat": (120.283047, 14.837463), "angle": 43.0},
 }
 
 

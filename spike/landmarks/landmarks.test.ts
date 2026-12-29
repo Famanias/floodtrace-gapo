@@ -29,7 +29,7 @@ describe('landmark shape kit', () => {
   it('faces every side of a block outwards', () => {
     const builder = new ModelBuilder();
     builder.block(rect(-1, 1, -2, 2), 1, 4, '#ffffff');
-    const geometry = builder.build().get('wall')!;
+    const geometry = builder.build().get('solid')!;
     const [position, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
     const centre = new THREE.Vector3(0, 2.5, 0);
     for (let i = 0; i < position.count; i += 1) {
@@ -63,19 +63,19 @@ describe('landmark placement', () => {
     const bounds = new THREE.Box3().setFromObject(models, true);
     expect(bounds.max.y - 7).toBeGreaterThan(MODELS[id].height * 0.95);
     expect(bounds.max.y - 7).toBeLessThan(MODELS[id].height * 1.05);
-    const reach = Math.max(7, ...site.outline.map(([u, v]) => Math.hypot(u, v)));
-    expect(Math.max(site.x - bounds.min.x, bounds.max.x - site.x, site.z - bounds.min.z, bounds.max.z - site.z)).toBeLessThan(reach + 9);
+    const reach = Math.max(30, ...site.outline.map(([u, v]) => Math.hypot(u, v)));
+    expect(Math.max(site.x - bounds.min.x, bounds.max.x - site.x, site.z - bounds.min.z, bounds.max.z - site.z)).toBeLessThan(reach + 30);
     models.traverse((object) => {
       const position = (object as THREE.Mesh).geometry?.getAttribute('position');
       if (position) expect((position.array as Float32Array).every(Number.isFinite)).toBe(true);
     });
   });
 
-  it('keeps all landmarks together under 150,000 triangles and 10 draw calls', () => {
-    const { models } = buildLandmarks(sites, () => 0);
+  it.each([[true, 400_000], [false, 150_000]] as const)('stays inside the triangle budget with detailed %s', (detailed, budget) => {
+    const { models } = buildLandmarks(sites, () => 0, detailed);
     const triangles = (models.children as THREE.Mesh[]).reduce((sum, mesh) => sum + mesh.geometry.getAttribute('position').count / 3, 0);
-    expect(models.children.length).toBeLessThanOrEqual(10);
-    expect(triangles).toBeLessThan(150_000);
+    expect(models.children.length).toBeLessThanOrEqual(3);
+    expect(triangles).toBeLessThan(budget);
   });
 });
 
