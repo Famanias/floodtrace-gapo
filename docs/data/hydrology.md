@@ -11,9 +11,9 @@ The 3D demo plays floods that were calculated ahead of time by `npm run simulate
 3. **City.** Below 25 m, water moves between 30 m squares every few seconds. The method is the local inertial form of the shallow water equations (Bates and others, 2010), with rivers narrower than a square handled as channels inside it (Neal and others, 2012). The code is in `src/hydrology/overland.ts` and `src/hydrology/cityFlood.ts`.
 4. **Drains and sea.** Street drains remove up to 15 mm an hour. The canal between the city and the Freeport is open to the bay. The tide, calculated from its known cycles, sets the water level at the coast and holds the rivers back when it is high.
 
-Satellite heights leave closed pits on the hillsides that would hold ponds which do not exist. Pits above 6 m with no built-up land in them are filled to their rim before a run.
+Satellite heights leave closed pits on the hillsides that would hold ponds which do not exist. Pits with a rim above 6 m and no built-up land in them are filled to that rim before a run. Every low cell has a path to a river or the sea through the sides of its cells, and ground that drains off the edge of the map is left out. A run stops with an error if it holds more than 15 m of water on land.
 
-Each run checks that no water is created or lost.
+Each run checks that no water is created or lost. The river part of the calculation is tested against Manning's formula for steady flow, and halving the time step changes the September 2013 peak by 2 buildings out of about 7,500.
 
 | Setting | Value | Where it comes from |
 |---|---:|---|
@@ -42,7 +42,7 @@ The city reads its rivers on a scale where 4.0 m means the river is spilling. Ne
 | | Sta. Rita | 3.0 m | 2.3 m | −0.7 |
 | | Kalaklan | 3.1 m | 2.3 m | −0.8 |
 | 17 Aug 2026, 17:00 | Del Rosario | 4.0 m | 4.7 m | +0.7 |
-| | Sta. Rita | 4.0 m | 3.8 m | −0.2 |
+| | Sta. Rita | 4.0 m | 3.9 m | −0.1 |
 | | Kalaklan | 4.0 m | 3.5 m | −0.5 |
 | 28 Aug 2026, 09:30 | Del Rosario | 2.9 m | 2.7 m | −0.2 |
 | | Sta. Rita | 3.2 m | 2.1 m | −1.1 |
@@ -55,9 +55,9 @@ The model has the right order of events and is close when the rivers spill. It r
 
 ### Which barangays flood
 
-- **Santa Rita has by far the most buildings in water in every storm**, in line with the reports. In the larger storms 58 to 65 % of its mapped buildings stand in at least 30 cm of water.
+- **Santa Rita has by far the most buildings in water in every storm**, in line with the reports. In the larger storms 57 to 65 % of its mapped buildings stand in at least 30 cm of water.
 - **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 14 and leaves New Cabalan dry apart from 4 buildings. It misses Asinan and Pag-asa.
-- **Typhoon Pedring, September 2011.** This storm was not used to choose any setting. The city plan names seven flooded barangays: Banicain, East Bajac-bajac, New Kalalake, Kalaklan, Mabayuan, New Ilalim and Santa Rita. The model puts water in all seven, but only a little in Banicain and Kalaklan. It also floods places the plan does not name, above all West Bajac-bajac and East Tapinac.
+- **Typhoon Pedring, September 2011.** This storm was not used to choose any setting. The city plan names seven flooded barangays: Banicain, East Bajac-bajac, New Kalalake, Kalaklan, Mabayuan, New Ilalim and Santa Rita. The model reaches five of them clearly, with only 36 buildings in water in Kalaklan and 3 in Banicain. It also floods places the plan does not name, above all West Bajac-bajac, Old Cabalan and East Tapinac.
 
 ### How deep it gets
 

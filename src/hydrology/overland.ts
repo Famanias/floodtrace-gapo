@@ -12,7 +12,8 @@ const GRAVITY = 9.81;
 /** Thinner films than this do not flow. */
 const MIN_FLOW_DEPTH_M = 0.005;
 const MAX_STEP_S = 10;
-const MAX_SHARE = 0.2;
+/** Largest part of a cell's water that may leave in one step, over all its openings together. */
+const MAX_SHARE = 0.8;
 const STABILITY = 0.6;
 const STEPS_PER_SCAN = 5;
 
@@ -75,6 +76,8 @@ export function createOverlandSolver(domain: OverlandDomain): OverlandSolver {
   };
   const { surface, volume, faceFlow, linkFlow } = state;
   const net = new Float64Array(cells);
+  const outflow = new Float64Array(cells);
+  const open = new Float64Array(cells);
   const faceCount = faces.length / 2;
   const faceA = Int32Array.from({ length: faceCount }, (_, face) => faces[face * 2]);
   const faceB = Int32Array.from({ length: faceCount }, (_, face) => faces[face * 2 + 1]);
@@ -86,6 +89,11 @@ export function createOverlandSolver(domain: OverlandDomain): OverlandSolver {
   const linkSill = Float64Array.from({ length: linkCount }, (_, link) => {
     const bed = channelBed[links[link * 2]];
     return links[link * 2 + 1] < 0 ? bed : Math.max(bed, channelBed[links[link * 2 + 1]]);
+  });
+
+  const linkWidth = Float64Array.from({ length: linkCount }, (_, link) => {
+    const from = channelWidth[links[link * 2]];
+    return links[link * 2 + 1] < 0 ? from : (from + channelWidth[links[link * 2 + 1]]) / 2;
   });
 
   const updateSurface = (cell: number) => {
@@ -164,11 +172,9 @@ export function createOverlandSolver(domain: OverlandDomain): OverlandSolver {
     for (let index = 0; index < cellsActive; index += 1) {
       const cell = activeCells[index];
       net[cell] = inflow[cell];
+      outflow[cell] = 0;
       state.added += inflow[cell] * dt;
     }
-    // No opening may take more than its share of a cell's water in one step, so cells cannot run dry below empty.
-    const faceShare = MAX_SHARE / (dt * cellSize);
-    const linkShare = MAX_SHARE / dt;
     for (let index = 0; index < facesActive; index += 1) {
       const face = activeFaces[index];
       const a = faceA[face];
@@ -177,32 +183,54 @@ export function createOverlandSolver(domain: OverlandDomain): OverlandSolver {
       const levelB = b < 0 ? seaLevelM : surface[b];
       const depth = (levelA > levelB ? levelA : levelB) - faceSill[face];
       if (depth <= MIN_FLOW_DEPTH_M) { faceFlow[face] = 0; continue; }
-      let flow = inertial(faceFlow[face], depth, (levelA - levelB) / cellSize, dt, roughness, depth);
-      flow = Math.min(flow, volume[a] * faceShare);
-      if (b >= 0) flow = Math.max(flow, -volume[b] * faceShare);
+      const flow = inertial(faceFlow[face], depth, (levelA - levelB) / cellSize, dt, roughness, depth);
       faceFlow[face] = flow;
-      net[a] -= flow * cellSize;
-      if (b >= 0) net[b] += flow * cellSize;
-      else state.drainedToSea += flow * cellSize * dt;
+      if (flow > 0) outflow[a] += flow * cellSize;
+      else if (b >= 0) outflow[b] -= flow * cellSize;
     }
     for (let index = 0; index < linksActive; index += 1) {
       const link = activeLinks[index];
-      const from = links[link * 2];
       const to = links[link * 2 + 1];
-      const a = channelCell[from];
+      const a = channelCell[links[link * 2]];
       const levelA = surface[a];
       const levelB = to < 0 ? seaLevelM : surface[channelCell[to]];
       const depth = Math.max(levelA, levelB) - linkSill[link];
       if (depth <= MIN_FLOW_DEPTH_M) { linkFlow[link] = 0; continue; }
-      const width = to < 0 ? channelWidth[from] : (channelWidth[from] + channelWidth[to]) / 2;
+      const width = linkWidth[link];
       const radius = width * depth / (width + 2 * depth);
-      let flow = inertial(linkFlow[link], depth, (levelA - levelB) / linkLength[link], dt, channelRoughness, radius);
-      flow = Math.min(flow, volume[a] * linkShare / width);
-      if (to >= 0) flow = Math.max(flow, -volume[channelCell[to]] * linkShare / width);
+      const flow = inertial(linkFlow[link], depth, (levelA - levelB) / linkLength[link], dt, channelRoughness, radius);
       linkFlow[link] = flow;
-      net[a] -= flow * width;
-      if (to >= 0) net[channelCell[to]] += flow * width;
-      else state.drainedToSea += flow * width * dt;
+      if (flow > 0) outflow[a] += flow * width;
+      else if (to >= 0) outflow[channelCell[to]] -= flow * width;
+    }
+    // Only a cell that would run dry within the step has its openings narrowed. A fixed limit on each opening would
+    // slow deep rivers and make the result depend on the length of the step.
+    for (let index = 0; index < cellsActive; index += 1) {
+      const cell = activeCells[index];
+      const available = MAX_SHARE * volume[cell];
+      open[cell] = outflow[cell] * dt > available ? available / (outflow[cell] * dt) : 1;
+    }
+    for (let index = 0; index < facesActive; index += 1) {
+      const face = activeFaces[index];
+      const a = faceA[face];
+      const b = faceB[face];
+      if (faceFlow[face] > 0) faceFlow[face] *= open[a];
+      else if (b >= 0) faceFlow[face] *= open[b];
+      const flow = faceFlow[face] * cellSize;
+      net[a] -= flow;
+      if (b >= 0) net[b] += flow;
+      else state.drainedToSea += flow * dt;
+    }
+    for (let index = 0; index < linksActive; index += 1) {
+      const link = activeLinks[index];
+      const to = links[link * 2 + 1];
+      const a = channelCell[links[link * 2]];
+      if (linkFlow[link] > 0) linkFlow[link] *= open[a];
+      else if (to >= 0) linkFlow[link] *= open[channelCell[to]];
+      const flow = linkFlow[link] * linkWidth[link];
+      net[a] -= flow;
+      if (to >= 0) net[channelCell[to]] += flow;
+      else state.drainedToSea += flow * dt;
     }
     for (let index = 0; index < cellsActive; index += 1) {
       const cell = activeCells[index];

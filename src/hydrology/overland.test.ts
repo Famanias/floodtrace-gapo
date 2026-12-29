@@ -63,4 +63,27 @@ describe('overland flow', () => {
     };
     expect(levelWithSeaAt(1.5)).toBeGreaterThan(levelWithSeaAt(-1) + 0.5);
   });
+
+  it('runs a flooding river as deep as Manning\'s formula says', () => {
+    const [count, slope, width, flow, manning] = [80, 0.004, 40, 500, 0.035];
+    const bed = Float64Array.from({ length: count }, (_, cell) => 20 - cell * 30 * slope);
+    const links = Array.from({ length: count }, (_, cell) => [cell, cell + 1 < count ? cell + 1 : -1]).flat();
+    const solver = createOverlandSolver(row(Array.from(bed, (level) => level + 12), {
+      channelCell: Int32Array.from(bed.keys()), channelBed: bed, channelWidth: new Float64Array(count).fill(width),
+      channelLength: new Float64Array(count).fill(30), channelManning: manning,
+      links: Int32Array.from(links), linkLength: new Float64Array(count).fill(30),
+    }));
+    const inflow = new Float64Array(count);
+    inflow[0] = flow;
+    solver.advance(2 * 3600, inflow, bed[count - 1] + 4);
+
+    let normal = 1;
+    for (let pass = 0; pass < 200; pass += 1) {
+      const radius = width * normal / (width + 2 * normal);
+      normal = flow * manning / (width * Math.cbrt(radius) ** 2 * Math.sqrt(slope));
+    }
+    for (const cell of [20, 21, 30, 40]) expect(solver.state.surface[cell] - bed[cell]).toBeCloseTo(normal, 1);
+    expect(solver.state.linkFlow[30] * width).toBeCloseTo(flow, 0);
+    expect(solver.state.created).toBeLessThan(1);
+  });
 });

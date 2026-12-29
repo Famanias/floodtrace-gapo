@@ -21,4 +21,11 @@ describe('hillside pits', () => {
     const level = Float64Array.of(7, 9, 8, 7.5, 12);
     expect(closeEmptyPits(level, row(5), [3], () => false)).toEqual([]);
   });
+
+  it('judges a hollow by its rim: deep ones on a hill are filled, coastal fields keep theirs', () => {
+    const deep = Float64Array.of(7, 9, 4, 12);
+    expect(closeEmptyPits(deep, row(4), [], () => false)).toEqual([2]);
+    expect(deep[2]).toBe(9);
+    expect(closeEmptyPits(Float64Array.of(1, 3, 2, 5), row(4), [], () => false)).toEqual([]);
+  });
 });
