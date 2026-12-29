@@ -8,7 +8,7 @@ from .building_heights import building_heights
 from .buildings import buildings
 from .gapfill import gapfill, gapfill_pack
 from .landmarks import landmarks
-from .vegetation import vegetation
+from .vegetation import vegetation, vegetation_clear
 from .pack import hydro_pack
 from .barangays import barangays
 from .labels import overlays
@@ -20,7 +20,7 @@ from .config import load_config, repo_path
 
 def grid_stage():
  cfg=load_config(); p=repo_path(cfg['paths']['public_data']); p.mkdir(parents=True,exist_ok=True); write_grid_json(make_grid(cfg['area']),p/'grid.json')
-STAGES={'grid':grid_stage,'terrain':terrain,'drainage':drainage,'osm':osm,'basins':basins,'building-heights':building_heights,'buildings':buildings,'gapfill':gapfill,'gapfill-pack':gapfill_pack,'landmarks':landmarks,'vegetation':vegetation,'hydro-pack':hydro_pack,'barangays':barangays,'overlays':overlays,'basemap':basemap,'event':event,'ortho':ortho}
+STAGES={'grid':grid_stage,'terrain':terrain,'drainage':drainage,'osm':osm,'basins':basins,'building-heights':building_heights,'buildings':buildings,'gapfill':gapfill,'gapfill-pack':gapfill_pack,'landmarks':landmarks,'vegetation':vegetation,'vegetation-clear':vegetation_clear,'hydro-pack':hydro_pack,'barangays':barangays,'overlays':overlays,'basemap':basemap,'event':event,'ortho':ortho}
 def main():
  ap=argparse.ArgumentParser(); ap.add_argument('stages',nargs='+',choices=[*STAGES,'all']); args=ap.parse_args(); names=list(STAGES) if 'all' in args.stages else args.stages
  for name in names: STAGES[name]()
