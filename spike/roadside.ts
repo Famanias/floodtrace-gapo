@@ -3,6 +3,7 @@ import { sceneToGrid } from '../src/geo/grid';
 import type { Ground } from '../src/geo/ground';
 import type { LineJunctions, Occupied } from './roadJunctions';
 import { edgeOpen, findJunctions, placeAt } from './roadJunctions';
+import { findRoadHeights } from './roadDecks';
 import type { RoadClass, RoadIndex, RoadLine, RoadStation } from './roadNetwork';
 import { roadStations } from './roadNetwork';
 import type { FurnitureKind, NightUniform } from './roadsideModels';
@@ -244,7 +245,7 @@ export class RoadsidePlanner {
   plan(id: number): LineItems {
     const items: LineItems = { poles: [], lamps: [], small: [], vehicles: [], spans: [] };
     const line = this.lines[id];
-    const stations = roadStations(line, this.ground);
+    const stations = roadStations(line, this.ground, findRoadHeights(this.lines, this.ground)[id]);
     if (stations.length < 2 || !(stations[stations.length - 1].s > 1)) return items;
     const track = new Track(line, stations);
     const seed = hashLine(line);

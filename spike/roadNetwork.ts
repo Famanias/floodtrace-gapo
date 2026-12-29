@@ -1,6 +1,7 @@
 import { lngLatToScene } from '../src/geo/projection';
 import type { Ground } from '../src/geo/ground';
 import { fetchData } from '../src/data/fetchData';
+import type { RoadHeights } from './roadDecks';
 
 export type RoadClass = 'major' | 'minor' | 'local';
 
@@ -12,6 +13,8 @@ export interface RoadFeature {
     width?: number;
     /** Width at each point, where it varies along the road. */
     widths?: number[];
+    /** The mapped bridges, each from one point to another, counted from 0. */
+    bridges?: number[][];
   };
 }
 
@@ -23,6 +26,8 @@ export interface RoadLine {
   points: Array<[number, number]>;
   /** Half width at each point. Left out where it is `halfWidth` all along. */
   halfWidths?: number[];
+  /** The mapped bridges, as the numbers of their first and last points. */
+  bridges?: Array<[from: number, to: number]>;
 }
 
 /** Half width of a road at one of its points. */
@@ -47,12 +52,10 @@ export interface RoadStation {
 
 /** Half widths in metres for roads whose own width is not in the data. These are typical values. */
 export const HALF_WIDTH: Record<RoadClass, number> = { major: 4.75, minor: 3.25, local: 2.25 };
-const STATION_STEP_M = 3.75;
+export const STATION_STEP_M = 3.75;
 const MAX_STATION_GAP = 10;
 const PRUNE_ERROR_M = 0.03;
 const MAX_CROSS_SLOPE = 0.08;
-const BANK_SEARCH_M = 45;
-const BANK_REACH_M = 15;
 
 function validCoordinate(value: unknown): value is [number, number] {
   return (
@@ -95,21 +98,29 @@ export function toRoadLines(features: RoadFeature[]): RoadLine[] {
   for (const feature of features) {
     const raw = feature.properties?.road_class;
     const roadClass: RoadClass = raw === 'major' || raw === 'minor' ? raw : 'local';
-    const { width, widths } = feature.properties ?? {};
+    const { width, widths, bridges } = feature.properties ?? {};
     const coordinates = feature.geometry!.coordinates as Array<[number, number]>;
     const own = isWidth(width) ? width / 2 : HALF_WIDTH[roadClass];
     const varies = Array.isArray(widths) && widths.length === coordinates.length && widths.every(isWidth);
     const points: Array<[number, number]> = [];
     const halfWidths: number[] = [];
+    const kept: number[] = [];
     coordinates.forEach((lngLat, i) => {
       const [x, , z] = lngLatToScene([lngLat[0], lngLat[1]]);
       const last = points[points.length - 1];
-      if (last && Math.hypot(x - last[0], z - last[1]) <= 0.05) return;
-      points.push([x, z]);
+      if (last && Math.hypot(x - last[0], z - last[1]) <= 0.05) {
+        kept.push(points.length - 1);
+        return;
+      }
+      kept.push(points.push([x, z]) - 1);
       halfWidths.push(varies ? widths[i] / 2 : own);
     });
     if (points.length < 2) continue;
-    lines.push(varies ? { roadClass, halfWidth: Math.max(...halfWidths), points, halfWidths } : { roadClass, halfWidth: own, points });
+    const line: RoadLine = { roadClass, halfWidth: varies ? Math.max(...halfWidths) : own, points };
+    if (varies) line.halfWidths = halfWidths;
+    const spans = Array.isArray(bridges) ? bridges.filter(([from, to]) => kept[from] < kept[to]) : [];
+    if (spans.length) line.bridges = spans.map(([from, to]) => [kept[from], kept[to]]);
+    lines.push(line);
   }
   return lines;
 }
@@ -188,82 +199,43 @@ export class RoadIndex {
   }
 }
 
-/** Points at most `step` metres apart, each with the half width there. */
-function densify(line: RoadLine, step: number): Array<[x: number, z: number, w: number]> {
+/** A point of a road that was divided up finely. */
+interface DensePoint {
+  x: number;
+  z: number;
+  /** Half width. */
+  w: number;
+  /** Which of the line's own points this is; 2.5 is halfway from point 2 to point 3. */
+  at: number;
+}
+
+/** Points at most `step` metres apart, the line's own points among them. */
+export function densify(line: RoadLine, step: number): DensePoint[] {
   const { points } = line;
-  const out: Array<[number, number, number]> = [[...points[0], halfWidthAt(line, 0)]];
+  const out: DensePoint[] = [{ x: points[0][0], z: points[0][1], w: halfWidthAt(line, 0), at: 0 }];
   for (let i = 0; i + 1 < points.length; i++) {
     const [ax, az] = points[i];
     const [bx, bz] = points[i + 1];
     const parts = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
     const [wa, wb] = [halfWidthAt(line, i), halfWidthAt(line, i + 1)];
-    for (let k = 1; k <= parts; k++) out.push([ax + ((bx - ax) * k) / parts, az + ((bz - az) * k) / parts, wa + ((wb - wa) * k) / parts]);
+    for (let k = 1; k <= parts; k++) {
+      const t = k / parts;
+      out.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t, w: wa + (wb - wa) * t, at: i + t });
+    }
   }
   return out;
 }
 
-/** Ground height of the first dry land found walking from a point; used when a road ends over water. */
-function bankHeight(ground: Ground, x: number, z: number, dirX: number, dirZ: number): { height: number; distance: number } {
-  for (let d = 0; d <= BANK_SEARCH_M; d += 3) {
-    if (waterMask(ground, x + dirX * d, z + dirZ * d) < 1) return { height: ground.sample(x + dirX * d, z + dirZ * d), distance: d };
-  }
-  return { height: Math.max(ground.sample(x, z), 1.5), distance: 0 };
-}
-
-/** Channel mask that also counts the sea, which the river mask leaves out. */
-function waterMask(ground: Ground, x: number, z: number): number {
-  return ground.sample(x, z) < 0 ? 255 : ground.channelAt(x, z);
-}
-
-/** Lift the stretches that cross a river or the sea onto a straight deck between the two banks. */
-function bridgeRivers(ground: Ground, stations: RoadStation[]): void {
-  const bed = ground.city?.header.bedMask ?? 255;
-  const mask = stations.map((p) => waterMask(ground, p.x, p.z));
-  const last = stations.length - 1;
-  for (let i = 0; i <= last; i++) {
-    if (mask[i] < bed) continue;
-    let to = i;
-    while (to < last && mask[to] >= bed) to++;
-    const next = to;
-    // Reach from the water's edge up to the top of each bank, but not along a bank the road follows.
-    let from = Math.max(0, i - 1);
-    while (from > 0 && mask[from] >= 1 && stations[i].s - stations[from].s < BANK_REACH_M) from--;
-    while (to < last && mask[to] >= 1 && stations[to].s - stations[next].s < BANK_REACH_M) to++;
-    if (to > from) {
-      const a = stations[from];
-      const b = stations[to];
-      const back = stations[from + 1];
-      const ahead = stations[to - 1];
-      const direction = (p: RoadStation, q: RoadStation): [number, number] => {
-        const d = Math.hypot(q.x - p.x, q.z - p.z) || 1;
-        return [(q.x - p.x) / d, (q.z - p.z) / d];
-      };
-      // Mapped bridges are often their own line that starts or stops short of dry land.
-      const start = mask[from] < 1 ? { height: a.center, distance: 0 } : bankHeight(ground, a.x, a.z, ...direction(back, a));
-      const finish = mask[to] < 1 ? { height: b.center, distance: 0 } : bankHeight(ground, b.x, b.z, ...direction(ahead, b));
-      const s0 = a.s - start.distance;
-      const length = b.s + finish.distance - s0;
-      for (let k = from; k <= to; k++) {
-        const p = stations[k];
-        const deck = start.height + ((finish.height - start.height) * (p.s - s0)) / length;
-        p.left = p.center = p.right = Math.max(deck, mask[k] < 1 ? p.center : -Infinity);
-        p.bridge = true;
-      }
-    }
-    i = next;
-  }
-}
-
 /**
- * Cross-sections along a road that lie on the drawn ground and bridge the rivers. `breaks` are places that must get one,
- * and `error` is how many metres the result may stray from the ground.
+ * Cross-sections along a road that lie on the drawn ground, and on the heights that findRoadHeights gives for joints,
+ * bridges and ramps. `breaks` are places that must get one, and `error` is how many metres the result may stray from the ground.
  */
-export function roadStations(line: RoadLine, ground: Ground, breaks: number[] = [], error = PRUNE_ERROR_M): RoadStation[] {
+export function roadStations(line: RoadLine, ground: Ground, heights?: RoadHeights, breaks: number[] = [], error = PRUNE_ERROR_M): RoadStation[] {
   const points = densify(line, STATION_STEP_M);
   let s = 0;
-  const stations = points.map(([x, z, w], i): RoadStation => {
-    const [px, pz] = points[Math.max(0, i - 1)];
-    const [qx, qz] = points[Math.min(points.length - 1, i + 1)];
+  const stations = points.map(({ x, z, w }, i): RoadStation => {
+    const { x: px, z: pz } = points[Math.max(0, i - 1)];
+    const { x: qx, z: qz } = points[Math.min(points.length - 1, i + 1)];
     if (i > 0) s += Math.hypot(x - px, z - pz);
     // Mitre: the bisector of the two neighbouring segments, stretched to keep the width, but not into a spike.
     const inLength = Math.hypot(x - px, z - pz) || 1;
@@ -280,15 +252,19 @@ export function roadStations(line: RoadLine, ground: Ground, breaks: number[] = 
     const stretch = Math.min(1.6, 1 / Math.max(0.2, tx * inX + tz * inZ));
     const nx = tz * stretch;
     const nz = -tx * stretch;
+    const fixed = heights?.get(i);
+    if (fixed?.bridge) return { x, z, nx, nz, s, w, left: fixed.y, center: fixed.y, right: fixed.y, bridge: true };
     const ground0 = ground.sample(x, z);
     const left = ground.sample(x + nx * w, z + nz * w);
     const right = ground.sample(x - nx * w, z - nz * w);
-    const center = Math.max(ground0, (left + right) / 2);
+    const natural = Math.max(ground0, (left + right) / 2);
+    const center = fixed?.y ?? natural;
+    // The edges of a ramp rise with its middle.
+    const raised = Math.max(0, center - natural);
     // A road is not allowed to tilt like the hillside: hold the low edge up.
     const floor = center - MAX_CROSS_SLOPE * w;
-    return { x, z, nx, nz, s, w, left: Math.max(left, floor), center, right: Math.max(right, floor), bridge: false };
+    return { x, z, nx, nz, s, w, left: Math.max(left + raised, floor), center, right: Math.max(right + raised, floor), bridge: false };
   });
-  bridgeRivers(ground, stations);
   return withBreaks(prune(stations, error), breaks);
 }
 

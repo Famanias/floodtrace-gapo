@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CityGround } from '../src/geo/ground';
 import { createGround, parseCityHeader } from '../src/geo/ground';
 import { SURFACE } from './roadMaterial';
+import { findRoadHeights } from './roadDecks';
 import type { RoadLine } from './roadNetwork';
 import { HALF_WIDTH, RoadIndex, roadStations, toRoadLines } from './roadNetwork';
 import { buildRoadGeometries, validateRoadGeoJson } from './roads';
@@ -29,6 +30,8 @@ describe('road asset validation', () => {
     // The repeated point goes, and so does its width.
     expect(read({ width: 6, widths: [6, 6, 4, 5] })).toMatchObject({ halfWidth: 3, halfWidths: [3, 2, 2.5] });
     expect(read({ width: 6, widths: [6, 4] }).halfWidths).toBeUndefined();
+    // Bridges count the points that are left.
+    expect(read({ bridges: [[1, 3], [0, 1]] }).bridges).toEqual([[0, 2]]);
     expect(read({ width: 'wide' }).halfWidth).toBe(HALF_WIDTH.minor);
   });
 });
@@ -100,8 +103,11 @@ describe('road mesh', () => {
     for (const p of roadStations(lines[0], hillGround)) expect(p.center).toBeGreaterThanOrEqual(hillGround.sample(p.x, p.z) - 1e-6);
   });
 
+  /** The cross-sections of a small network. */
+  const stationsOf = (net: RoadLine[], ground = riverGround()) => net.map((line, id) => roadStations(line, ground, findRoadHeights(net, ground)[id]));
+
   it('crosses rivers on a level deck and stays on the ground elsewhere', () => {
-    const stations = roadStations(road('minor', [-100, -90], [100, -90]), riverGround());
+    const [stations] = stationsOf([road('minor', [-100, -90], [100, -90])]);
     const deck = stations.filter((p) => p.bridge);
     expect(deck.length).toBeGreaterThanOrEqual(2);
     expect(deck.every((p) => Math.abs(p.center - 5) < 0.01)).toBe(true);
@@ -110,8 +116,43 @@ describe('road mesh', () => {
   });
 
   it('keeps a bridge level when it is mapped as its own line that ends over the water', () => {
-    const stations = roadStations(road('minor', [7, 0], [23, 0]), riverGround());
+    const [stations] = stationsOf([road('minor', [7, 0], [23, 0])]);
     expect(stations.every((p) => p.bridge && Math.abs(p.center - 5) < 0.01)).toBe(true);
+  });
+
+  describe('where lines join', () => {
+    /** The river again, with the land east of it 3 m lower. */
+    const uneven = riverGround();
+    const { heights, header } = uneven.city!;
+    for (let i = 0; i < heights.length; i++) if (heights[i] === 5 && i % header.size > 32) heights[i] = 2;
+    // West bank, a joint in mid-river, a joint on the east bank, and a side street there.
+    const net = [road('minor', [-60, 0], [10, 0]), road('minor', [10, 0], [33, 0]), road('local', [33, 0], [100, 0]), road('local', [33, 0], [33, 80])];
+    const [west, middle, east, side] = stationsOf(net, uneven);
+
+    it('gives them one height, in mid-river and on land', () => {
+      expect(west[west.length - 1].center).toBeCloseTo(middle[0].center);
+      expect(east[0].center).toBeCloseTo(middle[middle.length - 1].center);
+      expect(side[0].center).toBeCloseTo(middle[middle.length - 1].center);
+      const hill = [road('local', [-90, 10], [5, 20]), road('major', [5, 20], [60, 90]), road('minor', [5, 20], [-30, -80])];
+      const ends = stationsOf(hill, hillGround).map((stations, id) => stations[id === 0 ? stations.length - 1 : 0].center);
+      expect(Math.max(...ends) - Math.min(...ends)).toBeLessThan(1e-6);
+    });
+
+    it('leads up to the deck on a gentle ramp instead of dropping to the lower bank', () => {
+      for (const stations of [west, middle, east, side]) {
+        stations.slice(1).forEach((p, i) => expect(Math.abs(p.center - stations[i].center) / (p.s - stations[i].s)).toBeLessThan(0.12));
+      }
+      expect(east[0].center).toBeGreaterThan(2.5);
+      expect(east[east.length - 1].center).toBeCloseTo(2);
+      expect(east.some((p) => !p.bridge && p.center > 2.1)).toBe(true);
+    });
+  });
+
+  it('draws a mapped bridge as a deck even where the ground is not cut away', () => {
+    const flat = createGround(grid, new Float32Array(14 * 14).fill(5));
+    const [bridge] = stationsOf([{ ...road('minor', [-60, 0], [-20, 0], [20, 0], [60, 0]), bridges: [[1, 2]] }], flat);
+    expect(bridge.filter((p) => p.bridge).every((p) => Math.abs(p.x) <= 20 && p.center === 5)).toBe(true);
+    expect(bridge.filter((p) => p.bridge).length).toBeGreaterThanOrEqual(2);
   });
 
   it('measures the gap to crossing roads but not to a road that carries straight on', () => {

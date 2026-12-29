@@ -5,6 +5,7 @@ import type { RoadWeather } from './roadMaterial';
 import { createRoadMaterial, setRoadWeather, SURFACE } from './roadMaterial';
 import type { Corner, CornerFoot, LineJunctions, Occupied } from './roadJunctions';
 import { breaksAlong, edgeOpen, findJunctions, placeAt } from './roadJunctions';
+import { findRoadHeights } from './roadDecks';
 import type { RoadClass, RoadLine, RoadStation } from './roadNetwork';
 import { between, RoadIndex, roadStations, stationAt } from './roadNetwork';
 
@@ -458,12 +459,13 @@ export function buildRoadGeometries(
   const dryLot = (x: number, z: number) => builtUp(x, z) && ground.channelAt(x, z) < 1;
 
   const junctions = findJunctions(lines, occupied);
+  const heights = findRoadHeights(lines, ground);
   const roads = lines.map((line, id): Road | undefined => {
     const inCity = insideCity(ground, line.points[0]);
     if (cityOnly && !inCity) return undefined;
     // Country lanes are only seen from afar, where junction details would not show.
     const breaks = inCity || line.roadClass !== 'local' ? breaksAlong(junctions.lines[id]) : [];
-    const stations = roadStations(line, ground, breaks, !details ? ERROR_M.light : inCity ? ERROR_M.city : ERROR_M.country);
+    const stations = roadStations(line, ground, heights[id], breaks, !details ? ERROR_M.light : inCity ? ERROR_M.city : ERROR_M.country);
     if (stations.length < 2) return undefined;
     const lamps = line.roadClass !== 'local';
     return { id, line, stations, junctions: junctions.lines[id], lit: stations.map((p) => Number(lamps && !p.bridge && builtUp(p.x, p.z))) };
