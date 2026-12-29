@@ -24,10 +24,11 @@ export function siteToScene(site: LandmarkSite, [u, v]: Point): [x: number, z: n
   return [site.x + u * Math.cos(angle) - v * Math.sin(angle), site.z - u * Math.sin(angle) - v * Math.cos(angle)];
 }
 
-/** Lowest ground under the outline, so no wall floats. */
-export function siteGround(site: LandmarkSite, sample: (x: number, z: number) => number, footing = site.outline): number {
-  const points: readonly Point[] = footing.length > 0 ? footing : [[0, 0]];
-  return Math.min(...points.map((p) => sample(...siteToScene(site, p))));
+/** Ground that a model stands on: the lowest under the outline, so no wall floats, or the highest of the model's own footing points. */
+export function siteGround(site: LandmarkSite, sample: (x: number, z: number) => number, footing?: readonly Point[]): number {
+  const height = (p: Point) => sample(...siteToScene(site, p));
+  if (footing) return Math.max(...footing.map(height));
+  return Math.min(...(site.outline.length > 0 ? site.outline : [[0, 0] as Point]).map(height));
 }
 
 export interface Landmarks {

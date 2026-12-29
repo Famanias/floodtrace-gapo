@@ -23,11 +23,11 @@ function waterfront(m: ModelBuilder, from: number, to: number, deck: number): vo
   }
 }
 
-/** Both monuments see the same stretch of road, so their strips end up level. */
-const roadside = (shift: number): Point[] => [-80, -62, -40, -20, 0, 20].map((u): Point => [u + shift, -15]);
+/** Both monuments are level with the same stretch of road. */
+const roadside = (shift: number): Point[] => [-30, -20, -10, 0, 10, 20, 30].map((u): Point => [u + shift, -14]);
 
 function hellships(m: ModelBuilder): void {
-  const deck = 0.55;
+  const deck = 0.3;
   waterfront(m, -26, 31, deck);
   m.turned('pave', '#d9d8d3', [[7.2, deck], [7.2, deck + 0.14], [0, deck + 0.14]], 48);
   for (const [outer, inner] of [[7.2, 6.9], [4.5, 4.35], [4.15, 4.05]] as const) {
@@ -95,7 +95,7 @@ function flag(m: ModelBuilder, u: number, v: number, y: number): void {
 }
 
 function inang(m: ModelBuilder): void {
-  const deck = 0.55;
+  const deck = 0.3;
   waterfront(m, -31, 30, deck);
   const oval = (scale: number): Point[] => circle(1, m.detailed ? 48 : 24).map(([a, b]) => [a * 7.4 * scale, b * 4.9 * scale - 0.6]);
   m.block(oval(1), deck - 0.5, deck + 0.2, '#a4463c', '#a4463c', 'pave');
@@ -306,8 +306,8 @@ function mural(m: ModelBuilder, ring: Point[], height: number): void {
 
 export const HELLSHIPS: LandmarkModel = {
   name: 'Hellships Memorial',
-  height: 9.2,
-  lookAt: 1.8,
+  height: 8.9,
+  lookAt: 1.6,
   source: `Position, four black granite slabs, curved side walls, lectern, ringed white floor and sea wall: ${HMDB} (hmdb.org) and its photos.`,
   guessed: 'Exact sizes, the width of the park strip and the planting. It is drawn 3 m closer to the sea than the published position, so it clears the road.',
   footing: roadside(62),

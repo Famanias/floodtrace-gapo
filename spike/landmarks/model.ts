@@ -9,7 +9,7 @@ export interface LandmarkModel {
   source: string;
   /** What is a guess rather than taken from a source. */
   guessed: string;
-  /** Points whose lowest ground carries the model, in its own frame. The outline's corners when left out. */
+  /** Points whose highest ground carries the model, in its own frame. Without them it stands on the lowest corner of its outline. */
   footing?: Point[];
   /** Height the camera looks at, when that is not a bit below the middle. */
   lookAt?: number;
