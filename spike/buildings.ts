@@ -4,7 +4,7 @@ import { createBuildingMaterial, type BuildingUniforms } from './buildingMateria
 import { MeshWriter, addBuilding, type GroundSampler } from './buildingShapes';
 
 /** Packed footprint files under public/data/buildings. Add a name here to draw another set. */
-export const BUILDING_SETS = ['osm'];
+export const BUILDING_SETS = ['osm', 'ml'];
 /** Buildings share one mesh per square of this size, which keeps draw calls low and still lets far squares be skipped. */
 const CHUNK_M = 2000;
 /** Give the browser a chance to draw after this long. */

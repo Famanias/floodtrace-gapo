@@ -5,6 +5,7 @@
 - **City ground (`terrain/ground.f32`, `terrain/city*`):** calculated by the pipeline's `ground` step from the Copernicus DEM, OpenStreetMap roads, waterways and buildings, and the WorldCover water class. The 3.75 m spacing is interpolated, so it is not finer survey data. Removed rooftop bumps, road grades, and river widths, depths, banks and low-water levels are estimates.
 - **Bathymetry:** Sea-floor depth is synthetic (distance-based) and not survey data.
 - **OpenStreetMap:** © OpenStreetMap contributors, ODbL 1.0.
+- **Footprints of buildings missing from OpenStreetMap:** Overture Maps Foundation buildings theme, ODbL 1.0 (release 2026-12-16.0), limited to the machine-detected footprints from Google Open Buildings (CC BY 4.0) and Microsoft Global ML Building Footprints (ODbL). They are kept only where the 2023 height raster below also shows a building. Nobody has checked them on the ground.
 - **Building heights:** Google Open Buildings 2.5D Temporal v1 (2023), CC BY 4.0. Sirko et al., [High-Resolution Building and Road Detection from Sentinel-2](https://arxiv.org/abs/2310.11622). **These heights are estimates** that a model made from satellite images, not a survey. `buildings/osm.json` counts where each height comes from, and `buildings/osm.bin` stores it for every building:
   - `osm-height` and `osm-levels`: mapped in OpenStreetMap.
   - `satellite-estimate`: the Google estimate for that footprint.

@@ -15,6 +15,8 @@ export interface HudOptions {
   terrain: THREE.Object3D;
   sea: THREE.Object3D;
   buildings: THREE.Object3D;
+  landmarks: THREE.Object3D;
+  landmarkNames: { visible: boolean };
   vegetation: THREE.Object3D;
   roads: THREE.Object3D;
   overlays: THREE.Object3D;
@@ -47,6 +49,14 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
 }
 
+/** Fill the landmark menu once the landmarks have loaded. */
+export function setLandmarkChoices(choices: Array<{ id: string; name: string }>): void {
+  const select = document.getElementById('hud-landmarks') as HTMLSelectElement | null;
+  if (!select) return;
+  for (const { id, name } of choices) select.add(new Option(name, id));
+  select.disabled = choices.length === 0;
+}
+
 export function installHud(options: HudOptions): void {
   const el = document.getElementById('hud');
   if (!el) return;
@@ -54,6 +64,8 @@ export function installHud(options: HudOptions): void {
   const toggles: Array<{ name: string; checked: boolean; disabled?: boolean; label?: string }> = [
     { name: 'terrain', checked: true },
     { name: 'buildings', checked: true },
+    { name: 'landmarks', checked: true },
+    { name: 'landmark names', checked: options.landmarkNames.visible },
     { name: 'vegetation', checked: true },
     { name: 'roads', checked: true },
     { name: 'sea', checked: true },
@@ -87,6 +99,7 @@ export function installHud(options: HudOptions): void {
       <button type="button" data-view-preset="overview">Overview</button>
       <button type="button" data-view-preset="oblique">Oblique</button>
       <button type="button" data-view-preset="close">Street</button>
+      <select id="hud-landmarks" aria-label="Go to a landmark" disabled><option value="">Go to landmark…</option></select>
     </div>
     <div id="hud-layers" style="margin-top:6px;color:#d7d0c2"></div>
     <div class="hud-toggles">${toggles
@@ -98,10 +111,12 @@ export function installHud(options: HudOptions): void {
     <label style="display:block;margin-top:7px;color:#d7d0c2">flood level <input id="flood-depth" type="range" min="0" max="15" step="0.1" value="${initialFlood}"> <output id="flood-value">${initialFlood.toFixed(1)} m</output></label>
   `;
 
-  const targetFor = (name: string): THREE.Object3D | undefined =>
+  const targetFor = (name: string): { visible: boolean } | undefined =>
     ({
       terrain: options.terrain,
       buildings: options.buildings,
+      landmarks: options.landmarks,
+      'landmark names': options.landmarkNames,
       vegetation: options.vegetation,
       roads: options.roads,
       sea: options.sea,
@@ -146,6 +161,13 @@ export function installHud(options: HudOptions): void {
       if (viewName) options.onSelectView?.(viewName);
     });
   }
+
+  const landmarkSelect = el.querySelector('#hud-landmarks') as HTMLSelectElement;
+  landmarkSelect.addEventListener('change', () => {
+    if (landmarkSelect.value) options.onSelectView?.(landmarkSelect.value);
+    // Back to the prompt, so the same landmark can be chosen again after moving away.
+    landmarkSelect.value = '';
+  });
 
   const floodInput = el.querySelector('#flood-depth') as HTMLInputElement;
   const floodValue = el.querySelector('#flood-value') as HTMLOutputElement;

@@ -89,3 +89,9 @@ tiles = [
   "tile_psOHcxKi_q8.tif",
   "tile_roWNnuwVpbA.tif",
 ]
+
+[gapfill]
+# Overture keeps only its latest releases online, so the result is committed as pipeline/work/osm/buildings_ml.gpkg.
+overture_release = "2026-12-16.0"
+# Read from the building_heights rasters above. 91% of the OpenStreetMap buildings of similar size reach this value.
+min_presence = 0.2

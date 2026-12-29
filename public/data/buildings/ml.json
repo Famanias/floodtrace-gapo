@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "buildings": 20891,
+  "records": 20891,
+  "byteLength": 951000,
+  "kinds": [
+    "other",
+    "house",
+    "commercial",
+    "industrial",
+    "school",
+    "church",
+    "canopy",
+    "tank",
+    "civic",
+    "apartments"
+  ],
+  "heightSources": {
+    "osm-height": 0,
+    "osm-levels": 0,
+    "satellite-estimate": 18399,
+    "neighbor-guess": 2492
+  },
+  "columns": {
+    "points": {
+      "offset": 0,
+      "type": "f4",
+      "length": 175076
+    },
+    "id": {
+      "offset": 700304,
+      "type": "u4",
+      "length": 20891
+    },
+    "heightCm": {
+      "offset": 783868,
+      "type": "u2",
+      "length": 20891
+    },
+    "ringLength": {
+      "offset": 825650,
+      "type": "u2",
+      "length": 20893
+    },
+    "ringCount": {
+      "offset": 867436,
+      "type": "u2",
+      "length": 20891
+    },
+    "kind": {
+      "offset": 909218,
+      "type": "u1",
+      "length": 20891
+    },
+    "heightSource": {
+      "offset": 930109,
+      "type": "u1",
+      "length": 20891
+    }
+  }
+}
