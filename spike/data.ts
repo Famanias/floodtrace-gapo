@@ -2,7 +2,7 @@ import type { GridInfo } from '../src/geo/grid';
 import { parseGrid } from '../src/geo/grid';
 import type { CityGround, CityHeader, Ground } from '../src/geo/ground';
 import { fetchData } from '../src/data/fetchData';
-import { CITY_WATER_STRIDE, createGround, decodeCityHeights, parseCityHeader } from '../src/geo/ground';
+import { applyShore, CITY_WATER_STRIDE, createGround, decodeCityHeights, parseCityHeader } from '../src/geo/ground';
 
 export async function loadOptional<T>(path: string, read: (r: Response) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
   try {
@@ -63,16 +63,29 @@ async function loadCityGround(): Promise<{ city: CityGround; water: Float32Array
   return { city: { header, heights, channel }, water };
 }
 
+interface DrawnGround {
+  ground: Ground;
+  water?: Float32Array;
+  /** The sea mask with the mapped shore in it: 1 for the sea and 2 for river mouths, which stand at sea level but have no beaches. */
+  drawnSea?: Uint8Array;
+  groundError?: string;
+}
+
 /**
  * The ground to draw. Without the bare-ground file it falls back to the elevation model as downloaded, and
  * without the fine city files to the 30 m ground everywhere.
  */
-async function loadGround(grid: GridInfo, height: Float32Array): Promise<{ ground: Ground; water?: Float32Array; groundError?: string }> {
+async function loadGround(grid: GridInfo, height: Float32Array, sea?: Uint8Array): Promise<DrawnGround> {
   const bare = await loadOptional('terrain/ground.f32', (r) => readExactRasterFloats(r, height.length, 'ground raster'));
   if (!bare.ok) return { ground: createGround(grid, height), groundError: bare.error };
   try {
-    const { city, water } = await loadCityGround();
-    return { ground: createGround(grid, bare.value, city), water };
+    // The fine square meets the 30 m ground along the corrected shore, so the two files belong together.
+    const [{ city, water }, shore] = await Promise.all([
+      loadCityGround(),
+      required(loadOptional('terrain/shore.bin', (r) => r.arrayBuffer())),
+    ]);
+    const drawn = applyShore(shore, bare.value, sea);
+    return { ground: createGround(grid, drawn.heights, city), water, drawnSea: drawn.sea };
   } catch (error) {
     return { ground: createGround(grid, bare.value), groundError: error instanceof Error ? error.message : String(error) };
   }
@@ -88,8 +101,9 @@ export async function loadSpikeData() {
     loadOptional('terrain/sea.u8', (r) => readSeaMask(r, expected)),
   ]);
   if (!height.ok) throw new Error(height.error);
-  const ground = await loadGround(gridResult.value, height.value);
-  return { grid: gridResult.value as GridInfo, height: height.value, landcover, sea, ...ground };
+  const { drawnSea, ...ground } = await loadGround(gridResult.value, height.value, sea.ok ? sea.value : undefined);
+  const shown = drawnSea ? { ok: true as const, value: drawnSea } : sea;
+  return { grid: gridResult.value as GridInfo, height: height.value, landcover, sea: shown, ...ground };
 }
 
 export { rasterCount, readExactRasterBytes, readExactRasterFloats, readSeaMask };

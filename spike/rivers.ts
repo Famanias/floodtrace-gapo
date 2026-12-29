@@ -73,9 +73,10 @@ const FRAGMENT_SHADER = `
 
     // Dark green, silty water that hides the bed within about a metre.
     float murk = 1.0 - exp(-2.2 * max(vDepth, 0.0));
-    // The lowest reaches lie just above the sea sheet, whose bright shallows would shine through at the banks.
+    // The lowest reaches lie just above the sea sheet, whose bright shallows would shine through at the banks. The sheet
+    // stays solid even where it runs under a bank, because on slopes that face away the ground is drawn a little back.
     float overSea = 1.0 - smoothstep(0.1, 0.4, vWorldPosition.y);
-    float cover = mix(murk, 1.0 - exp(-12.0 * max(vDepth, 0.0)), overSea);
+    float cover = mix(murk, 1.0, overSea);
     vec3 day = mix(vec3(0.060, 0.066, 0.042), vec3(0.010, 0.024, 0.017), smoothstep(0.0, 1.2, vDepth));
     day *= 0.92 + 0.16 * noise(p * 0.035);
     vec3 body = mix(day, vec3(0.012, 0.020, 0.026), uNightFactor);
@@ -104,31 +105,41 @@ const FRAGMENT_SHADER = `
   }
 `;
 
-/** Triangles for the low-water surface, one geometry per tile of the city square. */
+/** Triangles for the low-water surface, one geometry per tile. */
 export function buildRiverGeometries(ground: Ground, water: Float32Array): THREE.BufferGeometry[] {
   if (!ground.city) return [];
   const { header, heights } = ground.city;
   const { size } = header;
-  const slot = new Int32Array(size * size).fill(-1);
+  // River mouths outside the square have columns and rows below 0 or past the last one.
+  const key = (row: number, col: number) => (row + 0x8000) * 0x10000 + col + 0x8000;
+  const slot = new Map<number, number>();
   const count = water.length / CITY_WATER_STRIDE;
-  for (let v = 0; v < count; v++) slot[water[v * CITY_WATER_STRIDE + 1] * size + water[v * CITY_WATER_STRIDE]] = v;
+  const bed = new Float32Array(count);
+  for (let v = 0; v < count; v++) {
+    const col = water[v * CITY_WATER_STRIDE];
+    const row = water[v * CITY_WATER_STRIDE + 1];
+    slot.set(key(row, col), v);
+    const inside = col >= 0 && row >= 0 && col < size && row < size;
+    bed[v] = inside ? heights[row * size + col] : ground.sample(...citySampleScene(ground.grid, header, row, col));
+  }
 
   const tiles = new Map<number, number[]>();
   for (let v = 0; v < count; v++) {
     const col = water[v * CITY_WATER_STRIDE];
     const row = water[v * CITY_WATER_STRIDE + 1];
-    if (col >= size - 1 || row >= size - 1) continue;
-    const i = row * size + col;
-    const corners = [i, i + size, i + 1, i + size + 1];
-    if (corners.some((k) => slot[k] < 0)) continue;
+    const nw = v;
+    const sw = slot.get(key(row + 1, col));
+    const ne = slot.get(key(row, col + 1));
+    const se = slot.get(key(row + 1, col + 1));
+    if (sw === undefined || ne === undefined || se === undefined) continue;
+    const corners = [nw, sw, ne, se];
     // Skip squares that lie wholly under the banks.
-    if (corners.every((k) => heights[k] > water[slot[k] * CITY_WATER_STRIDE + 2])) continue;
-    const key = Math.floor(row / TILE_SAMPLES) * 1000 + Math.floor(col / TILE_SAMPLES);
-    let quads = tiles.get(key);
-    if (!quads) tiles.set(key, (quads = []));
-    const [nw, sw, ne, se] = corners.map((k) => slot[k]);
+    if (corners.every((k) => bed[k] > water[k * CITY_WATER_STRIDE + 2])) continue;
+    const tile = Math.floor(row / TILE_SAMPLES) * 1000 + Math.floor(col / TILE_SAMPLES);
+    let quads = tiles.get(tile);
+    if (!quads) tiles.set(tile, (quads = []));
     // Split along the deeper diagonal, so a narrow ditch is not cut by a line from bank to bank.
-    const [hNw, hSw, hNe, hSe] = corners.map((k) => heights[k]);
+    const [hNw, hSw, hNe, hSe] = corners.map((k) => bed[k]);
     if (hNw + hSe < hNe + hSw) quads.push(nw, sw, se, nw, se, ne);
     else quads.push(nw, sw, ne, ne, sw, se);
   }
@@ -147,7 +158,7 @@ export function buildRiverGeometries(ground: Ground, water: Float32Array): THREE
         const [col, row, level, , flowX, flowZ, bay] = water.subarray(v * CITY_WATER_STRIDE, (v + 1) * CITY_WATER_STRIDE);
         const [x, z] = citySampleScene(ground.grid, header, row, col);
         positions.push(x, level, z);
-        depths.push(level - heights[row * size + col]);
+        depths.push(level - bed[v]);
         flows.push(flowX, flowZ);
         bays.push(bay);
       }

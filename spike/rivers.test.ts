@@ -39,6 +39,15 @@ describe('river surface', () => {
     for (let k = 0; k < index.count; k += 3) if ([0, 1, 2].filter((i) => depth.getX(index.getX(k + i)) > 0).length === 2) along++;
     expect(along).toBe(2 * (size - 1));
   });
+  it('runs on past the edge of the square', () => {
+    const vertices = [-1, 0].flatMap((col) => [3, 4].flatMap((row) => [col, row, 0.1, 0, 0, 1, 0]));
+    const low = createGround(grid, new Float32Array(25).fill(-1), { header, heights: new Float32Array(size * size).fill(-2), channel });
+    const [geometry] = buildRiverGeometries(low, new Float32Array(vertices));
+    expect(geometry.index!.count).toBe(6);
+    const x = Array.from({ length: 4 }, (_, i) => geometry.getAttribute('position').getX(i));
+    expect(Math.min(...x)).toBe(header.west - grid.originE - header.cellSize);
+    expect([...geometry.getAttribute('aDepth').array].map((d) => Math.round(d * 10) / 10).sort()).toEqual([1.1, 1.1, 2.1, 2.1]);
+  });
   it('is an empty group when the water file is missing', () => {
     expect(createRivers(ground).children).toHaveLength(0);
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGround, decodeCityHeights, parseCityHeader } from './ground';
+import { applyShore, createGround, decodeCityHeights, parseCityHeader } from './ground';
 
 const grid = { crs: 'EPSG:32651', cellSize: 30, width: 5, height: 5, west: 0, north: 150, originE: 75, originN: 75 };
 const header = parseCityHeader({
@@ -16,6 +16,27 @@ describe('city ground header', () => {
   it('decodes heights and checks their length', () => {
     expect(decodeCityHeights(header, new Uint16Array(25).fill(40).buffer)[7]).toBe(10);
     expect(() => decodeCityHeights(header, new Uint16Array(24).buffer)).toThrow('expected 50');
+  });
+});
+
+describe('applyShore', () => {
+  it('changes the listed cells only and leaves the originals alone', () => {
+    const file = new ArrayBuffer(18);
+    new Uint32Array(file, 0, 2).set([1, 3]);
+    new Float32Array(file, 8, 2).set([-0.5, 2]);
+    new Uint8Array(file, 16, 2).set([2, 0]);
+    const heights = new Float32Array([5, 5, -3, -3]);
+    const sea = new Uint8Array([0, 0, 1, 1]);
+    const drawn = applyShore(file, heights, sea);
+    expect([...drawn.heights]).toEqual([5, -0.5, -3, 2]);
+    expect([...drawn.sea!]).toEqual([0, 2, 1, 0]);
+    expect([...heights, ...sea]).toEqual([5, 5, -3, -3, 0, 0, 1, 1]);
+  });
+  it('rejects a cut file and cells outside the grid', () => {
+    expect(() => applyShore(new ArrayBuffer(10), new Float32Array(4))).toThrow('multiple of 9');
+    const file = new ArrayBuffer(9);
+    new Uint32Array(file, 0, 1)[0] = 4;
+    expect(() => applyShore(file, new Float32Array(4))).toThrow('invalid cell');
   });
 });
 

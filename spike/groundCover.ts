@@ -27,7 +27,7 @@ export interface GroundMaps {
 const BEACH_MAX_ELEVATION_M = 4;
 const BEACH_MAX_SLOPE = 0.16;
 /** West of this scene x the built-up shore (Kalaklan, Barretto, Subic) is beach front. East of it are the port's quays. */
-const BEACH_FRONT_MAX_X = -1500;
+export const BEACH_FRONT_MAX_X = -1500;
 const RELIEF_RADIUS_CELLS = 6;
 const RELIEF_RANGE_M = 35;
 
@@ -117,7 +117,7 @@ export function buildGroundMaps(grid: GridInfo, heights: Float32Array, landcover
       let sand = 0;
       const isSea = sea?.[i] === 1;
       const x = grid.west + (col + 0.5) * cellSize - grid.originE;
-      const beachFront = built === 0 || x < BEACH_FRONT_MAX_X;
+      const beachFront = x < BEACH_FRONT_MAX_X || (built === 0 && water === 0);
       if (sea && !isSea && beachFront && wetland === 0 && elevation < BEACH_MAX_ELEVATION_M && slope < BEACH_MAX_SLOPE) {
         if (touchesSea(sea, width, height, row, col)) sand = 0.75;
       }
