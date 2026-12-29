@@ -32,6 +32,24 @@ OUTLINED = {
     "harbor-point-east": {"osm": 540975627, "angle": -1.9},
     "convention-center": {"osm": 148064870, "angle": -4.2},
 }
+# Garden and forecourt that a model draws around itself, as (u0, u1, v0, v1) in its own frame. City trees stay out of it.
+GROUNDS = {
+    "ulo-ng-apo": (-7, 7, -7, 7),
+    "kalaklan-lighthouse": (-10, 10, -10, 36),
+    "marina-lighthouse": (-11, 11, -11, 11),
+    "spanish-gate": (-10.4, 11, -13.5, 13.5),
+    "st-joseph-church": (-37, 30, -14, 14),
+    "st-columban-church": (-24, 18, -37, 33),
+    "city-hall": (-25, 30, -39, 25),
+    "sm-central": (-100, 140, -105, 120),
+    "sm-downtown": (-60, 62, -53, 56),
+    "harbor-point-west": (-114, 106, -60, 78),
+    "harbor-point-east": (-70, 130, -46, 42),
+    "convention-center": (-81, 97, -58, 53),
+    "hellships-memorial": (-27, 32, -7, 21),
+    "inang-laya": (-32, 31, -7, 21),
+    "marikit-park-jet": (-17, 17, -12, 12),
+}
 # Landmarks that are not mapped as buildings.
 POINTS = {
     # Centre of the "Apo Rotonda" roundabout in OpenStreetMap.
@@ -62,6 +80,16 @@ def point_site(identifier: str, lonlat: tuple[float, float], angle: float, grid:
     return {"id": identifier, "x": round(x, 2), "z": round(z, 2), "angleDeg": angle, "outline": [], "replacesOsmIds": []}
 
 
+def grounds_polygon(site: dict, grid: Grid):
+    """The landmark's own garden and forecourt, in the grid's CRS. Around large buildings it follows the outline."""
+    u0, u1, v0, v1 = site["grounds"]
+    shape = shapely.box(u0, v0, u1, v1)
+    if len(site["outline"]) >= 3:
+        shape = shape.intersection(shapely.Polygon(site["outline"]).buffer(18))
+    turned = affinity.rotate(shape, site["angleDeg"], origin=(0, 0))
+    return affinity.translate(turned, grid.origin_e + site["x"], grid.origin_n - site["z"])
+
+
 def landmarks(cfg: dict | None = None) -> None:
     cfg = cfg or load_config()
     public = repo_path(cfg["paths"]["public_data"])
@@ -75,6 +103,8 @@ def landmarks(cfg: dict | None = None) -> None:
         if missing:
             raise RuntimeError(f"{name}: OpenStreetMap buildings {missing} are not in buildings.gpkg")
         sites.append(outline_site(name, shapes[site["osm"]], site["angle"], hide, grid))
+    for site in sites:
+        site["grounds"] = list(GROUNDS[site["id"]])
     out = public / "landmarks.json"
     out.write_text("[\n" + ",\n".join("  " + json.dumps(site) for site in sites) + "\n]\n", encoding="utf-8")
     print(f"landmarks: {len(sites)} sites")

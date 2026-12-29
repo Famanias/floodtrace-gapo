@@ -13,6 +13,7 @@ from rasterio.features import rasterize
 
 from .config import load_config, repo_path
 from .grid import Grid
+from .landmarks import grounds_polygon
 from .terrain import reproject_to_grid, worldcover_paths
 
 SPECIES = {0: "broadleaf", 1: "palm", 2: "shrub"}
@@ -21,8 +22,8 @@ SPECIES_MIX = {10: {0: 0.9, 1: 0.1}, 20: {2: 1.0}, 30: {0: 1.0}, 40: {1: 0.7, 0:
 # Clear distance in metres from a trunk to a wall, and from a trunk to a road's centre line.
 WALL_CLEAR_M = 1.0
 ROAD_CLEAR_M = {"major": 5.5, "minor": 4.0, "local": 2.75}
-# Landmarks without a mapped building outline: the lighthouses, the gate and the roundabout.
-LANDMARK_CLEAR_M = 12.0
+# Around the garden or forecourt that a landmark model draws itself.
+LANDMARK_CLEAR_M = 1.5
 SCALE_RANGE = {0: (0.8, 1.3), 1: (0.9, 1.2), 2: (0.6, 1.0)}
 
 
@@ -141,7 +142,7 @@ def obstacles_from(work: Path, public: Path, grid: Grid) -> list[tuple[np.ndarra
     source = public / "landmarks.json"
     if source.is_file():
         sites = json.loads(source.read_text(encoding="utf-8"))
-        found.append((shapely.points([[grid.origin_e + s["x"], grid.origin_n - s["z"]] for s in sites]), LANDMARK_CLEAR_M))
+        found.append((np.array([grounds_polygon(site, grid) for site in sites], dtype=object), LANDMARK_CLEAR_M))
     return found
 
 

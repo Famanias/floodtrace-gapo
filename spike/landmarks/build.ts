@@ -46,7 +46,7 @@ const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near
   'marina-lighthouse': { bearing: 25, near: 0.8 },
   'spanish-gate': { bearing: 78 },
   'st-joseph-church': { bearing: 60, near: 0.85 },
-  'st-columban-church': { bearing: 5, pitch: 62, near: 0.8 },
+  'st-columban-church': { bearing: 5, pitch: 70, near: 0.8 },
   'city-hall': { bearing: 325, near: 0.85 },
   'sm-central': { bearing: 205, pitch: 66, near: 0.75 },
   'sm-downtown': { bearing: 25, pitch: 72, near: 0.75 },
