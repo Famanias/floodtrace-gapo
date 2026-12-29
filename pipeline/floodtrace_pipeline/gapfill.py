@@ -44,10 +44,9 @@ def _overture_filesystem():
     return fs.S3FileSystem(**options)
 
 
-def fetch_candidates(release: str, bbox: tuple[float, float, float, float], cache: Path) -> gpd.GeoDataFrame:
-    """Download the footprints in *bbox* that did not come from OpenStreetMap (EPSG:4326)."""
-    if cache.is_file():
-        return gpd.read_file(cache)
+def overture_rows(release: str, theme: str, kind: str, bbox: tuple[float, float, float, float],
+                  columns: list[str] | None = None) -> list[dict]:
+    """Every row of one Overture type whose bounding box touches *bbox*, with its geometry decoded."""
     from concurrent.futures import ThreadPoolExecutor
 
     import pyarrow.parquet as pq
@@ -55,7 +54,7 @@ def fetch_candidates(release: str, bbox: tuple[float, float, float, float], cach
 
     west, south, east, north = bbox
     s3 = _overture_filesystem()
-    prefix = f"{_OVERTURE_BUCKET}/release/{release}/theme=buildings/type=building"
+    prefix = f"{_OVERTURE_BUCKET}/release/{release}/theme={theme}/type={kind}"
     paths = [info.path for info in s3.get_file_info(fs.FileSelector(prefix)) if info.path.endswith(".parquet")]
 
     def read(path: str) -> list[dict]:
@@ -71,17 +70,24 @@ def fetch_candidates(release: str, bbox: tuple[float, float, float, float], cach
         if not groups:
             return []
         rows = []
-        for row in file.read_row_groups(groups, columns=["id", "geometry", "sources", "bbox"]).to_pylist():
+        for row in file.read_row_groups(groups, columns=columns).to_pylist():
             box = row["bbox"]
             if box["xmin"] > east or box["xmax"] < west or box["ymin"] > north or box["ymax"] < south:
                 continue
-            dataset = row["sources"][0]["dataset"]
-            if dataset != "OpenStreetMap":
-                rows.append({"gers_id": row["id"], "source": dataset, "geometry": shapely.from_wkb(row["geometry"])})
+            rows.append({**row, "geometry": shapely.from_wkb(row["geometry"])})
         return rows
 
     with ThreadPoolExecutor(16) as pool:
-        rows = [row for part in pool.map(read, paths) for row in part]
+        return [row for part in pool.map(read, paths) for row in part]
+
+
+def fetch_candidates(release: str, bbox: tuple[float, float, float, float], cache: Path) -> gpd.GeoDataFrame:
+    """Download the footprints in *bbox* that did not come from OpenStreetMap (EPSG:4326)."""
+    if cache.is_file():
+        return gpd.read_file(cache)
+    rows = [{"gers_id": row["id"], "source": row["sources"][0]["dataset"], "geometry": row["geometry"]}
+            for row in overture_rows(release, "buildings", "building", bbox, ["id", "geometry", "sources", "bbox"])]
+    rows = [row for row in rows if row["source"] != "OpenStreetMap"]
     if not rows:
         raise RuntimeError(f"Overture release {release} has no footprints here; check the release name")
     frame = gpd.GeoDataFrame(rows, geometry="geometry", crs="EPSG:4326").sort_values("gers_id").reset_index(drop=True)
