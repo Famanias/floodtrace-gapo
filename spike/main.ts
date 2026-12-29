@@ -23,14 +23,18 @@ import { LANDMARK_OSM_IDS, loadLandmarks, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
 import { LandmarkNames } from './landmarks/names';
 import { createPost, setPostAoEnabled, setPostDistance } from './post';
+import { pickQuality, thisDevice } from './quality';
+import { ResolutionGovernor } from './resolution';
+import { showLoading } from './loading';
 import type { EffectComposer } from 'postprocessing';
 
 const params = new URLSearchParams(location.search);
 const capture = params.get('capture') === '1';
 if (capture) document.body.classList.add('capture');
 
-// Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
-const MAX_VISIBLE_TREE_INSTANCES = 80_000;
+const quality = pickQuality(params.get('quality'), thisDevice());
+// Shadows that wait for the view to rest are redrawn this long after it last moved.
+const SHADOW_REST_MS = 180;
 // After this long without input or loading, only the sea still moves, so render at a lower rate.
 const IDLE_AFTER_MS = 2_000;
 const IDLE_FRAME_MS = 1_000 / 15;
@@ -53,7 +57,20 @@ function moveChildren(target: THREE.Group, source: THREE.Object3D): void {
   }
 }
 
+/** Hand each mesh's arrays to the graphics card and let go of them here. Phones close pages that hold too much. */
+function dropMeshCopies(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    const geometry = (object as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!geometry) return;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    for (const attribute of [...Object.values(geometry.attributes), geometry.index]) {
+      if (attribute instanceof THREE.BufferAttribute) attribute.onUpload(function release(this: { array: unknown }) { this.array = null; } as () => void);
+    }
+  });
+}
+
 async function start() {
+  const loadingNote = showLoading();
   // Grid and height are required for the base scene. Every other asset is
   // loaded independently below so one missing optional layer never prevents
   // the terrain, HUD, or visual-check API from coming up.
@@ -83,10 +100,14 @@ async function start() {
   const requestShadowUpdate = () => {
     renderer.shadowMap.needsUpdate = true;
   };
-  renderer.domElement.addEventListener('webglcontextrestored', requestShadowUpdate);
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    // Without copies of the meshes there is nothing to draw from, so start again.
+    if (quality.dropMeshCopies) location.reload();
+    else requestShadowUpdate();
+  });
   renderer.info.autoReset = false;
-  // Cap pixelRatio to 1 to keep fill-rate light and prevent GPU spikes on high-DPI displays.
-  renderer.setPixelRatio(1);
+  const pixelRatio = Math.min(devicePixelRatio || 1, quality.maxPixelRatio);
+  renderer.setPixelRatio(quality.maxPixelRatio > 1 ? pixelRatio : 1);
   renderer.setSize(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
 
@@ -105,14 +126,16 @@ async function start() {
   let useLiveTime = !Number.isFinite(parsedHour) && !capture;
   const initialHours = Number.isFinite(parsedHour) ? parsedHour : capture ? 16.5 : liveClock.hours;
 
-  const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear);
+  const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear, quality.shadowMapSize);
 
   const terrain = createTerrain(
     ground,
     data.landcover.ok ? data.landcover.value : undefined,
     data.sea.ok ? data.sea.value : undefined,
     roadLines.lines,
+    quality.groundError,
   );
+  if (quality.dropMeshCopies) dropMeshCopies(terrain);
   scene.add(terrain);
 
   // Keep stable layer groups in the scene so HUD toggles remain valid while assets arrive.
@@ -192,15 +215,18 @@ async function start() {
   let loadsInFlight = 0;
   const loadLayer = <T>(name: OptionalLayer, loader: () => Promise<T>, apply: (value: T) => void): void => {
     loadsInFlight += 1;
+    loadingNote.waitFor(name);
     const task = Promise.resolve()
       .then(loader)
       .then((value) => {
         apply(value);
         requestShadowUpdate();
         layerStatus[name] = 'loaded';
+        loadingNote.done(name);
       })
       .catch((error: unknown) => {
         layerStatus[name] = `missing (${errorMessage(error)})`;
+        loadingNote.done(name);
         console.warn(`optional ${name} layer unavailable`, error);
       })
       .finally(() => {
@@ -220,10 +246,10 @@ async function start() {
   let previous = performance.now();
   let post: EffectComposer | undefined;
   try {
-    post = createPost(renderer, scene, camera, aoEnabled);
+    post = createPost(renderer, scene, camera, aoEnabled, quality.multisample);
   } catch (error) {
     postEnabled = false;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.AgXToneMapping;
     console.warn('post-processing unavailable', error);
   }
 
@@ -244,11 +270,13 @@ async function start() {
     await waitFrames(30);
   };
   const target = new THREE.Vector3();
+  /** An upright phone sees a narrow strip, so step back to fit the same streets. */
+  const fitView = (view: ViewSpec): ViewSpec => ({ ...view, distance: view.distance * Math.min(2, Math.max(1, 1.1 / camera.aspect)) });
   const setView = async (name: string) => {
     const landmark = landmarkRuntime?.views.get(name as LandmarkId);
     const view = landmark?.view ?? VIEWS[name as keyof typeof VIEWS];
     if (!view) throw new Error(`Unknown view: ${name}`);
-    const pose = applyView(camera, view, landmark?.targetY ?? sample(0, 0));
+    const pose = applyView(camera, fitView(view), landmark?.targetY ?? sample(0, 0));
     target.set(...pose);
     controls.target.copy(target);
     controls.update();
@@ -281,14 +309,13 @@ async function start() {
   controls.addEventListener('start', () => { flight = undefined; });
 
   // Start on a dramatic oblique overview of Olongapo & Subic Bay
-  const startPose = applyView(camera, VIEWS.oblique, sample(0, 0));
+  const startPose = applyView(camera, fitView(VIEWS.oblique), sample(0, 0));
   target.set(...startPose);
   controls.target.copy(target);
   controls.update();
   atmosphere.updateForCamera(controls.target, camera.position.distanceTo(target));
 
-  const loading = document.getElementById('loading');
-  if (loading) loading.remove();
+  loadingNote.sceneReady();
 
   const hud = installHud({
     renderer,
@@ -329,7 +356,7 @@ async function start() {
     },
     onPostProcessing: (enabled) => {
       postEnabled = enabled && Boolean(post);
-      renderer.toneMapping = postEnabled ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+      renderer.toneMapping = postEnabled ? THREE.NoToneMapping : THREE.AgXToneMapping;
     },
     onAo: (enabled) => {
       aoEnabled = enabled;
@@ -370,6 +397,7 @@ async function start() {
     },
     goTo: flyTo,
     noteActivity,
+    rainDrops: quality.rainDrops,
     onActive: (active) => {
       stormShowing = active;
       landmarkNames.visible = !active && namesWanted;
@@ -399,7 +427,8 @@ async function start() {
       vegetationRuntime = loaded;
     },
   );
-  loadLayer('buildings', () => loadBuildings({ ground: sample, hiddenIds: LANDMARK_OSM_IDS }), (loaded) => {
+  loadLayer('buildings', () => loadBuildings({ ground: sample, hiddenIds: LANDMARK_OSM_IDS, simple: quality.simpleBuildings }), (loaded) => {
+    if (quality.dropMeshCopies) dropMeshCopies(loaded);
     buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
     moveChildren(buildings, loaded);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
@@ -416,16 +445,19 @@ async function start() {
     'roads',
     async () => {
       if (roadLines.error) throw roadLines.error;
-      return createRoads(roadLines.lines, roadIndex, ground, data.landcover.ok ? data.landcover.value : undefined);
+      return createRoads(roadLines.lines, roadIndex, ground, data.landcover.ok ? data.landcover.value : undefined, quality.roads);
     },
-    (loaded) => roads.add(loaded),
+    (loaded) => {
+      if (quality.dropMeshCopies) dropMeshCopies(loaded);
+      roads.add(loaded);
+    },
   );
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
   const updateVegetation = () => {
     const total = vegetationRuntime.update(camera);
-    if (total <= MAX_VISIBLE_TREE_INSTANCES) return total;
-    const scale = MAX_VISIBLE_TREE_INSTANCES / total;
+    if (total <= quality.maxTrees) return total;
+    const scale = quality.maxTrees / total;
     let visible = 0;
     for (const mesh of vegetationRuntime.meshes) {
       mesh.count = Math.floor(mesh.count * scale);
@@ -447,6 +479,9 @@ async function start() {
     if (changed) requestShadowUpdate();
   };
 
+  const governor = quality.adaptResolution && !capture ? new ResolutionGovernor(pixelRatio) : undefined;
+  const restingCamera = new THREE.Vector3(Number.NaN, 0, 0);
+  let cameraMovedMs = Number.NEGATIVE_INFINITY;
   let lastLiveSyncMs = performance.now();
   const render = (now: number) => {
     // Captures and measurements always run at full speed.
@@ -465,6 +500,11 @@ async function start() {
     previous = now;
     if (dt > 0 && intervalValid) {
       if (fullSpeed) frames.push(dt);
+      const lower = fullSpeed && loadsInFlight === 0 ? governor?.frame(dt) : undefined;
+      if (lower !== undefined) {
+        renderer.setPixelRatio(lower);
+        post?.setSize(innerWidth, innerHeight);
+      }
       readoutFrames.push(dt);
       if (readoutFrames.length > READOUT_FRAMES) readoutFrames.shift();
     }
@@ -486,7 +526,12 @@ async function start() {
     continueFlight();
     controls.update();
     updateVegetation();
-    requestShadowUpdateForTrees();
+    if (!restingCamera.equals(camera.position)) {
+      restingCamera.copy(camera.position);
+      cameraMovedMs = now;
+    }
+    const shadowsMayMove = quality.shadowsWhileMoving || now - cameraMovedMs > SHADOW_REST_MS;
+    if (shadowsMayMove) requestShadowUpdateForTrees();
     landmarkNames.update(camera, innerWidth, innerHeight);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
@@ -500,7 +545,7 @@ async function start() {
     camera.updateProjectionMatrix();
 
     const dist = camera.position.distanceTo(controls.target);
-    atmosphere.updateForCamera(controls.target, dist);
+    if (shadowsMayMove) atmosphere.updateForCamera(controls.target, dist);
     flood?.update(now);
 
     renderer.info.reset();
@@ -550,6 +595,6 @@ async function start() {
 
 start().catch((error) => {
   const loading = document.getElementById('loading');
-  if (loading) loading.textContent = `Unable to load terrain: ${errorMessage(error)}`;
+  if (loading) loading.textContent = `The city could not be loaded: ${errorMessage(error)}`;
   console.error(error);
 });

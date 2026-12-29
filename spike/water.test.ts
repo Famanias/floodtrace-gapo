@@ -20,7 +20,7 @@ describe('sea layer raster mapping', () => {
     expect(material.uniforms.uMask.value).toBeInstanceOf(THREE.DataTexture);
     expect(material.uniforms.uHeight.value).toBeInstanceOf(THREE.DataTexture);
     expect(material.uniforms.uMask.value.type).toBe(THREE.UnsignedByteType);
-    expect(material.uniforms.uHeight.value.type).toBe(THREE.FloatType);
+    expect(material.uniforms.uHeight.value.type).toBe(THREE.HalfFloatType);
     expect(material.fragmentShader).toContain('1.0 - vUv.y');
     expect(material.fragmentShader).toContain('if (mask < 0.004) discard');
   });

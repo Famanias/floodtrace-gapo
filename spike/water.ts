@@ -114,6 +114,8 @@ const SEA_FRAGMENT_SHADER = `
 
     float alpha = mix(0.76, 0.96, smoothstep(0.0, 3.0, waterDepth));
     gl_FragColor = vec4(col, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -151,7 +153,9 @@ export function createSea(
       ? (bathymetryOrWidth as Float32Array).subarray(0, count)
       : new Float32Array(count);
   const maskTexture = textureSettings(new THREE.DataTexture(maskData, width, height, THREE.RedFormat, THREE.UnsignedByteType));
-  const heightTexture = textureSettings(new THREE.DataTexture(heightData, width, height, THREE.RedFormat, THREE.FloatType));
+  // Half floats, because many phones cannot smooth between full-float texels and would read the sea as 0 m deep.
+  const halfHeights = Uint16Array.from(heightData, (value) => THREE.DataUtils.toHalfFloat(value));
+  const heightTexture = textureSettings(new THREE.DataTexture(halfHeights, width, height, THREE.RedFormat, THREE.HalfFloatType));
 
   const material = new THREE.ShaderMaterial({
     transparent: true,

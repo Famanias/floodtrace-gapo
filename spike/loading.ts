@@ -1,0 +1,40 @@
+import { watchProgress } from '../src/data/fetchData';
+
+/** Words for the layers that take long enough to notice. */
+const NAMES: Record<string, string> = {
+  buildings: 'buildings', vegetation: 'trees', roads: 'roads', landmarks: 'landmarks', flood: 'storms',
+};
+
+export interface LoadingNote {
+  waitFor: (layer: string) => void;
+  done: (layer: string) => void;
+  /** The ground can be seen, so shrink the cover to a small note. */
+  sceneReady: () => void;
+}
+
+/** Tell the person what is still on its way, first over the whole page and then in a corner. */
+export function showLoading(): LoadingNote {
+  const element = document.getElementById('loading');
+  const waiting = new Set<string>();
+  let downloaded = '';
+  let scene = false;
+  const refresh = () => {
+    if (!element) return;
+    if (scene && waiting.size === 0) {
+      element.remove();
+      return;
+    }
+    const names = [...waiting].map((layer) => NAMES[layer]).filter(Boolean);
+    element.textContent = !scene ? `Loading Olongapo 3D${downloaded || '…'}` : `Adding ${names.join(', ') || 'details'}${downloaded || '…'}`;
+  };
+  watchProgress(({ received, total }) => {
+    const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
+    downloaded = received < total ? `, ${megabytes(received)} of ${megabytes(total)} MB` : '';
+    refresh();
+  });
+  return {
+    waitFor: (layer) => { waiting.add(layer); refresh(); },
+    done: (layer) => { waiting.delete(layer); refresh(); },
+    sceneReady: () => { scene = true; element?.classList.add('note'); refresh(); },
+  };
+}

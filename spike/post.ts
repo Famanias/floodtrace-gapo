@@ -38,8 +38,17 @@ export function createPost(
   scene: THREE.Scene,
   camera: THREE.Camera,
   enableAoByDefault = false,
+  /** Smooth edges with multisampling in the scene pass instead of SMAA's extra passes. */
+  multisample = false,
 ): EffectComposer {
-  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType }) as TunableComposer;
+  const gl = renderer.getContext();
+  if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
+    throw new Error('this device cannot draw into half-float buffers');
+  }
+  const composer = new EffectComposer(renderer, {
+    frameBufferType: THREE.HalfFloatType,
+    multisampling: multisample ? 4 : 0,
+  }) as TunableComposer;
   composer.addPass(new RenderPass(scene, camera));
 
   // The AO pass allocates several screen-sized buffers, so build it only when AO is first switched on.
@@ -62,7 +71,7 @@ export function createPost(
       new BrightnessContrastEffect({ contrast: 0.04 }),
       new HueSaturationEffect({ saturation: 0.06 }),
       new VignetteEffect({ darkness: 0.22, offset: 0.35 }),
-      new SMAAEffect(),
+      ...(multisample ? [] : [new SMAAEffect()]),
     ),
   );
   if (enableAoByDefault) setPostAoEnabled(composer, true);

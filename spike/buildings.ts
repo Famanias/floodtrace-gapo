@@ -15,6 +15,8 @@ export interface BuildingOptions {
   ground: GroundSampler;
   /** OpenStreetMap ids to leave out, for example where a landmark takes the building's place. */
   hiddenIds?: ReadonlySet<number>;
+  /** Leave out small rooftop parts, for devices with weak graphics. */
+  simple?: boolean;
 }
 
 export type HeightCounts = Record<HeightSource, number>;
@@ -49,7 +51,7 @@ export async function buildBuildings(footprints: readonly Footprint[], options: 
   for (const [key, members] of chunks) {
     const writer = new MeshWriter();
     for (const footprint of members) {
-      addBuilding(writer, footprint, options.ground);
+      addBuilding(writer, footprint, options.ground, options.simple);
       if (performance.now() - sliceStart > WORK_SLICE_MS) {
         await pause();
         sliceStart = performance.now();

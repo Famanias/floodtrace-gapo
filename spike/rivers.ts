@@ -95,6 +95,8 @@ const FRAGMENT_SHADER = `
     // At the mouth the river thins out over the sea surface drawn below it.
     float plume = 1.0 - smoothstep(0.05, 1.0, vBay + 0.25 * (noise(p * 0.03) - 0.5) * step(0.001, vBay));
     gl_FragColor = vec4(color, clamp(murk, fresnel * 0.5, 0.97) * plume);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
