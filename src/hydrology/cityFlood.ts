@@ -48,7 +48,7 @@ export function wetCurveNumber(cn: number): number {
 
 /** Pits shallower than this are left alone. */
 const MIN_PIT_M = 0.1;
-/** Low fields nearer the sea than this do hold water after rain, so their hollows stay. */
+/** Low fields by the sea do hold water after rain, so hollows with a rim below this height stay. */
 const HILL_FOOT_M = 6;
 
 /**
@@ -88,7 +88,7 @@ export function closeEmptyPits(level: Float64Array, faces: readonly number[], ou
     for (let next = 0; next < pit.length; next += 1) {
       for (const other of neighbours[pit[next]]) if (!seen[other] && inPit(other)) { seen[other] = 1; pit.push(other); }
     }
-    if (pit.some(builtUp)) continue;
+    if (pit.some((cell) => builtUp(cell) || spill[cell] < HILL_FOOT_M)) continue;
     for (const cell of pit) level[cell] = spill[cell];
     closed.push(...pit);
   }
@@ -164,7 +164,25 @@ export function buildCityModel(inputs: CityInputs): CityModel {
     if (basin[cell] !== -2 && near[cell] && ground[cell] < CITY_MODEL.lowlandMaxM) inside[cell] = 1;
   }
   // Follow every path to the sea, so no low ground is cut off from its outlet.
-  for (const cell of order) if (inside[cell] && receivers[cell] >= 0) inside[receivers[cell]] = 1;
+  // A path may step diagonally but water only crosses the sides of a cell, so the lower corner cell joins the path.
+  for (const cell of order) {
+    const next = receivers[cell];
+    if (!inside[cell] || next < 0) continue;
+    inside[next] = 1;
+    const col = cell % width;
+    const nextCol = next % width;
+    if (col === nextCol || Math.floor(cell / width) === Math.floor(next / width)) continue;
+    const corners = [cell - col + nextCol, next - nextCol + col];
+    if (corners.some((corner) => inside[corner] || basin[corner] === -2)) continue;
+    inside[ground[corners[0]] <= ground[corners[1]] ? corners[0] : corners[1]] = 1;
+  }
+  // Paths that leave over the edge of the map have no outlet here, so their ground stays out of the model.
+  const drains = new Uint8Array(count);
+  for (let step = order.length - 1; step >= 0; step -= 1) {
+    const next = receivers[order[step]];
+    if (next === -2 || (next >= 0 && drains[next])) drains[order[step]] = 1;
+  }
+  for (let cell = 0; cell < count; cell += 1) if (!drains[cell]) inside[cell] = 0;
 
   const cells = Int32Array.from({ length: count }, (_, cell) => cell).filter((cell) => inside[cell] === 1);
   const indexOf = new Int32Array(count).fill(-1);
@@ -231,7 +249,7 @@ export function buildCityModel(inputs: CityInputs): CityModel {
   });
   closeEmptyPits(
     level, faces, Array.from(cells.keys()).filter((index) => channelOf[index] >= 0 || wide[cells[index]] === 1),
-    (index) => landcover[cells[index]] === BUILT_UP || ground[cells[index]] < HILL_FOOT_M,
+    (index) => landcover[cells[index]] === BUILT_UP,
   );
 
   const tidal = new Uint8Array(cells.length);

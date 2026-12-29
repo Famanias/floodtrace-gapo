@@ -71,6 +71,8 @@ const centreOf = ([x, z, weight]: number[]): [number, number] | null => {
   const [lng, lat] = sceneToLngLat(x / weight, z / weight);
   return [round(lng, 5), round(lat, 5)];
 };
+/** Deeper water than this on land means that the model has trapped it somewhere. */
+const DEEPEST_ON_LAND_M = 15;
 const round = (value: number, digits: number) => Number(value.toFixed(digits));
 
 const requested = process.argv.slice(2);
@@ -134,6 +136,7 @@ for (const id of ids) {
         const centimetres = Math.round(depth * 100);
         frame[index] = kind[index] === CELL_LAND && centimetres < 2 ? 0 : centimetres;
         if (kind[index] !== CELL_LAND) continue;
+        if (depth > DEEPEST_ON_LAND_M) throw new Error(`${id} holds ${depth.toFixed(0)} m of water on land at grid cell ${cells[index]}`);
         if (depth >= FLOODED_M) flooded += 1;
         const barangay = barangayRaster[cells[index]];
         const standing = buildingCount[cells[index]];
