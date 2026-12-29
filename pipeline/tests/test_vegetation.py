@@ -1,7 +1,8 @@
 import json
 import numpy as np
+import shapely
 from floodtrace_pipeline.grid import Grid
-from floodtrace_pipeline.vegetation import scatter, write_tiles
+from floodtrace_pipeline.vegetation import blocked, scatter, write_tiles
 
 
 def grid10(n=100):
@@ -41,3 +42,13 @@ def test_tiles_are_contiguous_and_shuffled(tmp_path):
     if len(data) >= 1000:
         span = data[:, 0].max() - data[:, 0].min(); first = data[:max(1, len(data)//10), 0]
         assert first.max() - first.min() >= .8 * span
+
+
+def test_blocked_uses_the_clear_distance_of_each_obstacle():
+    g = grid10(10)
+    trees = np.zeros((4, 6), dtype=np.float32)
+    trees[:, 0] = [15, 20.5, 25, 60]; trees[:, 2] = 50  # north 50
+    house = shapely.box(10, 45, 20, 55); road = shapely.LineString([(62, 0), (62, 100)])
+    assert blocked(trees, [house], 1.0, g).tolist() == [True, True, False, False]
+    assert blocked(trees, [house, road], np.array([1.0, 3.0]), g).tolist() == [True, True, False, True]
+    assert not blocked(trees, [], 1.0, g).any()

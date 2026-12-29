@@ -356,3 +356,63 @@ def drainage(cfg: dict | None = None) -> None:
 
 
 run_drainage = drainage
+
+
+def pointer_from_flow_angle(flow_angle: np.ndarray, sea: np.ndarray) -> np.ndarray:
+    """Invert flow_direction_angle on land. Every conditioned land cell drains, so angle 0 means east."""
+    angle, water = np.asarray(flow_angle, dtype=float), np.asarray(sea, dtype=bool)
+    out = np.zeros(angle.shape, dtype=np.uint8)
+    for code, (dr, dc) in D8_OFFSETS.items():
+        out[np.isclose(angle, math.atan2(-dr, dc), atol=1e-4) & ~water] = code
+    return out
+
+
+def accumulate(pointer: np.ndarray, sea: np.ndarray) -> np.ndarray:
+    """Count the land cells that drain through each land cell, itself included."""
+    p, water = np.asarray(pointer), np.asarray(sea, dtype=bool)
+    rows, cols = p.shape
+    receiver = np.full(p.size, -1, dtype=np.int64)
+    r, c = np.indices(p.shape)
+    for code, (dr, dc) in D8_OFFSETS.items():
+        rr, cc = r + dr, c + dc
+        ok = (p == code) & ~water & (rr >= 0) & (rr < rows) & (cc >= 0) & (cc < cols)
+        ok[ok] = ~water[rr[ok], cc[ok]]
+        receiver[ok.ravel()] = (rr[ok] * cols + cc[ok])
+    indegree = np.bincount(receiver[receiver >= 0], minlength=p.size)
+    accum = (~water).astype(np.float64).ravel()
+    queue = list(np.flatnonzero((indegree == 0) & (accum > 0)))
+    for cell in queue:
+        target = receiver[cell]
+        if target >= 0:
+            accum[target] += accum[cell]
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                queue.append(int(target))
+    return accum.reshape(p.shape)
+
+
+def restore_drainage(cfg: dict | None = None) -> None:
+    """Rebuild the working drainage rasters from the published hydro.f32.
+
+    This lets the basins stage run again, for example after an outlet moves, without WhiteboxTools
+    and without changing the published drainage.
+    """
+    cfg = cfg or load_config()
+    work, public = (repo_path(cfg["paths"][key]) for key in ("work", "public_data"))
+    grid = make_grid(cfg["area"])
+    shape = (grid.height, grid.width)
+    packed = np.fromfile(public / "hydro" / "hydro.f32", dtype="<f4").reshape((*shape, 4))
+    sea = np.fromfile(public / "terrain" / "sea.u8", dtype=np.uint8).reshape(shape).astype(bool)
+    pointer = pointer_from_flow_angle(packed[..., 3], sea)
+    accum = accumulate(pointer, sea)
+    threshold = int(round(float(cfg["drainage"]["stream_threshold_km2"]) * 1_000_000 / grid.cell**2))
+    streams = (accum >= threshold) & ~sea
+    profile = {"width": grid.width, "height": grid.height, "crs": grid.crs, "transform": grid.transform()}
+    out_dir = work / "drainage"
+    _write_raster(out_dir / "pointer.tif", pointer, profile, dtype="uint8", nodata=0)
+    _write_raster(out_dir / "accum.tif", np.where(sea, -9999, accum), profile, dtype="float32", nodata=-9999)
+    _write_raster(out_dir / "streams.tif", streams.astype(np.uint8), profile, dtype="uint8", nodata=0)
+    _write_raster(out_dir / "hand.tif", packed[..., 0], profile, dtype="float32", nodata=-9999)
+    _write_raster(out_dir / "tidal_weight.tif", packed[..., 2], profile, dtype="float32", nodata=None)
+    _write_raster(out_dir / "flow_angle.tif", packed[..., 3], profile, dtype="float32", nodata=None)
+    print(f"stream cells: {int(streams.sum())}")

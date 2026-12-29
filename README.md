@@ -6,31 +6,26 @@ A 3D flood replay prototype for Olongapo City, Philippines. The "gapo" in the re
 
 ![3D view of Olongapo City and Subic Bay, with green mountains behind the city](docs/images/overview.jpg)
 
-The goal is to replay a real storm, the July 2024 rains of Typhoon Carina and the southwest monsoon, and show how water could spread through the city. It does not do that yet.
+It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 monsoon floods, and shows how the water could spread through the city street by street.
 
 ## Status
 
 **Works today**
 
-- A 3D demo of the city with terrain, buildings, roads, trees, sea and time-of-day lighting.
-- A flood level slider. It raises one flat sheet of water. It does not use the flood calculations.
-
-**Written, but not connected to the demo**
-
-- Flood calculations for rainfall, rivers, tides and water depth. For now, only the tests and a calibration script use them.
-- The storm data for the replay. Some model settings are placeholders that have not been checked against real river gauge records.
+- A 3D demo of the city with terrain, buildings, landmarks, roads, bridges, rivers, trees, sea and time-of-day lighting. Every shape and surface is drawn by code in this repository, with no 3D models or photos from elsewhere.
+- A storm player. Pick a storm and press play to see the rain, the rivers rise and the streets fill, with bridge levels and the barangays in water over time.
+- Flood calculations behind the player, for rainfall, rivers, tides and street water. The [flood notes](docs/data/hydrology.md) compare them with reported floods and list what they get wrong. Some settings are assumptions.
 
 **Only planned**
 
-- Water in the 3D view that follows the flood calculations.
-- The main app, with a timeline, playback, charts and a 2D map. The main page shows only the project name for now.
+- The main app, with a 2D map. The main page shows only the project name for now.
 - Sensor, resource and forecast views.
 
 ## Open the demo
 
 You need [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 24 or newer (which includes npm), and a browser with WebGL 2, such as a recent Chrome or Edge.
 
-> **The demo is heavy on the graphics card.** It draws millions of triangles. Use a desktop computer or a laptop with a dedicated graphics card if you can.
+> **Full detail is heavy on the graphics card.** It draws about five million triangles. Phones and tablets get a lighter version by themselves. On a slow laptop, add `?quality=light` to the address to get it too.
 
 ```sh
 git clone https://github.com/Famanias/floodtrace-gapo.git
@@ -45,9 +40,25 @@ Then open <http://localhost:5173/spike/index.html>. If the terminal shows a diff
 - The lighting starts at the current time in Olongapo, so the city may be dark. Choose **Morning** in the panel for daylight.
 - Press `Ctrl+C` in the terminal to stop.
 
+### Make a copy for a web page or a phone
+
+```sh
+npm run build:web
+```
+
+This writes a small site to `dist/web` (about 15 MB), with the data packed and every address relative. It needs a web server that can send plain files, and a browser from 2023 or newer. On a phone it draws simpler buildings, fewer trees and softer shadows, and lowers the resolution if frames come slowly. When it is night in Olongapo, this copy opens in afternoon light instead of the current time.
+
 ![Olongapo City from above, with the river running past dense blocks of buildings](docs/images/city.jpg)
 
-![Closer view of city blocks with colored roofs and a few trees](docs/images/street.jpg)
+![A downtown street between houses and shops, with green hills behind](docs/images/street.jpg)
+
+![The Ulo ng Apo monument in the middle of its roundabout](docs/images/landmark.jpg)
+
+![Olongapo City Hall with its columns, flag and parking area](docs/images/city-hall.jpg)
+
+![Brown water between the houses of Santa Rita during the simulated flood of 28 August 2026](docs/images/flood.jpg)
+
+*Santa Rita at 6:30 AM on 29 August 2026 in the simulation.*
 
 *Map data in all screenshots © OpenStreetMap contributors.*
 
@@ -55,7 +66,7 @@ Then open <http://localhost:5173/spike/index.html>. If the terminal shows a diff
 
 1. A Python pipeline downloads public map, terrain and weather data and turns it into files the browser can load. The results are already in `public/data`, so you do not need to run it.
 2. The browser loads those files and draws the city with [Three.js](https://threejs.org/).
-3. The flood calculations are separate TypeScript code in `src/hydrology`. The [hydrology notes](docs/data/hydrology.md) explain the method and its limits.
+3. The flood calculations are separate TypeScript code in `src/hydrology`. `npm run simulate` runs them ahead of time and saves the results in `public/data/flood`, which `spike/flood` plays back. The [flood notes](docs/data/hydrology.md) explain the method and its limits.
 
 The demo code is in `spike`. The main app will use React. Vite runs the project, and the pipeline uses Rasterio and WhiteboxTools, among others.
 
@@ -73,9 +84,9 @@ uv run --project pipeline pytest pipeline/tests -q
 
 The [setup guide](SETUP_GUIDE.md) covers the pipeline and other tools.
 
-## Satellite images
+## The ground
 
-Satellite images are not included, and the demo works without them. The panel shows `ortho: missing` in red, which is expected. See the [data sources](public/data/SOURCES.md) for how to fetch them for local use.
+There are no satellite photos in this project. Land cover data says where forest, grass, farmland, buildings and shore are, and code in `spike/ground.ts` draws each surface. The patterns are generated in `spike/groundTextures.ts` when the demo starts.
 
 ## Data credits
 
@@ -84,12 +95,22 @@ Each source has its own terms:
 | Data | Source | License or notice |
 |---|---|---|
 | Buildings, roads, waterways, places | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | ODbL 1.0 |
+| Extra building footprints | [Overture Maps](https://docs.overturemaps.org/attribution), from Google Open Buildings and Microsoft Global ML Building Footprints | ODbL 1.0; Google data CC BY 4.0 |
+| Building heights (estimates), and the check on extra buildings | Google Open Buildings 2.5D Temporal | CC BY 4.0 |
 | Terrain height | Copernicus DEM GLO-30 | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved |
 | Land cover | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | CC BY 4.0 |
 | Barangay boundaries | PSA/NAMRIA via OCHA HDX COD-AB | CC BY-IGO |
-| Weather and sea level | [Open-Meteo.com](https://open-meteo.com/) Historical Weather and Marine APIs | CC BY 4.0 |
+| Rain totals | PAGASA, the Olongapo City development plan and news reports, listed with each storm in `pipeline/storms.toml` | Facts quoted with their source |
+| Hour-by-hour rain pattern and wind | [ERA5](https://doi.org/10.24381/cds.adbb2d47), Copernicus Climate Change Service | Contains modified Copernicus Climate Change Service information 2026. Neither the European Commission nor ECMWF is responsible for any use of it |
+| Tide cycles | [Open-Meteo.com](https://open-meteo.com/) Marine API | CC BY 4.0 |
 
-Sea-floor depth is made up for the 3D view. It is not survey data.
+Some of what the 3D view shows is estimated and is not survey data:
+
+- The ground near the city is interpolated from 30 m elevation data to 3.75 m, so the extra smoothness is not extra measured detail. Bumps left by rooftops are removed by a calculation.
+- River widths, depths, banks and low-water levels are estimates. So are road widths, slopes, corners, lane paint and the shape of bridges.
+- Crossings, signs, power poles, wires, street lamps and vehicles are placed by code where they are plausible. They do not show what stands there in real life.
+- Sea-floor depth is made up.
+- Nearly all building heights are estimates, and the code invents roof shapes, colors and windows.
 
 ## License
 

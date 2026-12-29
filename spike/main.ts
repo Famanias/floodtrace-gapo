@@ -1,35 +1,57 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
-import { createHeightSampler } from '../src/geo/heightSampler';
 import { getOlongapoLocalTime } from '../src/geo/solar';
 import { installVisualCheck, summarizeFrameTimes, type FrameMetrics } from '../src/devtools/visualCheck';
 import { loadSpikeData } from './data';
-import { clampAboveTerrain, applyView } from './camera';
+import { lngLatToScene } from '../src/geo/projection';
+import { viewToCamera, type ViewSpec } from '../src/geo/view';
+import { applyView, clampAboveTerrain, groundShift } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
-import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled, type LoadedOrtho } from './terrain';
-import { installHud } from './hud';
-import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
-import { applyBuildingsOrtho, loadBuildings, setBuildingsNightFactor, setBuildingsOrthoEnabled } from './buildings';
-import { createRoads } from './roads';
-import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
+import { createTerrain } from './terrain';
+import { installHud, setLandmarkChoices } from './hud';
+import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
+import { loadSite } from './plants/loadSite';
+import type { BuildingDetails } from './buildingDetails';
+import { describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
+import { loadPiers } from './piers';
+import { createRoads, setRoadsWeather } from './roads';
+import { createRoadside, type Roadside } from './roadside';
+import { loadOccupied } from './roadObstacles';
+import { loadRoadLines, RoadIndex } from './roadNetwork';
+import { createRivers, riverSurface } from './rivers';
+import { settleTrees } from './settleTrees';
+import { createSea, updateSeaAtmosphere } from './water';
+import { installFlood, type FloodView } from './flood';
 import { createOverlays } from './overlays';
-import { createPost, setPostAoEnabled, setPostDistance } from './post';
+import { LANDMARK_OSM_IDS, landmarkClearings, loadLandmarks, loadLandmarkSites, type Landmarks } from './landmarks';
+import type { LandmarkId } from './landmarks/models';
+import { LandmarkNames } from './landmarks/names';
+import { createPost, setPostAoEnabled, setPostDistance, setPostNight } from './post';
+import { pickQuality, thisDevice } from './quality';
+import { ResolutionGovernor } from './resolution';
+import { showLoading } from './loading';
 import type { EffectComposer } from 'postprocessing';
 
 const params = new URLSearchParams(location.search);
 const capture = params.get('capture') === '1';
 if (capture) document.body.classList.add('capture');
 
-// Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
-const MAX_VISIBLE_TREE_INSTANCES = 80_000;
+const quality = pickQuality(params.get('quality'), thisDevice());
+// Shadows that wait for the view to rest are redrawn this long after it last moved.
+const SHADOW_REST_MS = 180;
+// While building details arrive, their shadows are drawn at most this often.
+const DETAIL_SHADOW_MS = 250;
+// Within this distance the view stays on the ground instead of sinking into a hill while the person moves along a street.
+const STREET_M = 400;
 // After this long without input or loading, only the sea still moves, so render at a lower rate.
 const IDLE_AFTER_MS = 2_000;
 const IDLE_FRAME_MS = 1_000 / 15;
 // Accept a display tick that lands slightly early instead of waiting for the next one.
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
-const OPTIONAL_LAYERS = ['landcover', 'ortho', 'sea', 'buildings', 'vegetation', 'roads', 'overlays'] as const;
+const FLIGHT_MS = 1_600;
+const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'overlays', 'flood'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function errorMessage(error: unknown): string {
@@ -44,12 +66,32 @@ function moveChildren(target: THREE.Group, source: THREE.Object3D): void {
   }
 }
 
+/** Hand each mesh's arrays to the graphics card and let go of them here. Phones close pages that hold too much. */
+function dropMeshCopies(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    const geometry = (object as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!geometry) return;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    for (const attribute of [...Object.values(geometry.attributes), geometry.index]) {
+      if (attribute instanceof THREE.BufferAttribute) attribute.onUpload(function release(this: { array: unknown }) { this.array = null; } as () => void);
+    }
+  });
+}
+
 async function start() {
+  const loadingNote = showLoading();
   // Grid and height are required for the base scene. Every other asset is
   // loaded independently below so one missing optional layer never prevents
   // the terrain, HUD, or visual-check API from coming up.
-  const data = await loadSpikeData();
-  const sample = createHeightSampler(data.grid, data.height);
+  // The road lines come early because the ground mesh follows them closely.
+  const roadLinesRequest = loadRoadLines().then(
+    (lines) => ({ lines, error: undefined }),
+    (error: unknown) => ({ lines: [], error }),
+  );
+  const [data, roadLines] = await Promise.all([loadSpikeData(), roadLinesRequest]);
+  const { ground } = data;
+  const { sample } = ground;
+  const roadIndex = new RoadIndex(roadLines.lines);
   const scene = new THREE.Scene();
 
   const renderer = new THREE.WebGLRenderer({
@@ -67,17 +109,23 @@ async function start() {
   const requestShadowUpdate = () => {
     renderer.shadowMap.needsUpdate = true;
   };
-  renderer.domElement.addEventListener('webglcontextrestored', requestShadowUpdate);
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    // Without copies of the meshes there is nothing to draw from, so start again.
+    if (quality.dropMeshCopies) location.reload();
+    else requestShadowUpdate();
+  });
+  // The arrays of the building details are gone once they are drawn, but they are quick to build again.
+  renderer.domElement.addEventListener('webglcontextlost', () => buildingDetails?.clear());
   renderer.info.autoReset = false;
-  // Cap pixelRatio to 1 to keep fill-rate light and prevent GPU spikes on high-DPI displays.
-  renderer.setPixelRatio(1);
+  const pixelRatio = Math.min(devicePixelRatio || 1, quality.maxPixelRatio);
+  renderer.setPixelRatio(quality.maxPixelRatio > 1 ? pixelRatio : 1);
   renderer.setSize(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
 
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 120000);
   const controls = new MapControls(camera, renderer.domElement);
   controls.maxPolarAngle = (82 * Math.PI) / 180;
-  controls.minDistance = 20;
+  controls.minDistance = 6;
   controls.maxDistance = 65000;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
@@ -86,12 +134,22 @@ async function start() {
   const queryHour = params.get('hour');
   const parsedHour = queryHour !== null ? Number(queryHour) : Number.NaN;
   const liveClock = getOlongapoLocalTime();
-  let useLiveTime = !Number.isFinite(parsedHour) && !capture;
-  const initialHours = Number.isFinite(parsedHour) ? parsedHour : capture ? 16.5 : liveClock.hours;
+  // The copy for the web opens in afternoon light when it is night in Olongapo, so that a first look shows the city.
+  const nightNow = liveClock.hours < 6 || liveClock.hours > 17.5;
+  const showDaylight = import.meta.env.VITE_DATA_PACKED === '1' && nightNow;
+  let useLiveTime = !Number.isFinite(parsedHour) && !capture && !showDaylight;
+  const initialHours = Number.isFinite(parsedHour) ? parsedHour : capture ? 16.5 : showDaylight ? 16 : liveClock.hours;
 
-  const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear);
+  const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear, quality.shadowMapSize);
 
-  const terrain = createTerrain(data.grid, data.height, data.landcover.ok ? data.landcover.value : undefined);
+  const terrain = createTerrain(
+    ground,
+    data.landcover.ok ? data.landcover.value : undefined,
+    data.sea.ok ? data.sea.value : undefined,
+    roadLines.lines,
+    quality.groundError,
+  );
+  if (quality.dropMeshCopies) dropMeshCopies(terrain);
   scene.add(terrain);
 
   // Keep stable layer groups in the scene so HUD toggles remain valid while assets arrive.
@@ -99,13 +157,26 @@ async function start() {
   buildings.name = 'buildings';
   scene.add(buildings);
 
-  const vegetation = buildVegetation([], new Float32Array());
-  scene.add(vegetation.group);
-  let vegetationRuntime: VegetationBuild = vegetation;
+  const landmarks = new THREE.Group();
+  landmarks.name = 'landmarks';
+  scene.add(landmarks);
+  const landmarkNames = new LandmarkNames(document.body);
+  const namesWanted = !capture || params.get('names') === '1';
+  landmarkNames.visible = namesWanted;
+  let landmarkRuntime: Landmarks | undefined;
+  let buildingDetails: BuildingDetails | undefined;
+
+  const vegetation = new THREE.Group();
+  vegetation.name = 'vegetation';
+  scene.add(vegetation);
+  let plants: Vegetation | undefined;
 
   const roads = new THREE.Group();
   roads.name = 'roads';
   scene.add(roads);
+
+  let roadside: Roadside | undefined;
+  let roadWetness = 0;
 
   const overlays = new THREE.Group();
   overlays.name = 'overlays';
@@ -114,33 +185,45 @@ async function start() {
   const seaBytes = data.sea.ok ? data.sea.value : undefined;
   const sea = createSea(seaBytes, data.height, data.grid);
   scene.add(sea);
-
-  // Start at 0 m flood so Subic Bay & Olongapo are crystal clear; sea cells are masked out when raised.
-  const flood = createFloodPlane(0, seaBytes, data.grid);
-  scene.add(flood);
+  const rivers = createRivers(ground, data.water);
+  scene.add(rivers);
+  const riverMesh = riverSurface(rivers);
+  let stormShowing = false;
+  // While a storm shows, the flood draws the rivers itself, at the height the storm gives them.
+  const showRivers = () => {
+    rivers.visible = sea.visible && !stormShowing;
+  };
 
   let fogEnabled = true;
-  let orthoEnabled = true;
-  let loadedOrtho: LoadedOrtho | undefined;
   let postEnabled = true;
   let aoEnabled = false;
+  let flood: FloodView | undefined;
 
   const syncAtmosphereConsumers = () => {
     updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
+    if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
+    landmarkRuntime?.setNightFactor(atmosphere.state.lighting.nightFactor);
+    // Storm clouds darken the day a little, but not enough to switch the street lamps on.
+    const lampsOn = THREE.MathUtils.smoothstep(atmosphere.state.lighting.nightFactor, 0.35, 0.85);
+    setRoadsWeather(roads, { wet: roadWetness, night: lampsOn });
+    roadside?.setNight(lampsOn);
+    flood?.syncAtmosphere(atmosphere.state, fogEnabled);
+    plants?.setSun(...atmosphere.state.lighting.keyLightDirection);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
   syncAtmosphereConsumers();
 
   const layerStatus: Record<string, string> = {
-    terrain: 'loaded',
+    terrain: data.groundError ? `error (30 m only: ${data.groundError})` : 'loaded',
     landcover: data.landcover.ok ? 'loaded' : `missing (${data.landcover.error})`,
-    ortho: 'loading',
     sea: data.sea.ok ? 'loaded' : `missing (${data.sea.error})`,
     buildings: 'loading',
+    landmarks: 'loading',
     vegetation: 'loading',
     roads: 'loading',
     overlays: 'loading',
+    flood: 'loading',
   };
   let lastActivityMs = performance.now();
   const noteActivity = () => {
@@ -156,15 +239,18 @@ async function start() {
   let loadsInFlight = 0;
   const loadLayer = <T>(name: OptionalLayer, loader: () => Promise<T>, apply: (value: T) => void): void => {
     loadsInFlight += 1;
+    loadingNote.waitFor(name);
     const task = Promise.resolve()
       .then(loader)
       .then((value) => {
         apply(value);
         requestShadowUpdate();
         layerStatus[name] = 'loaded';
+        loadingNote.done(name);
       })
       .catch((error: unknown) => {
         layerStatus[name] = `missing (${errorMessage(error)})`;
+        loadingNote.done(name);
         console.warn(`optional ${name} layer unavailable`, error);
       })
       .finally(() => {
@@ -184,10 +270,10 @@ async function start() {
   let previous = performance.now();
   let post: EffectComposer | undefined;
   try {
-    post = createPost(renderer, scene, camera, aoEnabled);
+    post = createPost(renderer, scene, camera, aoEnabled, quality.multisample);
   } catch (error) {
     postEnabled = false;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = THREE.AgXToneMapping;
     console.warn('post-processing unavailable', error);
   }
 
@@ -206,45 +292,76 @@ async function start() {
   const idle = async () => {
     await Promise.allSettled(pendingLoads);
     await waitFrames(30);
+    if (buildingDetails?.settled !== false) return;
+    buildingDetails.update(camera, Infinity);
+    await waitFrames(2);
   };
   const target = new THREE.Vector3();
-  const setView = async (name: string) => {
-    const view = VIEWS[name as keyof typeof VIEWS];
-    if (!view) throw new Error(`Unknown view: ${name}`);
-    const pose = applyView(camera, view, sample(0, 0));
-    target.set(...pose);
+  /** An upright phone sees a narrow strip, so step back to fit the same streets. */
+  const fitView = (view: ViewSpec): ViewSpec => ({ ...view, distance: view.distance * Math.min(1.6, Math.max(1, 1.1 / camera.aspect)) });
+  /** Ground under the point looked at in the last frame, so that street views follow it up and down. */
+  let groundBelowTarget = Number.NaN;
+  /** Look at a view at once, without a flight. */
+  const jumpTo = (view: ViewSpec, targetY: number) => {
+    target.set(...applyView(camera, fitView(view), targetY));
+    // A jump is no walk: do not add the height between the old place and the new one.
+    groundBelowTarget = Number.NaN;
     controls.target.copy(target);
     controls.update();
     const dist = camera.position.distanceTo(target);
     atmosphere.updateForCamera(controls.target, dist);
     if (post) setPostDistance(post, dist);
+  };
+  const setView = async (name: string) => {
+    const landmark = landmarkRuntime?.views.get(name as LandmarkId);
+    const view = landmark?.view ?? VIEWS[name as keyof typeof VIEWS];
+    if (!view) throw new Error(`Unknown view: ${name}`);
+    jumpTo(view, landmark?.targetY ?? sample(0, 0));
     await idle();
   };
 
+  // A smooth move to a new view, stopped as soon as the person takes over.
+  let flight: { startMs: number; from: THREE.Vector3; fromTarget: THREE.Vector3; to: THREE.Vector3; toTarget: THREE.Vector3 } | undefined;
+  const flyTo = (view: ViewSpec) => {
+    const [x, , z] = lngLatToScene(view.target);
+    const pose = viewToCamera(view, sample(x, z));
+    flight = {
+      startMs: performance.now(), from: camera.position.clone(), fromTarget: controls.target.clone(),
+      to: new THREE.Vector3(...pose.position), toTarget: new THREE.Vector3(...pose.target),
+    };
+    noteActivity();
+  };
+  const continueFlight = () => {
+    if (!flight) return;
+    const share = Math.min(1, (performance.now() - flight.startMs) / FLIGHT_MS);
+    const eased = share * share * (3 - 2 * share);
+    camera.position.lerpVectors(flight.from, flight.to, eased);
+    controls.target.lerpVectors(flight.fromTarget, flight.toTarget, eased);
+    noteActivity();
+    if (share >= 1) flight = undefined;
+  };
+  controls.addEventListener('start', () => { flight = undefined; });
+
   // Start on a dramatic oblique overview of Olongapo & Subic Bay
-  const startPose = applyView(camera, VIEWS.oblique, sample(0, 0));
-  target.set(...startPose);
-  controls.target.copy(target);
-  controls.update();
-  atmosphere.updateForCamera(controls.target, camera.position.distanceTo(target));
+  jumpTo(VIEWS.oblique, sample(0, 0));
 
-  const loading = document.getElementById('loading');
-  if (loading) loading.remove();
+  loadingNote.sceneReady();
 
-  installHud({
+  const hud = installHud({
     renderer,
     camera,
     target: controls.target,
     frameTimes: () => readoutFrames,
     idle: () => !fullSpeed,
-    instances: () => vegetationRuntime.meshes.reduce((sum, mesh) => sum + mesh.count, 0),
+    instances: () => plants?.drawn() ?? 0,
     terrain,
     sea,
     buildings,
-    vegetation: vegetation.group,
+    landmarks,
+    landmarkNames,
+    vegetation,
     roads,
     overlays,
-    flood,
     postProcessingEnabled: Boolean(post),
     aoEnabled,
     initialHours,
@@ -255,13 +372,13 @@ async function start() {
       fogEnabled = enabled;
       atmosphere.setFogEnabled(enabled);
       updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
+      if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
+      flood?.syncAtmosphere(atmosphere.state, fogEnabled);
     },
-    onOrtho: (enabled) => {
-      orthoEnabled = enabled;
-      setTerrainOrthoEnabled(terrain, enabled);
-      setBuildingsOrthoEnabled(buildings, enabled);
+    onLayerToggle: () => {
+      showRivers();
+      requestShadowUpdate();
     },
-    onLayerToggle: requestShadowUpdate,
     onShadows: (enabled) => {
       renderer.shadowMap.enabled = enabled;
       atmosphere.setShadowsEnabled(enabled);
@@ -269,7 +386,7 @@ async function start() {
     },
     onPostProcessing: (enabled) => {
       postEnabled = enabled && Boolean(post);
-      renderer.toneMapping = postEnabled ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+      renderer.toneMapping = postEnabled ? THREE.NoToneMapping : THREE.AgXToneMapping;
     },
     onAo: (enabled) => {
       aoEnabled = enabled;
@@ -290,67 +407,121 @@ async function start() {
     },
   });
 
-  // Load high-res satellite ortho, vegetation, batched buildings, roads, and overlays independently
-  loadLayer('ortho', loadOrthoImagery, (loaded) => {
-    loadedOrtho = loaded;
-    applyTerrainOrtho(terrain, loaded);
-    setTerrainOrthoEnabled(terrain, orthoEnabled);
-    applyBuildingsOrtho(buildings, loaded);
-    setBuildingsOrthoEnabled(buildings, orthoEnabled);
+  const stormParam = params.get('storm');
+  const stormHour = Number(params.get('stormHour') ?? Number.NaN);
+  flood = installFlood({
+    scene,
+    camera,
+    ground,
+    seaMask: seaBytes,
+    sea,
+    setStorm: (sky) => {
+      atmosphere.setStorm(sky);
+      // Streets shine in any real rain, and stay damp under storm cloud.
+      roadWetness = Math.max(Math.min(1, sky.rainMmPerHour / 5), 0.45 * sky.overcast);
+      plants?.setWind(1 + 3 * sky.overcast);
+      syncAtmosphereConsumers();
+    },
+    setClock: (hours, dayOfYear) => {
+      useLiveTime = false;
+      hud?.setClock(hours);
+      atmosphere.setTime(hours, dayOfYear);
+      syncAtmosphereConsumers();
+    },
+    goTo: flyTo,
+    noteActivity,
+    rainDrops: quality.rainDrops,
+    onActive: (active) => {
+      stormShowing = active;
+      landmarkNames.visible = !active && namesWanted;
+      showRivers();
+    },
+    keepClock: Number.isFinite(parsedHour) || capture,
+    open: {
+      storm: stormParam ?? undefined,
+      hour: Number.isFinite(stormHour) ? stormHour : undefined,
+      depthColours: params.get('depth') === '1',
+    },
   });
+  flood.syncAtmosphere(atmosphere.state, fogEnabled);
+  const floodReady = flood.ready;
+  loadLayer('flood', () => floodReady, noteActivity);
+
+  // Load vegetation, batched buildings, roads, and overlays independently
   loadLayer(
     'vegetation',
     async () => {
-      const loaded = await loadVegetation();
-      return buildVegetation(loaded.tiles, loaded.instances, data.grid, data.height);
+      const [raw, site] = await Promise.all([
+        loadVegetation(),
+        loadSite(ground, data.landcover.ok ? data.landcover.value : undefined, data.sea.ok ? data.sea.value : undefined, roadIndex),
+      ]);
+      const planting = await settleTrees(raw.tiles, raw.instances, site, { gardens: true, fillWithinM: quality.plants.fillForestM });
+      return buildVegetation(renderer, planting, site, quality.plants, capture);
     },
     (loaded) => {
-      moveChildren(vegetation.group, loaded.group);
-      vegetationRuntime = loaded;
+      vegetation.add(loaded.group);
+      plants = loaded;
+      plants.setSun(...atmosphere.state.lighting.keyLightDirection);
     },
   );
-  loadLayer('buildings', loadBuildings, (loaded) => {
+  loadLayer('buildings', () => loadBuildings({
+    ground: sample, hiddenIds: LANDMARK_OSM_IDS, simple: quality.simpleBuildings, roads: roadIndex,
+    water: (x, z) => (sample(x, z) < 0 ? 255 : ground.channelAt(x, z)),
+    detail: quality.buildingDetail && { range: quality.buildingDetail, onMesh: dropMeshCopies },
+  }), (loaded) => {
+    if (quality.dropMeshCopies) dropMeshCopies(loaded);
+    buildingDetails = detailsOf(loaded);
     buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
     moveChildren(buildings, loaded);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
-    if (loadedOrtho) {
-      applyBuildingsOrtho(buildings, loadedOrtho);
-      setBuildingsOrthoEnabled(buildings, orthoEnabled);
-    }
+    layerStatus['building heights'] = describeHeights(loaded);
   });
-  loadLayer('roads', () => createRoads(sample, data.grid), (loaded) => roads.add(loaded));
+  loadLayer('landmarks', () => loadLandmarks(sample, !quality.simpleBuildings), (loaded) => {
+    landmarkRuntime = loaded;
+    moveChildren(landmarks, loaded.models);
+    landmarkNames.set(loaded.names);
+    loaded.setNightFactor(atmosphere.state.lighting.nightFactor);
+    setLandmarkChoices([...loaded.views].map(([id, { name }]) => ({ id, name })));
+  });
+  loadLayer(
+    'roads',
+    async () => {
+      if (roadLines.error) throw roadLines.error;
+      const landcover = data.landcover.ok ? data.landcover.value : undefined;
+      // The roads must also load when the list of landmarks does not.
+      const [occupied, clearings, piers] = await Promise.all([
+        loadOccupied(),
+        loadLandmarkSites().then(landmarkClearings, () => []),
+        loadPiers(ground, roadLines.lines),
+      ]);
+      return {
+        surface: createRoads(roadLines.lines, roadIndex, ground, landcover, { ...quality.roads, occupied }),
+        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, { ...quality.roadside, occupied, clearings }),
+        piers,
+      };
+    },
+    ({ surface, furniture, piers }) => {
+      if (quality.dropMeshCopies) [surface, piers].forEach(dropMeshCopies);
+      roads.userData.roadMaterial = surface.userData.roadMaterial;
+      roads.add(surface, furniture.group, piers);
+      roadside = furniture;
+      syncAtmosphereConsumers();
+    },
+  );
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
-  const updateVegetation = () => {
-    const total = vegetationRuntime.update(camera);
-    if (total <= MAX_VISIBLE_TREE_INSTANCES) return total;
-    const scale = MAX_VISIBLE_TREE_INSTANCES / total;
-    let visible = 0;
-    for (const mesh of vegetationRuntime.meshes) {
-      mesh.count = Math.floor(mesh.count * scale);
-      visible += mesh.count;
-    }
-    return visible;
-  };
-
-  // Tree shadows follow the instance counts, which change with distance, frustum culling, and the cap.
-  const shadowTreeCounts: number[] = [];
-  const requestShadowUpdateForTrees = () => {
-    if (!vegetation.group.visible) return;
-    let changed = false;
-    vegetationRuntime.meshes.forEach((mesh, index) => {
-      if (!mesh.castShadow || shadowTreeCounts[index] === mesh.count) return;
-      shadowTreeCounts[index] = mesh.count;
-      changed = true;
-    });
-    if (changed) requestShadowUpdate();
-  };
-
+  let roadsideShadowsStale = false;
+  const governor = quality.adaptResolution && !capture ? new ResolutionGovernor(pixelRatio) : undefined;
+  const restingCamera = new THREE.Vector3(Number.NaN, 0, 0);
+  let cameraMovedMs = Number.NEGATIVE_INFINITY;
+  let detailShadowMs = Number.NEGATIVE_INFINITY;
+  // Nearby trees change as the view moves, and their shadows follow when they may.
+  let treeShadowsWait = false;
   let lastLiveSyncMs = performance.now();
   const render = (now: number) => {
     // Captures and measurements always run at full speed.
     const wantFullSpeed =
-      capture || measuring > 0 || loadsInFlight > 0 || performance.now() - lastActivityMs < IDLE_AFTER_MS;
+      capture || measuring > 0 || loadsInFlight > 0 || buildingDetails?.settled === false || performance.now() - lastActivityMs < IDLE_AFTER_MS;
     if (wantFullSpeed !== fullSpeed) {
       fullSpeed = wantFullSpeed;
       readoutFrames = [];
@@ -364,6 +535,11 @@ async function start() {
     previous = now;
     if (dt > 0 && intervalValid) {
       if (fullSpeed) frames.push(dt);
+      const lower = fullSpeed && loadsInFlight === 0 ? governor?.frame(dt) : undefined;
+      if (lower !== undefined) {
+        renderer.setPixelRatio(lower);
+        post?.setSize(innerWidth, innerHeight);
+      }
       readoutFrames.push(dt);
       if (readoutFrames.length > READOUT_FRAMES) readoutFrames.shift();
     }
@@ -382,25 +558,54 @@ async function start() {
       syncAtmosphereConsumers();
     }
 
+    continueFlight();
     controls.update();
-    updateVegetation();
-    requestShadowUpdateForTrees();
+    const below = !flight && camera.position.distanceTo(controls.target) < STREET_M ? sample(controls.target.x, controls.target.z) : Number.NaN;
+    const shift = groundShift(controls.target.y, below, groundBelowTarget);
+    controls.target.y += shift;
+    camera.position.y += shift;
+    groundBelowTarget = below;
+    if (vegetation.visible && plants?.update(camera, now)) treeShadowsWait = true;
+    // Rounding in the controls moves the camera by billionths of a meter even at rest.
+    if (!(restingCamera.distanceToSquared(camera.position) < 1e-6)) {
+      restingCamera.copy(camera.position);
+      cameraMovedMs = now;
+    }
+    const shadowsMayMove = quality.shadowsWhileMoving || now - cameraMovedMs > SHADOW_REST_MS;
+    if (roads.visible && roadside && (capture ? roadside.settle(camera) : roadside.update(camera))) roadsideShadowsStale = true;
+    if (shadowsMayMove && (treeShadowsWait || roadsideShadowsStale)) {
+      treeShadowsWait = false;
+      roadsideShadowsStale = false;
+      requestShadowUpdate();
+    }
+    landmarkNames.update(camera, innerWidth, innerHeight);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
     if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0003;
+    if (riverMesh) riverMesh.material.uniforms.uTime.value = now * 0.001;
 
     const clamped = clampAboveTerrain([camera.position.x, camera.position.y, camera.position.z], sample);
     camera.position.set(...clamped);
     const above = Math.max(0.5, camera.position.y - sample(camera.position.x, camera.position.z));
-    camera.near = THREE.MathUtils.clamp(0.05 * above, 0.5, 50);
+    camera.near = THREE.MathUtils.clamp(0.05 * above, 0.2, 50);
     camera.updateProjectionMatrix();
 
+    // Pictures must be complete, so captures wait for the details.
+    buildingDetails?.update(camera, capture ? Infinity : undefined);
+    if (buildingDetails?.shadowsStale && shadowsMayMove && (buildingDetails.settled || now - detailShadowMs > DETAIL_SHADOW_MS)) {
+      buildingDetails.shadowsStale = false;
+      detailShadowMs = now;
+      requestShadowUpdate();
+    }
+
     const dist = camera.position.distanceTo(controls.target);
-    atmosphere.updateForCamera(controls.target, dist);
+    if (shadowsMayMove) atmosphere.updateForCamera(controls.target, dist);
+    flood?.update(now);
 
     renderer.info.reset();
     if (post && postEnabled) {
       setPostDistance(post, dist);
+      setPostNight(post, atmosphere.state.lighting.nightFactor);
       post.render();
     } else {
       renderer.render(scene, camera);
@@ -411,8 +616,13 @@ async function start() {
 
   const api = {
     ready: idle(),
-    views: () => Object.keys(VIEWS),
+    views: () => [...Object.keys(VIEWS), ...(landmarkRuntime?.views.keys() ?? [])],
     setView,
+    look: (view: ViewSpec) => {
+      const [x, , z] = lngLatToScene(view.target);
+      jumpTo(view, sample(x, z));
+      noteActivity();
+    },
     idle,
     measure: async (ms: number): Promise<FrameMetrics> => {
       const startIdx = frames.length;
@@ -427,11 +637,12 @@ async function start() {
         ...summary,
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
-        instances: vegetationRuntime.meshes.reduce((sum, mesh) => sum + mesh.count, 0),
+        instances: plants?.drawn() ?? 0,
       };
     },
   };
   installVisualCheck(api);
+  if (import.meta.env.DEV) Object.assign(window, { __goTo: flyTo });
 
   addEventListener('resize', () => {
     noteActivity(); // resizing clears the canvas, so draw again on the next tick
@@ -444,6 +655,6 @@ async function start() {
 
 start().catch((error) => {
   const loading = document.getElementById('loading');
-  if (loading) loading.textContent = `Unable to load terrain: ${errorMessage(error)}`;
+  if (loading) loading.textContent = `The city could not be loaded: ${errorMessage(error)}`;
   console.error(error);
 });

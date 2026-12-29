@@ -7,8 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:web": "tsc --noEmit && vite build --config vite.web.config.ts && tsx scripts/pack-web-data.ts",
     "test": "vitest run",
     "calibrate": "tsx scripts/calibrate.ts",
+    "simulate": "tsx scripts/simulate.ts",
     "visual:reference": "node scripts/visual-check/reference.mjs",
     "visual:capture": "node scripts/visual-check/capture.mjs",
     "visual:compare": "node scripts/visual-check/compare.mjs",

@@ -15,12 +15,12 @@ export interface HudOptions {
   terrain: THREE.Object3D;
   sea: THREE.Object3D;
   buildings: THREE.Object3D;
+  landmarks: THREE.Object3D;
+  landmarkNames: { visible: boolean };
   vegetation: THREE.Object3D;
   roads: THREE.Object3D;
   overlays: THREE.Object3D;
-  flood: THREE.Mesh;
   onFog: (enabled: boolean) => void;
-  onOrtho?: (enabled: boolean) => void;
   onLayerToggle?: () => void;
   onShadows?: (enabled: boolean) => void;
   onPostProcessing?: (enabled: boolean) => void;
@@ -48,14 +48,28 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
 }
 
-export function installHud(options: HudOptions): void {
+/** Fill the landmark menu once the landmarks have loaded. */
+export function setLandmarkChoices(choices: Array<{ id: string; name: string }>): void {
+  const select = document.getElementById('hud-landmarks') as HTMLSelectElement | null;
+  if (!select) return;
+  for (const { id, name } of choices) select.add(new Option(name, id));
+  select.disabled = choices.length === 0;
+}
+
+export interface Hud {
+  /** Show a clock time that something else has set. */
+  setClock: (hours: number) => void;
+}
+
+export function installHud(options: HudOptions): Hud | undefined {
   const el = document.getElementById('hud');
-  if (!el) return;
+  if (!el) return undefined;
 
   const toggles: Array<{ name: string; checked: boolean; disabled?: boolean; label?: string }> = [
     { name: 'terrain', checked: true },
-    { name: 'ortho', checked: true, label: 'satellite ortho' },
     { name: 'buildings', checked: true },
+    { name: 'landmarks', checked: true },
+    { name: 'landmark names', checked: options.landmarkNames.visible },
     { name: 'vegetation', checked: true },
     { name: 'roads', checked: true },
     { name: 'sea', checked: true },
@@ -69,12 +83,11 @@ export function installHud(options: HudOptions): void {
   // Keep technical stream/basin overlay hidden by default for a clean photorealistic render
   options.overlays.visible = false;
 
-  const initialFlood = THREE.MathUtils.clamp(options.flood.position.y, 0, 15);
   const initialHours = options.initialHours ?? 16.5;
   const initialLive = options.initialLiveTime ?? true;
 
   el.innerHTML = `
-    <div class="hud-title">FLOODTRACE · OLONGAPO 3D</div>
+    <button type="button" class="hud-title" aria-expanded="true">FLOODTRACE · OLONGAPO 3D</button>
     <div id="hud-metrics"></div>
     <div id="hud-view"></div>
     <div id="hud-time-readout" style="margin-top:5px;color:#f3c08b"></div>
@@ -89,6 +102,7 @@ export function installHud(options: HudOptions): void {
       <button type="button" data-view-preset="overview">Overview</button>
       <button type="button" data-view-preset="oblique">Oblique</button>
       <button type="button" data-view-preset="close">Street</button>
+      <select id="hud-landmarks" aria-label="Go to a landmark" disabled><option value="">Go to landmark…</option></select>
     </div>
     <div id="hud-layers" style="margin-top:6px;color:#d7d0c2"></div>
     <div class="hud-toggles">${toggles
@@ -97,13 +111,23 @@ export function installHud(options: HudOptions): void {
           `<label><input type="checkbox" data-toggle="${t.name}" ${t.checked ? 'checked' : ''} ${t.disabled ? 'disabled' : ''}> ${t.label ?? t.name}</label>`,
       )
       .join('')}</div>
-    <label style="display:block;margin-top:7px;color:#d7d0c2">flood level <input id="flood-depth" type="range" min="0" max="15" step="0.1" value="${initialFlood}"> <output id="flood-value">${initialFlood.toFixed(1)} m</output></label>
   `;
 
-  const targetFor = (name: string): THREE.Object3D | undefined =>
+  // Tapping the title folds the panel away. It starts folded on small screens, where it would cover the city.
+  const title = el.querySelector('.hud-title') as HTMLButtonElement;
+  const setFolded = (folded: boolean) => {
+    el.classList.toggle('folded', folded);
+    title.setAttribute('aria-expanded', String(!folded));
+  };
+  title.addEventListener('click', () => setFolded(!el.classList.contains('folded')));
+  setFolded(matchMedia('(max-width: 899px), (max-height: 699px)').matches);
+
+  const targetFor = (name: string): { visible: boolean } | undefined =>
     ({
       terrain: options.terrain,
       buildings: options.buildings,
+      landmarks: options.landmarks,
+      'landmark names': options.landmarkNames,
       vegetation: options.vegetation,
       roads: options.roads,
       sea: options.sea,
@@ -119,7 +143,6 @@ export function installHud(options: HudOptions): void {
         options.onLayerToggle?.();
       }
       if (t.name === 'fog') options.onFog(checked);
-      if (t.name === 'ortho') options.onOrtho?.(checked);
       if (t.name === 'shadows') options.onShadows?.(checked);
       if (t.name === 'post-processing') options.onPostProcessing?.(checked);
       if (t.name === 'AO') options.onAo?.(checked);
@@ -150,13 +173,11 @@ export function installHud(options: HudOptions): void {
     });
   }
 
-  const floodInput = el.querySelector('#flood-depth') as HTMLInputElement;
-  const floodValue = el.querySelector('#flood-value') as HTMLOutputElement;
-  floodInput.addEventListener('input', () => {
-    const value = Number(floodInput.value);
-    options.flood.position.y = value;
-    options.flood.visible = value > 0;
-    floodValue.value = `${value.toFixed(1)} m`;
+  const landmarkSelect = el.querySelector('#hud-landmarks') as HTMLSelectElement;
+  landmarkSelect.addEventListener('change', () => {
+    if (landmarkSelect.value) options.onSelectView?.(landmarkSelect.value);
+    // Back to the prompt, so the same landmark can be chosen again after moving away.
+    landmarkSelect.value = '';
   });
 
   const metrics = el.querySelector('#hud-metrics') as HTMLElement;
@@ -197,4 +218,10 @@ export function installHud(options: HudOptions): void {
     requestAnimationFrame(update);
   };
   update();
+  return {
+    setClock: (hours) => {
+      timeLiveInput.checked = false;
+      timeSlider.value = hours.toFixed(2);
+    },
+  };
 }

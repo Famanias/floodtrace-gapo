@@ -1,0 +1,111 @@
+{
+  "id": "cloudburst-2025",
+  "name": "17 June 2025 cloudburst",
+  "location": "Olongapo City, Zambales",
+  "utcOffsetSeconds": 28800,
+  "start": "2025-06-17T14:00+08:00",
+  "hours": 10,
+  "weather": {
+    "time": [
+      "2025-06-17T14:00+08:00",
+      "2025-06-17T15:00+08:00",
+      "2025-06-17T16:00+08:00",
+      "2025-06-17T17:00+08:00",
+      "2025-06-17T18:00+08:00",
+      "2025-06-17T19:00+08:00",
+      "2025-06-17T20:00+08:00",
+      "2025-06-17T21:00+08:00",
+      "2025-06-17T22:00+08:00",
+      "2025-06-17T23:00+08:00"
+    ],
+    "rainfallMm": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      60,
+      44.7,
+      3,
+      1,
+      0
+    ],
+    "temperatureC": [
+      28.9,
+      28.6,
+      26.7,
+      26.8,
+      26.3,
+      26.3,
+      26.3,
+      26.1,
+      25.7,
+      25.8
+    ],
+    "humidityPct": [
+      76.4,
+      78.7,
+      85.6,
+      84.9,
+      86.4,
+      87.3,
+      87.8,
+      88.3,
+      91.1,
+      89.8
+    ],
+    "windKph": [
+      3.6,
+      0.8,
+      3.0,
+      3.5,
+      6.2,
+      5.2,
+      5.1,
+      5.0,
+      5.2,
+      5.2
+    ],
+    "windDirDeg": [
+      171.5,
+      59.9,
+      46.4,
+      36.6,
+      28.5,
+      54.1,
+      72.7,
+      67.3,
+      71.2,
+      67.9
+    ]
+  },
+  "tide": {
+    "source": "harmonic",
+    "valuesMsl": [
+      0.4691,
+      0.3964,
+      0.277,
+      0.1273,
+      -0.031,
+      -0.1751,
+      -0.2861,
+      -0.3522,
+      -0.3707,
+      -0.3479
+    ]
+  },
+  "wetGround": false,
+  "authoredEvents": [],
+  "sources": [
+    {
+      "name": "GMA Regional TV: sudden flood after two hours of rain",
+      "url": "https://www.gmanetwork.com/regionaltv/news/108682/sudden-flood-hits-parts-of-central-luzon/story/",
+      "retrieved": "2026-12-29"
+    },
+    {
+      "name": "ERA5 hourly pattern and wind, Copernicus Climate Change Service",
+      "url": "https://doi.org/10.24381/cds.adbb2d47",
+      "retrieved": "2026-12-29"
+    }
+  ]
+}

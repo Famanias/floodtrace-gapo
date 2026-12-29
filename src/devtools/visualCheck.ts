@@ -1,3 +1,5 @@
+import type { ViewSpec } from '../geo/view';
+
 export interface FrameMetrics {
   fpsAvg: number;
   fpsP5: number;
@@ -11,6 +13,8 @@ export interface VisualCheckApi {
   ready: Promise<void>;
   views(): string[];
   setView(name: string): Promise<void>;
+  /** Look at any place at once, without waiting for it to load. */
+  look?(view: ViewSpec): void;
   idle(): Promise<void>;
   measure(ms: number): Promise<FrameMetrics>;
 }
