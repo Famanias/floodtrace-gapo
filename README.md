@@ -84,6 +84,8 @@ Each source has its own terms:
 | Data | Source | License or notice |
 |---|---|---|
 | Buildings, roads, waterways, places | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | ODbL 1.0 |
+| Extra building footprints | [Overture Maps](https://docs.overturemaps.org/attribution), from Google Open Buildings and Microsoft Global ML Building Footprints | ODbL 1.0; Google data CC BY 4.0 |
+| Presence and height of those extra buildings, landmark heights | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/) | CC BY 4.0 |
 | Terrain height | Copernicus DEM GLO-30 | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved |
 | Land cover | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | CC BY 4.0 |
 | Barangay boundaries | PSA/NAMRIA via OCHA HDX COD-AB | CC BY-IGO |
