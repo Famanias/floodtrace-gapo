@@ -473,6 +473,7 @@ export function createRiverWalls(runs: WallRun[], materials?: WallMaterials): TH
     if (stone) {
       add(sweepProfile(stations, stoneFace, 4), materials.stone);
       for (const part of closed) add(sweepProfile(part, ({ top }) => [[-0.05, top - 0.12], [-0.05, top + 0.22], [0.8, top + 0.22], [0.8, top]], 3), materials.plain);
+      for (const part of open) add(sweepProfile(part, ({ top }) => [[0, top], [0.8, top + 0.05]], 3), materials.plain);
       cutEnds(-0.05, 0.8, 0.22);
     } else if (run.kind === 'slabs') {
       add(sweepProfile(stations, slabsFace, 12), materials.slabs);
