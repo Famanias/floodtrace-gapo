@@ -7,7 +7,7 @@
       120.272246,
       14.827308
     ],
-    "areaKm2": 89.4321,
+    "areaKm2": 89.4195,
     "curveNumber": 72.31,
     "touchesEdge": false
   },
@@ -16,11 +16,11 @@
     "id": "santa-rita",
     "name": "Santa Rita River",
     "outletLngLat": [
-      120.307168,
-      14.86403
+      120.290402,
+      14.845678
     ],
-    "areaKm2": 64.8486,
-    "curveNumber": 71.45,
+    "areaKm2": 72.162,
+    "curveNumber": 71.72,
     "touchesEdge": false
   },
   {
@@ -28,11 +28,11 @@
     "id": "mabayuan",
     "name": "Mabayuan River",
     "outletLngLat": [
-      120.305001,
-      14.903839
+      120.28619,
+      14.848338
     ],
-    "areaKm2": 2.3796,
-    "curveNumber": 71.41,
+    "areaKm2": 14.499,
+    "curveNumber": 73.15,
     "touchesEdge": false
   },
   {
@@ -40,11 +40,11 @@
     "id": "outlet-2",
     "name": "Matain River",
     "outletLngLat": [
-      120.30276,
-      14.927116
+      120.247707,
+      14.851402
     ],
-    "areaKm2": 3.0771,
-    "curveNumber": 70.23,
+    "areaKm2": 30.6261,
+    "curveNumber": 71.61,
     "touchesEdge": false
   }
 ]

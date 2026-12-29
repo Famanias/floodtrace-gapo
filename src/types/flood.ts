@@ -74,10 +74,10 @@ export interface BasinGeometry {
 export interface RatingCurve { a: number; b: number; h0: number }
 export interface Thresholds { monitor: number; alert: number; critical: number }
 export interface BasinCalibration {
-  lambda: number; kHours: number; baseflowM3s: number;
+  lambda: number; kHours: number; baseflowM3sPerKm2: number;
   rating: RatingCurve; thresholds: Thresholds; provisional: boolean;
 }
-export type BasinModel = BasinGeometry & BasinCalibration;
+export type BasinModel = BasinGeometry & BasinCalibration & { baseflowM3s: number };
 export interface HydroRaster {
   width: number; height: number; cellSize: number; hand: Float32Array;
   basin: Int8Array; tidalWeight: Float32Array; flowAngle: Float32Array; packed: Float32Array;

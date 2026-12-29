@@ -1,9 +1,14 @@
 import type { BasinCalibration, BasinGeometry, BasinId, BasinModel } from '../types/flood';
 
+export const KALAKLAN_AREA_KM2 = 89.4;
+/** Dry-weather flow per km² of upstream land: 2 m³/s for the whole Kalaklan, and less for each smaller river. */
+export const BASEFLOW_M3S_PER_KM2 = 2 / KALAKLAN_AREA_KM2;
+export const RESPONSE_HOURS_AT_KALAKLAN = 3;
+
 const calibration = (a: number): BasinCalibration => ({
   lambda: 0.2,
-  kHours: 3,
-  baseflowM3s: 2,
+  kHours: RESPONSE_HOURS_AT_KALAKLAN,
+  baseflowM3sPerKm2: BASEFLOW_M3S_PER_KM2,
   rating: { a, b: 1.6, h0: 0 },
   thresholds: { monitor: 1.8, alert: 2.6, critical: 3.5 },
   provisional: true,
@@ -27,6 +32,6 @@ export function buildBasinModels(
   return [...geometry].sort((a, b) => a.index - b.index).map((basin) => {
     const model = calibrations[basin.id];
     if (!model) throw new Error(`No calibration for basin "${basin.id}"`);
-    return { ...basin, ...model, rating: { ...model.rating }, thresholds: { ...model.thresholds } };
+    return { ...basin, ...model, baseflowM3s: model.baseflowM3sPerKm2 * basin.areaKm2, rating: { ...model.rating }, thresholds: { ...model.thresholds } };
   });
 }

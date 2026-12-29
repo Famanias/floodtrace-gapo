@@ -13,7 +13,7 @@ const weather: WeatherSeries = {
 const tide: TideSeries = { source: 'harmonic', valuesMsl: [0, 0, 0] };
 const basin: BasinModel = {
   index: 0, id: 'test', name: 'Test River', outletLngLat: [0, 0], areaKm2: 30, curveNumber: 80, touchesEdge: false,
-  lambda: 0.2, kHours: 2, baseflowM3s: 2,
+  lambda: 0.2, kHours: 2, baseflowM3sPerKm2: 2 / 30, baseflowM3s: 2,
   rating: { a: 10, b: 1.6, h0: 0 }, thresholds: { monitor: 1.8, alert: 2.6, critical: 3.5 }, provisional: true,
 };
 

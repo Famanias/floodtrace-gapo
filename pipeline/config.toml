@@ -26,6 +26,8 @@ tidal_reach_m = 2500.0
 tidal_max_elev_m = 6.0
 outlets_report_top_n = 12
 
+# Outlets are the river mouths. Santa Rita and Mabayuan sit just above the point where they join
+# to form the Kalaklan, far enough up that the outlet does not snap onto the larger river.
 [[basins]]
 id = "kalaklan"
 name = "Kalaklan River"
@@ -36,18 +38,18 @@ outlet_lonlat = [120.272246, 14.827308]
 id = "santa-rita"
 name = "Santa Rita River"
 waterway_name = "Santa Rita River"
-outlet_lonlat = [120.308560, 14.864047]
+outlet_lonlat = [120.291780, 14.846510]
 
 [[basins]]
 id = "mabayuan"
 name = "Mabayuan River"
 waterway_name = "Mabayuan River"
-outlet_lonlat = [120.305541, 14.905200]
+outlet_lonlat = [120.287570, 14.849710]
 
 [[basins]]
 id = "outlet-2"
 name = "Matain River"
-outlet_lonlat = [120.304140, 14.928216]
+outlet_lonlat = [120.247707, 14.851402]
 
 [event]
 id = "carina-2024"
