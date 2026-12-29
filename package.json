@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "calibrate": "tsx scripts/calibrate.ts",
+    "simulate": "tsx scripts/simulate.ts",
     "visual:reference": "node scripts/visual-check/reference.mjs",
     "visual:capture": "node scripts/visual-check/capture.mjs",
     "visual:compare": "node scripts/visual-check/compare.mjs",

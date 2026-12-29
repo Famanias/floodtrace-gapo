@@ -14,7 +14,7 @@ describe('replay assembly', () => {
     const assets = await loadReplayAssetsFromDisk('public/data', 'carina-2024');
     const start = performance.now();
     const replay = buildReplay(assets);
-    expect(replay.steps).toHaveLength(144);
+    expect(replay.steps).toHaveLength(132);
     expect(performance.now() - start).toBeLessThan(3000);
     const largest = [...replay.basins].sort((a, b) => b.areaKm2 - a.areaKm2)[0];
     const largestPeak = Math.max(...replay.steps.map((step) => step.basins[largest.id].stageM));

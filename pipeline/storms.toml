@@ -1,0 +1,75 @@
+# Storms rebuilt from recorded rain. ERA5 gives the hour-by-hour pattern, which is too weak and too smooth on its
+# own, so each recorded total rescales the hours it covers. Shorter windows win over longer ones.
+# Times are Philippine time. Every total comes from the sources listed with the storm.
+
+# ERA5 averages rain over about 28 km. Raising it to this power restores some of the peaks a gauge would see.
+sharpening = 1.4
+
+[[storms]]
+id = "monsoon-2013"
+name = "September 2013 monsoon flood"
+start = "2013-09-22T08:00"
+hours = 54
+totals = [
+  { from = "2013-09-22T08:00", to = "2013-09-24T08:00", mm = 503.3 },
+  { from = "2013-09-23T09:00", to = "2013-09-23T10:00", mm = 77.0 },
+  # Assumed, not recorded. Witnesses saw the water start to rise around 02:00 on the 23rd, so most rain fell after midnight.
+  { from = "2013-09-22T08:00", to = "2013-09-23T00:00", mm = 110.0 },
+]
+sources = [
+  { name = "Inquirer: 503.3 mm in 48 hours", url = "https://newsinfo.inquirer.net/494307/olongapo-stunned-by-record-floods" },
+]
+
+[[storms]]
+id = "carina-2024"
+name = "Typhoon Carina and the monsoon, July 2024"
+start = "2024-07-20T12:00"
+hours = 132
+totals = [
+  { from = "2024-07-19T00:00", to = "2024-07-25T00:00", mm = 593.2 },
+  { from = "2024-07-24T00:00", to = "2024-07-25T00:00", mm = 282.7 },
+  { from = "2024-07-24T07:00", to = "2024-07-24T08:00", mm = 22.5 },
+]
+sources = [
+  { name = "PAGASA preliminary report, Cubi Point station", url = "https://pubfiles.pagasa.dost.gov.ph/pagasaweb/files/tamss/weather/tcprelimsummary/PAGASA_Prelim_2024_CARINA_Rev.1.pdf" },
+  { name = "Inquirer: 15 to 30 mm in one hour", url = "https://newsinfo.inquirer.net/1964902/residents-near-olongapo-river-told-to-evacuate-due-to-heavy-rainfall/amp" },
+]
+
+[[storms]]
+id = "monsoon-2026-08-17"
+name = "17 August 2026 monsoon flood"
+start = "2026-08-16T18:00"
+hours = 36
+# No recorded total was found, so this one uses the average ratio of recorded to ERA5 rain in the other August 2026 storms.
+ratio_from = [
+  { from = "2026-08-05T00:00", to = "2026-08-11T00:00", mm = 741.0 },
+  { from = "2026-08-28T00:00", to = "2026-08-30T00:00", mm = 569.5 },
+]
+sources = [
+  { name = "Inquirer: 741 mm on 5 to 10 August", url = "https://newsinfo.inquirer.net/2281956/olongapo-gets-85-percent-of-expected-august-rain-in-just-6-days" },
+]
+
+[[storms]]
+id = "monsoon-2026-08-28"
+name = "28 August 2026 monsoon flood"
+start = "2026-08-27T18:00"
+hours = 54
+totals = [
+  { from = "2026-08-28T00:00", to = "2026-08-30T00:00", mm = 569.5 },
+]
+sources = [
+  { name = "Inquirer: 569.5 mm on 28 and 29 August", url = "https://newsinfo.inquirer.net/2296756/olongapo-city-under-state-of-calamity-due-to-severe-flooding" },
+]
+
+[[storms]]
+id = "cloudburst-2025"
+name = "17 June 2025 cloudburst"
+start = "2025-06-17T14:00"
+hours = 10
+# Three city stations recorded 142, 94.5 and 77.5 mm in two hours. The model uses their average over the whole river
+# basin. The report only says "last night", so the clock time is assumed.
+hourly = [0, 0, 0, 0, 1, 60, 44.7, 3, 1, 0]
+dry_ground = true
+sources = [
+  { name = "GMA Regional TV: sudden flood after two hours of rain", url = "https://www.gmanetwork.com/regionaltv/news/108682/sudden-flood-hits-parts-of-central-luzon/story/" },
+]
