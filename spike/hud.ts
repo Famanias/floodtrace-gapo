@@ -9,6 +9,8 @@ export interface HudOptions {
   camera: THREE.Camera;
   target: THREE.Vector3;
   frameTimes: () => number[];
+  /** True while the scene is deliberately rendering at the reduced idle rate. */
+  idle?: () => boolean;
   instances: () => number;
   terrain: THREE.Object3D;
   sea: THREE.Object3D;
@@ -168,8 +170,10 @@ export function installHud(options: HudOptions): void {
     // Throttle HUD DOM updates to ~10 Hz to avoid DOM churn on every rAF
     if (hudTick % 6 === 1) {
       const info = options.renderer.info;
-      const summary = summarizeFrameTimes(options.frameTimes().slice(-120));
-      metrics.textContent = `fps ${summary.fpsAvg.toFixed(1)} (P5 ${summary.fpsP5.toFixed(1)}) · draw ${info.render.calls} · tris ${info.render.triangles} · trees ${options.instances()}`;
+      const frameTimes = options.frameTimes().slice(-120);
+      const summary = summarizeFrameTimes(frameTimes);
+      const fps = frameTimes.length > 0 ? `${summary.fpsAvg.toFixed(1)} (P5 ${summary.fpsP5.toFixed(1)})` : '…';
+      metrics.textContent = `fps ${fps}${options.idle?.() ? ' idle, limited to 15' : ''} · draw ${info.render.calls} · tris ${info.render.triangles} · trees ${options.instances()}`;
       const v = cameraToView(
         [options.camera.position.x, options.camera.position.y, options.camera.position.z],
         [options.target.x, options.target.y, options.target.z],

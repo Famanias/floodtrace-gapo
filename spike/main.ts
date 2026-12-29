@@ -23,6 +23,12 @@ if (capture) document.body.classList.add('capture');
 
 // Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
 const MAX_VISIBLE_TREE_INSTANCES = 80_000;
+// After this long without input or loading, only the sea still moves, so render at a lower rate.
+const IDLE_AFTER_MS = 2_000;
+const IDLE_FRAME_MS = 1_000 / 15;
+// Accept a display tick that lands slightly early instead of waiting for the next one.
+const IDLE_FRAME_TOLERANCE_MS = 4;
+const READOUT_FRAMES = 120;
 const OPTIONAL_LAYERS = ['landcover', 'ortho', 'sea', 'buildings', 'vegetation', 'roads', 'overlays'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
@@ -135,8 +141,20 @@ async function start() {
     roads: 'loading',
     overlays: 'loading',
   };
+  let lastActivityMs = performance.now();
+  const noteActivity = () => {
+    lastActivityMs = performance.now();
+  };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'input', 'change']) {
+    addEventListener(type, noteActivity, { capture: true, passive: true });
+  }
+  // Covers damping and view changes made from code.
+  controls.addEventListener('change', noteActivity);
+
   const pendingLoads: Promise<void>[] = [];
+  let loadsInFlight = 0;
   const loadLayer = <T>(name: OptionalLayer, loader: () => Promise<T>, apply: (value: T) => void): void => {
+    loadsInFlight += 1;
     const task = Promise.resolve()
       .then(loader)
       .then((value) => {
@@ -147,11 +165,21 @@ async function start() {
       .catch((error: unknown) => {
         layerStatus[name] = `missing (${errorMessage(error)})`;
         console.warn(`optional ${name} layer unavailable`, error);
+      })
+      .finally(() => {
+        loadsInFlight -= 1;
+        noteActivity();
       });
     pendingLoads.push(task);
   };
 
+  // Full-speed frame times, used by measure(). Idle frames are left out so they cannot skew it.
   const frames: number[] = [];
+  // Recent frame times for the HUD, restarted whenever the pace changes so the two rates never mix.
+  let readoutFrames: number[] = [];
+  let measuring = 0;
+  let fullSpeed = true;
+  let intervalValid = true;
   let previous = performance.now();
   let post: EffectComposer | undefined;
   try {
@@ -206,7 +234,8 @@ async function start() {
     renderer,
     camera,
     target: controls.target,
-    frameTimes: () => frames,
+    frameTimes: () => readoutFrames,
+    idle: () => !fullSpeed,
     instances: () => vegetationRuntime.meshes.reduce((sum, mesh) => sum + mesh.count, 0),
     terrain,
     sea,
@@ -318,9 +347,26 @@ async function start() {
 
   let lastLiveSyncMs = performance.now();
   const render = (now: number) => {
+    // Captures and measurements always run at full speed.
+    const wantFullSpeed =
+      capture || measuring > 0 || loadsInFlight > 0 || performance.now() - lastActivityMs < IDLE_AFTER_MS;
+    if (wantFullSpeed !== fullSpeed) {
+      fullSpeed = wantFullSpeed;
+      readoutFrames = [];
+      intervalValid = false; // this interval is part idle, part full speed
+    }
     const dt = now - previous;
+    if (!fullSpeed && dt < IDLE_FRAME_MS - IDLE_FRAME_TOLERANCE_MS) {
+      requestAnimationFrame(render);
+      return;
+    }
     previous = now;
-    if (dt > 0) frames.push(dt);
+    if (dt > 0 && intervalValid) {
+      if (fullSpeed) frames.push(dt);
+      readoutFrames.push(dt);
+      if (readoutFrames.length > READOUT_FRAMES) readoutFrames.shift();
+    }
+    intervalValid = true;
 
     // Pause GPU work when tab is hidden so the system stays completely idle
     if (document.hidden) {
@@ -369,7 +415,12 @@ async function start() {
     idle,
     measure: async (ms: number): Promise<FrameMetrics> => {
       const startIdx = frames.length;
-      await new Promise((resolve) => setTimeout(resolve, ms));
+      measuring += 1;
+      try {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+      } finally {
+        measuring -= 1;
+      }
       const summary = summarizeFrameTimes(frames.slice(startIdx));
       return {
         ...summary,
@@ -382,6 +433,7 @@ async function start() {
   installVisualCheck(api);
 
   addEventListener('resize', () => {
+    noteActivity(); // resizing clears the canvas, so draw again on the next tick
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
