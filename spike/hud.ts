@@ -20,7 +20,6 @@ export interface HudOptions {
   vegetation: THREE.Object3D;
   roads: THREE.Object3D;
   overlays: THREE.Object3D;
-  flood: THREE.Mesh;
   onFog: (enabled: boolean) => void;
   onLayerToggle?: () => void;
   onShadows?: (enabled: boolean) => void;
@@ -57,9 +56,14 @@ export function setLandmarkChoices(choices: Array<{ id: string; name: string }>)
   select.disabled = choices.length === 0;
 }
 
-export function installHud(options: HudOptions): void {
+export interface Hud {
+  /** Show a clock time that something else has set. */
+  setClock: (hours: number) => void;
+}
+
+export function installHud(options: HudOptions): Hud | undefined {
   const el = document.getElementById('hud');
-  if (!el) return;
+  if (!el) return undefined;
 
   const toggles: Array<{ name: string; checked: boolean; disabled?: boolean; label?: string }> = [
     { name: 'terrain', checked: true },
@@ -79,12 +83,11 @@ export function installHud(options: HudOptions): void {
   // Keep technical stream/basin overlay hidden by default for a clean photorealistic render
   options.overlays.visible = false;
 
-  const initialFlood = THREE.MathUtils.clamp(options.flood.position.y, 0, 15);
   const initialHours = options.initialHours ?? 16.5;
   const initialLive = options.initialLiveTime ?? true;
 
   el.innerHTML = `
-    <div class="hud-title">FLOODTRACE · OLONGAPO 3D</div>
+    <button type="button" class="hud-title" aria-expanded="true">FLOODTRACE · OLONGAPO 3D</button>
     <div id="hud-metrics"></div>
     <div id="hud-view"></div>
     <div id="hud-time-readout" style="margin-top:5px;color:#f3c08b"></div>
@@ -108,8 +111,16 @@ export function installHud(options: HudOptions): void {
           `<label><input type="checkbox" data-toggle="${t.name}" ${t.checked ? 'checked' : ''} ${t.disabled ? 'disabled' : ''}> ${t.label ?? t.name}</label>`,
       )
       .join('')}</div>
-    <label style="display:block;margin-top:7px;color:#d7d0c2">flood level <input id="flood-depth" type="range" min="0" max="15" step="0.1" value="${initialFlood}"> <output id="flood-value">${initialFlood.toFixed(1)} m</output></label>
   `;
+
+  // Tapping the title folds the panel away. It starts folded on small screens, where it would cover the city.
+  const title = el.querySelector('.hud-title') as HTMLButtonElement;
+  const setFolded = (folded: boolean) => {
+    el.classList.toggle('folded', folded);
+    title.setAttribute('aria-expanded', String(!folded));
+  };
+  title.addEventListener('click', () => setFolded(!el.classList.contains('folded')));
+  setFolded(matchMedia('(max-width: 899px), (max-height: 699px)').matches);
 
   const targetFor = (name: string): { visible: boolean } | undefined =>
     ({
@@ -169,15 +180,6 @@ export function installHud(options: HudOptions): void {
     landmarkSelect.value = '';
   });
 
-  const floodInput = el.querySelector('#flood-depth') as HTMLInputElement;
-  const floodValue = el.querySelector('#flood-value') as HTMLOutputElement;
-  floodInput.addEventListener('input', () => {
-    const value = Number(floodInput.value);
-    options.flood.position.y = value;
-    options.flood.visible = value > 0;
-    floodValue.value = `${value.toFixed(1)} m`;
-  });
-
   const metrics = el.querySelector('#hud-metrics') as HTMLElement;
   const view = el.querySelector('#hud-view') as HTMLElement;
   const layers = el.querySelector('#hud-layers') as HTMLElement;
@@ -216,4 +218,10 @@ export function installHud(options: HudOptions): void {
     requestAnimationFrame(update);
   };
   update();
+  return {
+    setClock: (hours) => {
+      timeLiveInput.checked = false;
+      timeSlider.value = hours.toFixed(2);
+    },
+  };
 }

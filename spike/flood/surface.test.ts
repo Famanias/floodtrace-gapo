@@ -21,24 +21,39 @@ describe('flood water surface', () => {
   });
 
   it('draws the river below its bank and hides the water on dry streets', () => {
-    const { level } = waterLevels(mesh, cells, Int16Array.of(-150, 0, 0));
+    const level = waterLevels(mesh, cells, Int16Array.of(-150, 0, 0), 0);
     expect(level[0]).toBeCloseTo(0.5);
     expect(level[1]).toBeLessThanOrEqual(0.5);
     expect(level[2]).toBeLessThan(3);
   });
 
   it('runs a flood level into the next street without covering its ground', () => {
-    const { level } = waterLevels(mesh, cells, Int16Array.of(20, 120, 0));
+    const level = waterLevels(mesh, cells, Int16Array.of(20, 120, 0), 0);
     expect(level[1]).toBeCloseTo(2.2);
     expect(level[2]).toBeCloseTo(2.2);
-    const deep = waterLevels(mesh, cells, Int16Array.of(250, 350, 1));
-    expect(deep.level[2]).toBeCloseTo(2.96);
+    expect(waterLevels(mesh, cells, Int16Array.of(250, 350, 1), 0)[2]).toBeCloseTo(2.96);
+  });
+
+  it('leaves a thin sheet on a steep slope out of the flood', () => {
+    const slope: FloodCells = { cell: Int32Array.of(39, 40, 41), ground: Float32Array.of(2, 5, 8), kind: Uint8Array.of(CELL_LAND, CELL_LAND, CELL_LAND) };
+    const hillside = buildWaterMesh(slope, grid, heights);
+    expect(waterLevels(hillside, slope, Int16Array.of(0, 12, 0), 0)[1]).toBeLessThan(5);
+    expect(waterLevels(hillside, slope, Int16Array.of(0, 60, 0), 0)[1]).toBeCloseTo(5.6);
   });
 
   it('points the current from high water to low water', () => {
     const frame = Int16Array.of(100, 150, 0);
-    const flow = flowVectors(mesh, waterLevels(mesh, cells, frame), frame);
+    const flow = flowVectors(mesh, cells, waterLevels(mesh, cells, frame, 0), frame);
     expect(flow[0]).toBeGreaterThan(0);
     expect(flow[1]).toBe(0);
+  });
+
+  it('spreads thinning muddy water into the sea at tide level', () => {
+    const seaMask = new Uint8Array(81);
+    for (let row = 0; row < 9; row += 1) seaMask[row * 9] = 1;
+    const coast = buildWaterMesh(cells, grid, heights, seaMask);
+    const vertex = coast.sea.indexOf(1);
+    expect(coast.strength[vertex]).toBeLessThan(1);
+    expect(waterLevels(coast, cells, Int16Array.of(0, 0, 0), 0.4)[vertex]).toBeCloseTo(0.45);
   });
 });

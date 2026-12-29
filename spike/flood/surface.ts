@@ -1,6 +1,6 @@
 import type { GridInfo } from '../../src/geo/grid';
 import { cellCenterScene } from '../../src/geo/grid';
-import { CELL_LAND, type FloodCells } from '../../src/hydrology/floodRun';
+import { CELL_LAND, CELL_RIVER, type FloodCells } from '../../src/hydrology/floodRun';
 
 /** The water surface as a mesh: one vertex per 30 m cell, plus a margin so that water meets the ground cleanly. */
 export interface WaterMesh {
@@ -9,32 +9,39 @@ export interface WaterMesh {
   /** Scene x and z per vertex. */
   xz: Float32Array;
   ground: Float32Array;
-  /** 1 where the vertex lies in the sea, which has its own surface. */
+  /** 1 on land, falling to 0 away from the coast over the sea, where muddy water thins out into the bay. */
+  strength: Float32Array;
+  /** 1 where the vertex lies in the sea. */
   sea: Uint8Array;
+  /** 1 on ground too steep for a thin sheet of water to count as a flood. */
+  steep: Uint8Array;
   indices: Uint32Array;
-  /** Eight neighbours per vertex, -1 where there is none. East, west, south and north come first. */
+  /** Eight neighbours per vertex in NEIGHBOUR_STEPS order, -1 where there is none. */
   neighbours: Int32Array;
-}
-
-export interface WaterLevels {
-  /** Surface height per vertex. */
-  level: Float32Array;
-  /** 1 where water may be drawn, 0 where the vertex is far from any. */
-  wet: Float32Array;
 }
 
 /** Shallower water than this on land is wet ground, not a flood. */
 const MIN_DEPTH_CM = 3;
-const MARGIN_RINGS = 3;
+/** A thin sheet running down a slope steeper than this is runoff. Drawn as a flood it would look like a pond on a hillside. */
+const RUNOFF_DEPTH_CM = 25;
+const RUNOFF_SLOPE = 0.04;
+const LAND_MARGIN_RINGS = 3;
+const SEA_MARGIN_RINGS = 14;
+/** Row and column steps. East, south and south-east (0, 2 and 4) make the mesh triangles. */
 const NEIGHBOUR_STEPS: readonly (readonly [number, number])[] = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+/** Typical depth of a river that is level with its banks, used only to give the drawn current a speed. */
+const BANKFULL_M = 3;
+const ROUGHNESS = 0.05;
+const MAX_SPEED_MPS = 3;
 
 export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: ArrayLike<number>, seaMask?: Uint8Array): WaterMesh {
   const { width, height } = grid;
   const vertexOf = new Int32Array(width * height).fill(-1);
   const vertices = Array.from(cells.cell);
+  const ringOf = vertices.map(() => 0);
   vertices.forEach((cell, vertex) => { vertexOf[cell] = vertex; });
   let ringStart = 0;
-  for (let ring = 0; ring < MARGIN_RINGS; ring += 1) {
+  for (let ring = 1; ring <= SEA_MARGIN_RINGS; ring += 1) {
     const ringEnd = vertices.length;
     for (let vertex = ringStart; vertex < ringEnd; vertex += 1) {
       const row = Math.floor(vertices[vertex] / width);
@@ -42,9 +49,12 @@ export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: Array
       for (const [dr, dc] of NEIGHBOUR_STEPS) {
         const r = row + dr;
         const c = col + dc;
-        if (r < 0 || r >= height || c < 0 || c >= width || vertexOf[r * width + c] >= 0) continue;
-        vertexOf[r * width + c] = vertices.length;
-        vertices.push(r * width + c);
+        const cell = r * width + c;
+        if (r < 0 || r >= height || c < 0 || c >= width || vertexOf[cell] >= 0) continue;
+        if (ring > LAND_MARGIN_RINGS && !seaMask?.[cell]) continue;
+        vertexOf[cell] = vertices.length;
+        vertices.push(cell);
+        ringOf.push(ring);
       }
     }
     ringStart = ringEnd;
@@ -53,6 +63,7 @@ export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: Array
   const count = vertices.length;
   const xz = new Float32Array(count * 2);
   const ground = new Float32Array(count);
+  const strength = new Float32Array(count).fill(1);
   const sea = new Uint8Array(count);
   const neighbours = new Int32Array(count * 8).fill(-1);
   const indices: number[] = [];
@@ -62,8 +73,11 @@ export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: Array
     const [x, z] = cellCenterScene(grid, row, col);
     xz[vertex * 2] = x;
     xz[vertex * 2 + 1] = z;
-    ground[vertex] = vertex < cells.cell.length ? cells.ground[vertex] : heights[cell];
-    sea[vertex] = vertex >= cells.cell.length && seaMask?.[cell] ? 1 : 0;
+    ground[vertex] = ringOf[vertex] === 0 ? cells.ground[vertex] : heights[cell];
+    if (ringOf[vertex] > 0 && seaMask?.[cell]) {
+      sea[vertex] = 1;
+      strength[vertex] = (1 - ringOf[vertex] / SEA_MARGIN_RINGS) ** 1.5;
+    }
     NEIGHBOUR_STEPS.forEach(([dr, dc], step) => {
       const r = row + dr;
       const c = col + dc;
@@ -74,75 +88,92 @@ export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: Array
     const corner = neighbours[vertex * 8 + 4];
     if (east >= 0 && south >= 0 && corner >= 0) indices.push(vertex, south, east, east, south, corner);
   });
-  return { count, xz, ground, sea, indices: Uint32Array.from(indices), neighbours };
+  const steep = new Uint8Array(count);
+  for (let vertex = 0; vertex < cells.cell.length; vertex += 1) {
+    const drop = (one: number, two: number) => {
+      const a = neighbours[vertex * 8 + one];
+      const b = neighbours[vertex * 8 + two];
+      return a >= 0 && b >= 0 ? (ground[a] - ground[b]) / (2 * grid.cellSize) : 0;
+    };
+    if (Math.hypot(drop(0, 1), drop(2, 3)) > RUNOFF_SLOPE) steep[vertex] = 1;
+  }
+  return { count, xz, ground, strength, sea, steep, indices: Uint32Array.from(indices), neighbours };
 }
 
 /**
  * Turn one saved frame into surface heights. Water runs on, level, into its dry neighbours but stays below their
- * ground, so the shoreline falls where the drawn ground rises through the water.
+ * ground, so the shoreline falls where the drawn ground rises through the water. Vertices far from water end up
+ * a metre underground.
  */
-export function waterLevels(mesh: WaterMesh, cells: FloodCells, frame: Int16Array, out?: WaterLevels): WaterLevels {
+export function waterLevels(
+  mesh: WaterMesh, cells: FloodCells, frame: Int16Array, tideM: number, level: Float32Array = new Float32Array(mesh.count),
+): Float32Array {
   const { count, ground, sea, neighbours } = mesh;
-  const level = out?.level ?? new Float32Array(count);
-  const wet = out?.wet ?? new Float32Array(count);
-  wet.fill(0);
+  const wet = new Uint8Array(count);
   let edge: number[] = [];
   for (let vertex = 0; vertex < frame.length; vertex += 1) {
-    if (cells.kind[vertex] === CELL_LAND && frame[vertex] < MIN_DEPTH_CM) continue;
+    if (cells.kind[vertex] === CELL_LAND && frame[vertex] < (mesh.steep[vertex] === 1 ? RUNOFF_DEPTH_CM : MIN_DEPTH_CM)) continue;
     level[vertex] = ground[vertex] + frame[vertex] / 100;
     wet[vertex] = 1;
     edge.push(vertex);
   }
-  for (let ring = 0; ring < MARGIN_RINGS; ring += 1) {
-    const next: number[] = [];
-    const seen = new Set<number>();
+  for (let ring = 0; ring < LAND_MARGIN_RINGS; ring += 1) {
+    const next = new Set<number>();
     for (const vertex of edge) {
       for (let step = 0; step < 8; step += 1) {
         const other = neighbours[vertex * 8 + step];
-        if (other >= 0 && wet[other] === 0) seen.add(other);
+        if (other >= 0 && wet[other] === 0 && sea[other] === 0) next.add(other);
       }
     }
-    for (const vertex of seen) {
+    for (const vertex of next) {
       let sum = 0;
       let wetNeighbours = 0;
       for (let step = 0; step < 8; step += 1) {
         const other = neighbours[vertex * 8 + step];
         if (other >= 0 && wet[other] === 1) { sum += level[other]; wetNeighbours += 1; }
       }
-      level[vertex] = Math.min(sum / wetNeighbours, sea[vertex] ? -0.3 : ground[vertex] - 0.04);
-      next.push(vertex);
+      level[vertex] = Math.min(sum / wetNeighbours, ground[vertex] - 0.04);
     }
-    for (const vertex of next) wet[vertex] = 1;
-    edge = next;
+    edge = [...next];
+    for (const vertex of edge) wet[vertex] = 1;
   }
-  for (let vertex = 0; vertex < count; vertex += 1) if (wet[vertex] === 0) level[vertex] = ground[vertex] - 1;
-  return { level, wet };
+  for (let vertex = 0; vertex < count; vertex += 1) {
+    if (sea[vertex] === 1) level[vertex] = tideM + 0.05;
+    else if (wet[vertex] === 0) level[vertex] = ground[vertex] - 1;
+  }
+  return level;
 }
 
-/** Flow in m/s towards lower water, from the surface slope with Manning's formula. Two numbers per vertex, x then z. */
-export function flowVectors(mesh: WaterMesh, levels: WaterLevels, frame: Int16Array, out = new Float32Array(mesh.count * 2)): Float32Array {
+/** Current in m/s towards lower water, from the surface slope with Manning's formula. Two numbers per vertex, x then z. */
+export function flowVectors(
+  mesh: WaterMesh, cells: FloodCells, level: Float32Array, frame: Int16Array, out: Float32Array = new Float32Array(mesh.count * 2),
+): Float32Array {
   const { neighbours, xz } = mesh;
-  const { level } = levels;
+  const depthM = (vertex: number): number => frame[vertex] / 100 + (cells.kind[vertex] === CELL_RIVER ? BANKFULL_M : 0);
   out.fill(0);
-  const spacing = Math.abs(xz[neighbours[0] * 2] - xz[0]) || 30;
-  const slopeAlong = (vertex: number, forward: number, back: number): number => {
-    const ahead = neighbours[vertex * 8 + forward];
-    const behind = neighbours[vertex * 8 + back];
-    const usable = (other: number) => other >= 0 && other < frame.length && frame[other] >= MIN_DEPTH_CM;
-    const here = level[vertex];
-    if (usable(ahead) && usable(behind)) return (level[behind] - level[ahead]) / (2 * spacing);
-    if (usable(ahead)) return (here - level[ahead]) / spacing;
-    if (usable(behind)) return (level[behind] - here) / spacing;
-    return 0;
-  };
   for (let vertex = 0; vertex < frame.length; vertex += 1) {
-    const depth = frame[vertex] / 100;
+    const depth = depthM(vertex);
     if (depth * 100 < MIN_DEPTH_CM) continue;
-    const slopeX = slopeAlong(vertex, 0, 1);
-    const slopeZ = slopeAlong(vertex, 2, 3);
+    let dropX = 0;
+    let dropZ = 0;
+    let runX = 0;
+    let runZ = 0;
+    for (let step = 0; step < 8; step += 1) {
+      const other = neighbours[vertex * 8 + step];
+      if (other < 0 || other >= frame.length || depthM(other) * 100 < MIN_DEPTH_CM) continue;
+      const dx = xz[other * 2] - xz[vertex * 2];
+      const dz = xz[other * 2 + 1] - xz[vertex * 2 + 1];
+      const drop = level[vertex] - level[other];
+      dropX += drop * dx;
+      dropZ += drop * dz;
+      runX += dx * dx;
+      runZ += dz * dz;
+    }
+    const slopeX = runX > 0 ? dropX / runX : 0;
+    const slopeZ = runZ > 0 ? dropZ / runZ : 0;
     const slope = Math.hypot(slopeX, slopeZ);
     if (slope < 1e-6) continue;
-    const speed = Math.min(3, Math.pow(depth, 2 / 3) * Math.sqrt(slope) / 0.05);
+    const speed = Math.min(MAX_SPEED_MPS, depth ** (2 / 3) * Math.sqrt(slope) / ROUGHNESS);
     out[vertex * 2] = slopeX / slope * speed;
     out[vertex * 2 + 1] = slopeZ / slope * speed;
   }

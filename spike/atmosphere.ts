@@ -7,6 +7,7 @@ import {
   type AtmosphereLighting,
   type SolarPosition,
 } from '../src/geo/solar';
+import { CLEAR_SKY, stormLighting, type StormSky } from './flood/stormLight';
 import { shadowExtentForDistance } from './tuning';
 
 const SHADOW_MAP_SIZE = 2048;
@@ -14,6 +15,7 @@ const SUN_DISTANCE_M = 12_000;
 const SHADOW_NEAR_M = 200;
 const SHADOW_FAR_M = 19_000;
 const PMREM_REFRESH_DELTA_HOURS = 0.25;
+const PMREM_REFRESH_DELTA_OVERCAST = 0.15;
 
 export interface AtmosphereState {
   localHours: number;
@@ -31,6 +33,8 @@ export interface AtmosphereController {
   stars: THREE.Points;
   state: AtmosphereState;
   setTime: (localHours: number, dayOfYear?: number) => AtmosphereState;
+  /** Dim, grey and thicken the air for storm cloud and rain. */
+  setStorm: (sky: StormSky) => AtmosphereState;
   updateForCamera: (target: THREE.Vector3, distanceM: number) => void;
   setFogEnabled: (enabled: boolean) => void;
   setShadowsEnabled: (enabled: boolean) => void;
@@ -116,7 +120,9 @@ export function installAtmosphere(
   scene.add(hemisphere);
 
   let fogEnabled = true;
+  let storm = CLEAR_SKY;
   let lastPmremHours = Number.NaN;
+  let lastPmremOvercast = 0;
   let pmremGenerator: THREE.PMREMGenerator | null = null;
   let envRenderTarget: THREE.WebGLRenderTarget | null = null;
   const envScene = new THREE.Scene();
@@ -193,13 +199,17 @@ export function installAtmosphere(
 
   const refreshEnvironment = (hours: number) => {
     if (!pmremGenerator) return;
-    if (Number.isFinite(lastPmremHours) && Math.abs(hours - lastPmremHours) < PMREM_REFRESH_DELTA_HOURS) {
+    scene.environmentIntensity = state.lighting.environmentIntensity;
+    if (
+      Number.isFinite(lastPmremHours) && Math.abs(hours - lastPmremHours) < PMREM_REFRESH_DELTA_HOURS &&
+      Math.abs(storm.overcast - lastPmremOvercast) < PMREM_REFRESH_DELTA_OVERCAST
+    ) {
       return;
     }
     lastPmremHours = hours;
+    lastPmremOvercast = storm.overcast;
     const nextTarget = pmremGenerator.fromScene(envScene, 0.04);
     scene.environment = nextTarget.texture;
-    scene.environmentIntensity = state.lighting.environmentIntensity;
     if (envRenderTarget) envRenderTarget.dispose();
     envRenderTarget = nextTarget;
   };
@@ -217,7 +227,7 @@ export function installAtmosphere(
   const setTime = (localHours: number, dayOfYear = state.dayOfYear): AtmosphereState => {
     const wrapped = ((localHours % 24) + 24) % 24;
     const solar = computeSolarPosition(wrapped, dayOfYear);
-    const lighting = computeAtmosphereLighting(solar, wrapped);
+    const lighting = stormLighting(computeAtmosphereLighting(solar, wrapped), storm);
 
     state.localHours = wrapped;
     state.dayOfYear = dayOfYear;
@@ -262,6 +272,10 @@ export function installAtmosphere(
     stars,
     state,
     setTime,
+    setStorm: (next) => {
+      storm = next;
+      return setTime(state.localHours);
+    },
     updateForCamera: syncShadowCamera,
     setFogEnabled: (enabled: boolean) => {
       fogEnabled = enabled;
