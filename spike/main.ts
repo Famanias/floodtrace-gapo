@@ -7,10 +7,10 @@ import { loadSpikeData } from './data';
 import { clampAboveTerrain, applyView } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
-import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled, type LoadedOrtho } from './terrain';
+import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled } from './terrain';
 import { installHud } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
-import { applyBuildingsOrtho, loadBuildings, setBuildingsNightFactor, setBuildingsOrthoEnabled } from './buildings';
+import { describeHeights, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { createRoads } from './roads';
 import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
 import { createOverlays } from './overlays';
@@ -121,7 +121,6 @@ async function start() {
 
   let fogEnabled = true;
   let orthoEnabled = true;
-  let loadedOrtho: LoadedOrtho | undefined;
   let postEnabled = true;
   let aoEnabled = false;
 
@@ -259,7 +258,6 @@ async function start() {
     onOrtho: (enabled) => {
       orthoEnabled = enabled;
       setTerrainOrthoEnabled(terrain, enabled);
-      setBuildingsOrthoEnabled(buildings, enabled);
     },
     onLayerToggle: requestShadowUpdate,
     onShadows: (enabled) => {
@@ -292,11 +290,8 @@ async function start() {
 
   // Load high-res satellite ortho, vegetation, batched buildings, roads, and overlays independently
   loadLayer('ortho', loadOrthoImagery, (loaded) => {
-    loadedOrtho = loaded;
     applyTerrainOrtho(terrain, loaded);
     setTerrainOrthoEnabled(terrain, orthoEnabled);
-    applyBuildingsOrtho(buildings, loaded);
-    setBuildingsOrthoEnabled(buildings, orthoEnabled);
   });
   loadLayer(
     'vegetation',
@@ -309,14 +304,11 @@ async function start() {
       vegetationRuntime = loaded;
     },
   );
-  loadLayer('buildings', loadBuildings, (loaded) => {
+  loadLayer('buildings', () => loadBuildings({ ground: sample }), (loaded) => {
     buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
     moveChildren(buildings, loaded);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
-    if (loadedOrtho) {
-      applyBuildingsOrtho(buildings, loadedOrtho);
-      setBuildingsOrthoEnabled(buildings, orthoEnabled);
-    }
+    layerStatus['building heights'] = describeHeights(loaded);
   });
   loadLayer('roads', () => createRoads(sample, data.grid), (loaded) => roads.add(loaded));
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));

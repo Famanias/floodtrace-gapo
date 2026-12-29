@@ -84,12 +84,13 @@ Each source has its own terms:
 | Data | Source | License or notice |
 |---|---|---|
 | Buildings, roads, waterways, places | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | ODbL 1.0 |
+| Building heights (estimates) | Google Open Buildings 2.5D Temporal | CC BY 4.0 |
 | Terrain height | Copernicus DEM GLO-30 | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved |
 | Land cover | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | CC BY 4.0 |
 | Barangay boundaries | PSA/NAMRIA via OCHA HDX COD-AB | CC BY-IGO |
 | Weather and sea level | [Open-Meteo.com](https://open-meteo.com/) Historical Weather and Marine APIs | CC BY 4.0 |
 
-Sea-floor depth is made up for the 3D view. It is not survey data.
+Sea-floor depth is made up for the 3D view. It is not survey data. Nearly all building heights are estimates, and the code invents roof shapes, colors and windows.
 
 ## License
 

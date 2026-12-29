@@ -71,3 +71,15 @@ core_zoom = 16
 core_size = 2048
 core_bbox = [120.264, 14.816, 120.306, 14.856]
 webp_quality = 86
+
+# Google Open Buildings 2.5D Temporal v1 (CC BY 4.0), 2023 rasters that overlap [area].
+[building_heights]
+base_url = "https://storage.googleapis.com/open-buildings-temporal-data/v1/geotiffs/33964_2023_06_30"
+tiles = [
+  "tile_4hZy5jKN_9c.tif",
+  "tile_KpT6YImYY78.tif",
+  "tile_nDGTq7j9630.tif",
+  "tile_pQ7I4S6j6vA.tif",
+  "tile_psOHcxKi_q8.tif",
+  "tile_roWNnuwVpbA.tif",
+]
