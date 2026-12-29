@@ -1,5 +1,6 @@
 import { fetchData } from '../../src/data/fetchData';
-import { buildModels, type Landmarks, type LandmarkSite } from './build';
+import { buildModels, siteToScene, type Landmarks, type LandmarkSite } from './build';
+import type { Point } from './kit';
 import { MODELS } from './models';
 
 export { siteGround, siteToScene, type Landmarks, type LandmarkSite } from './build';
@@ -24,6 +25,7 @@ export function validateLandmarkSites(raw: unknown): LandmarkSite[] {
       throw new Error(`landmark ${site.id} has an invalid outline`);
     }
     if (!Array.isArray(site.replacesOsmIds) || !site.replacesOsmIds.every(Number.isInteger)) throw new Error(`landmark ${site.id} has invalid building ids`);
+    if (site.grounds !== undefined && !(Array.isArray(site.grounds) && site.grounds.length === 4 && site.grounds.every(finite))) throw new Error(`landmark ${site.id} has invalid grounds`);
     return value as LandmarkSite;
   });
 }
@@ -42,6 +44,20 @@ export function loadLandmarkSites(): Promise<LandmarkSite[]> {
     return validateLandmarkSites(await response.json());
   });
   return sites;
+}
+
+/** Plots wider than this have mapped land of others inside the box, so there the building's outline and the strip around it count. */
+const WIDE_M = 110;
+const FORECOURT_M = 16;
+
+/** The land a landmark takes up with its building, gardens and paving: closed outlines of x and z, and the strip around each that belongs to it. */
+export function landmarkGrounds({ outline, grounds, ...site }: LandmarkSite): Array<{ outline: number[]; clear: number }> {
+  const ring = (points: Point[], clear: number) => ({ outline: points.flatMap((point) => siteToScene({ ...site, outline }, point)), clear });
+  const out = outline.length > 0 ? [ring(outline, 3)] : [];
+  if (!grounds) return out;
+  const [u0, u1, v0, v1] = grounds;
+  if (outline.length > 0 && u1 - u0 > WIDE_M) return [ring(outline, FORECOURT_M)];
+  return [...out, ring([[u0, v0], [u1, v0], [u1, v1], [u0, v1]], 1)];
 }
 
 /** Circles around the smaller landmarks where power lines would cross the view. The malls are too big to be hidden by a cable. */

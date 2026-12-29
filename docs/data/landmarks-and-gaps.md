@@ -25,12 +25,14 @@ Every landmark is drawn by our own code in `spike/landmarks`. No 3D models, text
 
 The last four have not been compared with any photo, so they need a look by someone who knows the city. The advertisements and most shop names are invented.
 
-The ground data puts the shoreline on Waterfront Road, so the two seaside monuments carry their own strip of park. They are drawn 3 m closer to the sea than their published positions, to stay clear of the road.
+The ground data puts the shoreline on Waterfront Road, so the two seaside monuments carry their own strip of park at a fixed height, level with the road. They are drawn 3 m closer to the sea than their published positions, to stay clear of the road.
 
 ### Drawing them
 
 - `surfaces.ts` computes every surface in the shader: stained masonry, plaster, panels, glass with curtains and night lights, granite, paving, leaves, bronze.
 - `kit.ts`, `facades.ts` and `props.ts` hold the shapes that the landmarks share.
+- City trees and weeds keep out of the land each landmark fills (`landmarkGrounds`), because the models bring their own gardens.
+- Power poles and cables keep away from the smaller landmarks (`landmarkClearings`), so that none hangs in front of them.
 - All landmarks together take three draw calls. The full version has about 430,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 127,000.
 
 ## Missing buildings
@@ -50,4 +52,4 @@ The stage `vegetation-clear` then removes trees that stand in a building, a road
 
 ## Screenshots
 
-Taken at 16:30 scene time in `docs/visual-checks/landmarks/`: `city.jpg`, `landmarks-1.jpg`, `landmarks-2.jpg`, `missing-buildings.jpg`.
+Taken in the full city, in `docs/visual-checks/landmarks/`: `landmarks-1.jpg` and `landmarks-2.jpg` at 16:30 scene time, `landmarks-night-storm.jpg`, and `missing-buildings.jpg`.
