@@ -1,3 +1,4 @@
+import type { PlantQuality } from './vegetation';
 import type { RoadOptions } from './roads';
 
 /** How much to draw. "Light" keeps the whole city on a phone by leaving out what a small screen hardly shows. */
@@ -14,7 +15,7 @@ export interface Quality {
   simpleBuildings: boolean;
   /** How many times larger the ground mesh's allowed height errors are. */
   groundError: number;
-  maxTrees: number;
+  plants: PlantQuality;
   roads: RoadOptions;
   rainDrops: number;
   /** Free each mesh's memory once the graphics card has it. */
@@ -32,8 +33,19 @@ const FULL: Quality = {
   shadowMapSize: 2048,
   simpleBuildings: false,
   groundError: 1,
-  // Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
-  maxTrees: 80_000,
+  plants: {
+    nearM: 75,
+    midM: 230,
+    treesM: 900,
+    fullUntilM: 2600,
+    // Each of these is a flat picture with two triangles.
+    maxFar: 160_000,
+    fillForestM: 7000,
+    groundPlantsM: 90,
+    pictureCell: 128,
+    leafCell: 256,
+    smoothEdges: false,
+  },
   roads: {},
   rainDrops: 9_000,
   dropMeshCopies: false,
@@ -48,7 +60,19 @@ const LIGHT: Quality = {
   shadowMapSize: 1024,
   simpleBuildings: true,
   groundError: 3,
-  maxTrees: 12_000,
+  // About 200,000 triangles for all plants together, also in dense forest.
+  plants: {
+    nearM: 32,
+    midM: 100,
+    treesM: 480,
+    fullUntilM: 1500,
+    maxFar: 32_000,
+    fillForestM: 0,
+    groundPlantsM: 0,
+    pictureCell: 64,
+    leafCell: 128,
+    smoothEdges: true,
+  },
   roads: { details: false },
   rainDrops: 2_500,
   dropMeshCopies: true,

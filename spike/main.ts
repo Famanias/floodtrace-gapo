@@ -10,7 +10,8 @@ import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
 import { createTerrain } from './terrain';
 import { installHud, setLandmarkChoices } from './hud';
-import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
+import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
+import { loadSite } from './plants/loadSite';
 import { describeHeights, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { createRoads } from './roads';
 import { loadRoadLines, RoadIndex } from './roadNetwork';
@@ -154,9 +155,10 @@ async function start() {
   landmarkNames.visible = namesWanted;
   let landmarkRuntime: Landmarks | undefined;
 
-  const vegetation = buildVegetation([], new Float32Array());
-  scene.add(vegetation.group);
-  let vegetationRuntime: VegetationBuild = vegetation;
+  const vegetation = new THREE.Group();
+  vegetation.name = 'vegetation';
+  scene.add(vegetation);
+  let plants: Vegetation | undefined;
 
   const roads = new THREE.Group();
   roads.name = 'roads';
@@ -189,6 +191,7 @@ async function start() {
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     landmarkRuntime?.setNightFactor(atmosphere.state.lighting.nightFactor);
     flood?.syncAtmosphere(atmosphere.state, fogEnabled);
+    plants?.setSun(...atmosphere.state.lighting.keyLightDirection);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
   syncAtmosphereConsumers();
@@ -325,13 +328,13 @@ async function start() {
     target: controls.target,
     frameTimes: () => readoutFrames,
     idle: () => !fullSpeed,
-    instances: () => vegetationRuntime.meshes.reduce((sum, mesh) => sum + mesh.count, 0),
+    instances: () => plants?.drawn() ?? 0,
     terrain,
     sea,
     buildings,
     landmarks,
     landmarkNames,
-    vegetation: vegetation.group,
+    vegetation,
     roads,
     overlays,
     postProcessingEnabled: Boolean(post),
@@ -389,6 +392,7 @@ async function start() {
     sea,
     setStorm: (sky) => {
       atmosphere.setStorm(sky);
+      plants?.setWind(1 + 3 * sky.overcast);
       syncAtmosphereConsumers();
     },
     setClock: (hours, dayOfYear) => {
@@ -420,13 +424,16 @@ async function start() {
   loadLayer(
     'vegetation',
     async () => {
-      const raw = await loadVegetation();
-      const loaded = settleTrees(raw.tiles, raw.instances, ground, roadIndex);
-      return buildVegetation(loaded.tiles, loaded.instances);
+      const [raw, site] = await Promise.all([
+        loadVegetation(),
+        loadSite(ground, data.landcover.ok ? data.landcover.value : undefined, data.sea.ok ? data.sea.value : undefined, roadIndex),
+      ]);
+      const t0=performance.now();const pl=await settleTrees(raw.tiles, raw.instances, site, { gardens: true, fillWithinM: quality.plants.fillForestM });console.log("@settle",performance.now()-t0,pl.look.length/4);const t1=performance.now();const v=buildVegetation(renderer, pl, site, quality.plants, capture);console.log("@build",performance.now()-t1);return v;
     },
     (loaded) => {
-      moveChildren(vegetation.group, loaded.group);
-      vegetationRuntime = loaded;
+      vegetation.add(loaded.group);
+      plants = loaded;
+      plants.setSun(...atmosphere.state.lighting.keyLightDirection);
     },
   );
   loadLayer('buildings', () => loadBuildings({ ground: sample, hiddenIds: LANDMARK_OSM_IDS, simple: quality.simpleBuildings }), (loaded) => {
@@ -456,34 +463,11 @@ async function start() {
   );
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
-  const updateVegetation = () => {
-    const total = vegetationRuntime.update(camera);
-    if (total <= quality.maxTrees) return total;
-    const scale = quality.maxTrees / total;
-    let visible = 0;
-    for (const mesh of vegetationRuntime.meshes) {
-      mesh.count = Math.floor(mesh.count * scale);
-      visible += mesh.count;
-    }
-    return visible;
-  };
-
-  // Tree shadows follow the instance counts, which change with distance, frustum culling, and the cap.
-  const shadowTreeCounts: number[] = [];
-  const requestShadowUpdateForTrees = () => {
-    if (!vegetation.group.visible) return;
-    let changed = false;
-    vegetationRuntime.meshes.forEach((mesh, index) => {
-      if (!mesh.castShadow || shadowTreeCounts[index] === mesh.count) return;
-      shadowTreeCounts[index] = mesh.count;
-      changed = true;
-    });
-    if (changed) requestShadowUpdate();
-  };
-
   const governor = quality.adaptResolution && !capture ? new ResolutionGovernor(pixelRatio) : undefined;
   const restingCamera = new THREE.Vector3(Number.NaN, 0, 0);
   let cameraMovedMs = Number.NEGATIVE_INFINITY;
+  // Nearby trees change as the view moves, and their shadows follow when they may.
+  let treeShadowsWait = false;
   let lastLiveSyncMs = performance.now();
   const render = (now: number) => {
     // Captures and measurements always run at full speed.
@@ -527,13 +511,16 @@ async function start() {
 
     continueFlight();
     controls.update();
-    updateVegetation();
+    if (vegetation.visible && plants?.update(camera, now)) treeShadowsWait = true;
     if (!restingCamera.equals(camera.position)) {
       restingCamera.copy(camera.position);
       cameraMovedMs = now;
     }
     const shadowsMayMove = quality.shadowsWhileMoving || now - cameraMovedMs > SHADOW_REST_MS;
-    if (shadowsMayMove) requestShadowUpdateForTrees();
+    if (shadowsMayMove && treeShadowsWait) {
+      treeShadowsWait = false;
+      requestShadowUpdate();
+    }
     landmarkNames.update(camera, innerWidth, innerHeight);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
@@ -584,7 +571,7 @@ async function start() {
         ...summary,
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
-        instances: vegetationRuntime.meshes.reduce((sum, mesh) => sum + mesh.count, 0),
+        instances: plants?.drawn() ?? 0,
       };
     },
   };
