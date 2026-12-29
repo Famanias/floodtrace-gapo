@@ -135,6 +135,8 @@ function inang(m: ModelBuilder): void {
   m.block(rect(-0.8, 0.8, 1.3, 2.7), floor, floor + 1.9, '#c8b58c', '#c8b58c', 'stone');
   m.block(rect(-0.62, 0.62, 1.45, 2.55), floor + 1.9, floor + 2.12, '#a98e5a', '#a98e5a', 'stone');
   place(m, 'bronze', robedWoman(4.1, m.detailed), -90, 0, 2, floor + 2.1);
+  // The floodlights meet on the figure, the plaques and the slabs.
+  m.light(0, -2.6, 4.2, 10, 1.6);
   for (const s of [-1, 1]) {
     lampPost(m, s * 6.8, 3.6, 4.4, false, deck);
     lampPost(m, s * 19, 2, 4.4, false, deck);

@@ -52,4 +52,4 @@ The stage `vegetation-clear` then removes trees that stand in a building, a road
 
 ## Screenshots
 
-Taken at 16:30 scene time in `docs/visual-checks/landmarks/`: `city.jpg`, `landmarks-1.jpg`, `landmarks-2.jpg`, `missing-buildings.jpg`.
+Taken in the full city, in `docs/visual-checks/landmarks/`: `landmarks-1.jpg` and `landmarks-2.jpg` at 16:30 scene time, `landmarks-night-storm.jpg`, and `missing-buildings.jpg`.
