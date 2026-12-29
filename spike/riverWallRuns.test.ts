@@ -37,6 +37,11 @@ describe('river walls of the city', () => {
     for (const d of [-6, -5, -1]) expect(wallFaceAt('slabs', wallHeightAt('slabs', d, 5, 0), 5, 0)).toBeCloseTo(d, 1);
   });
 
+  it('opens the guard wall where a road passes over', () => {
+    expect(toWallRun({ ...bank, open: [[0.5, 1.2]] }).open).toEqual([[5, 12]]);
+    expect(() => parseBankRuns({ runs: [{ ...bank, open: [[1, 3]] }] })).toThrow();
+  });
+
   it('rejects broken files', () => {
     expect(() => parseBankRuns({})).toThrow();
     expect(() => parseBankRuns({ runs: [{ kind: 'slabs', points: [[0, 0, 1, 5]] }] })).toThrow();

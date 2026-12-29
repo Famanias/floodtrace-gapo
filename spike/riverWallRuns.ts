@@ -13,8 +13,8 @@ export interface BankRun {
   sure: 'listed' | 'likely';
   /** Along the water's edge, land on the left: x, z, low-water level, top of the wall, and how far the ground behind stays below it. */
   points: [number, number, number, number, number][];
-  /** Where a road crosses above: x, z, and how far the deck reaches along the bank to each side. */
-  bridges?: [number, number, number][];
+  /** Where a road passes over the top of the wall, as [from, to] places in `points`: 2.5 is halfway from the third to the fourth. */
+  open?: [number, number][];
 }
 
 /** The walls reach this far below low water. */
@@ -30,7 +30,7 @@ export function parseBankRuns(json: unknown): BankRun[] {
   if (!Array.isArray(runs)) throw new Error('river walls file has no runs');
   for (const run of runs as Partial<BankRun>[]) {
     const points = run.points;
-    if (!['slabs', 'stone', 'concrete'].includes(run.kind ?? '') || !Array.isArray(points) || points.length < 2 || !points.every((p) => p.length === 5 && p.every(Number.isFinite)) || (run.bridges ?? []).some((b) => b.length !== 3 || !b.every(Number.isFinite))) {
+    if (!['slabs', 'stone', 'concrete'].includes(run.kind ?? '') || !Array.isArray(points) || points.length < 2 || !points.every((p) => p.length === 5 && p.every(Number.isFinite)) || (run.open ?? []).some((span) => span.length !== 2 || !span.every((i) => i >= 0 && i <= points.length - 1))) {
       throw new Error('river walls file has an invalid run');
     }
   }
@@ -46,7 +46,7 @@ export function loadBankRuns(): Promise<BankRun[]> {
 }
 
 /** Set the wall's top edge back from the water's edge by as much as its face leans. */
-export function toWallRun({ kind, side, points, bridges = [] }: BankRun): WallRun {
+export function toWallRun({ kind, side, points, open: gaps = [] }: BankRun): WallRun {
   const edge = points.map(([x, z]): [number, number] => [x, z]);
   const line = points.map(([x, z, level, top], i): [number, number] => {
     const a = edge[Math.max(0, i - 1)];
@@ -60,13 +60,14 @@ export function toWallRun({ kind, side, points, bridges = [] }: BankRun): WallRu
     // The 2013 photo has the block wall on one bank only.
     guard: kind === 'stone' && side === 'left' ? 'blocks' : 'none',
   };
-  const stations = wallStations(run, 1);
-  const length = stations.at(-1)?.s ?? 0;
-  const open = bridges.map(([x, z, reach]): [number, number] => {
-    const away = (at: { x: number; z: number }) => Math.hypot(at.x - x, at.z - z);
-    const { s } = stations.reduce((best, at) => (away(at) < away(best) ? at : best));
-    return [s - reach, s + reach];
-  });
+  const along = [0];
+  for (let i = 1; i < line.length; i++) along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  const length = along[along.length - 1];
+  const at = (place: number) => {
+    const i = Math.min(line.length - 2, Math.floor(place));
+    return along[i] + (along[i + 1] - along[i]) * (place - i);
+  };
+  const open = gaps.map(([from, to]): [number, number] => [at(from), at(to)]);
   const every = (spacing: number, from: number) => Array.from({ length: Math.max(0, Math.ceil((length - from - 4) / spacing)) }, (_, i) => from + i * spacing);
   return { ...run, open, outlets: every(OUTLET_SPACING_M, 18), steps: kind === 'slabs' ? every(STEPS_SPACING_M, 45) : [] };
 }

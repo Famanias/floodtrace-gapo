@@ -6,7 +6,8 @@ water and the houses, because no survey gives either.
 
 Writes ``public/data/terrain/river-walls.json``: runs of points ``[x, z, water level, top of the wall, fill]`` in
 scene metres, with the land on the left. *fill* is how far behind the wall the ground stays below its top.
-*bridges* lists where a road passes over a run, so that no guard wall stands across it.
+*open* lists the stretches, as places in the list of points, where a road passes over the top of the wall. No guard wall
+stands there.
 """
 from __future__ import annotations
 
@@ -31,7 +32,10 @@ FILL_MAX_M = 7.0
 # Room in metres that a sloped wall of height h needs beside the water. These match spike/riverWalls.ts.
 ROOM = {"slabs": lambda h: 0.95 * h + 1.5 + 0.6, "stone": lambda h: 0.93 * h + 1.0}
 UPRIGHT_ROOM_M = 0.65
-PARAPET_M = 0.5       # a bridge is this much wider than its road on each side
+GUARD_BAND_M = 0.5    # the guard wall stands within this distance of the wall's top edge
+ROADSIDE_M = 0.5      # room for a kerb or the side of a bridge between a road and the guard wall
+APPROACH_M = 20.0     # a road this close to a bridge leads onto it, and passes over the wall instead of beside it
+LEAN = {"slabs": lambda h: 0.95 * h + 1.5, "stone": lambda h: 0.93 * h, "concrete": lambda h: 0 * h + 0.24}
 KIND_WINDOW_M = 45.0  # the kind of wall does not change more often than this
 
 
@@ -101,17 +105,15 @@ def joined(lines, start: np.ndarray) -> np.ndarray:
     return np.concatenate(out)
 
 
-def crossings(edge: np.ndarray, lines, half: np.ndarray) -> list[tuple[float, float, float]]:
-    """Where bridge decks pass over the edge: easting, northing, and half of the length that they cover."""
-    line = shapely.LineString(edge)
-    out = []
-    for deck, width in zip(lines, half):
-        under = line.intersection(deck.buffer(width + PARAPET_M, cap_style="flat"))
-        for part in shapely.get_parts(under):
-            if part.length > 0:
-                middle = part.interpolate(0.5, normalized=True)
-                out.append((middle.x, middle.y, part.length / 2))
-    return out
+def openings(edge: np.ndarray, normal: np.ndarray, back: np.ndarray, surfaces: shapely.STRtree) -> list[tuple[float, float]]:
+    """Where a road covers the top of a wall that stands *back* metres behind the edge, as places in the list of points."""
+    at = np.arange(0.0, len(edge) - 1 + 1e-9, 0.1)
+    mix = lambda v: np.column_stack([np.interp(at, np.arange(len(edge)), c) for c in v.T])
+    foot, out, d = mix(edge), mix(normal), np.interp(at, np.arange(len(edge)), back)[:, None]
+    across = shapely.linestrings(np.stack((foot + (d - GUARD_BAND_M) * out, foot + (d + GUARD_BAND_M) * out), axis=1))
+    covered = np.zeros(len(at), bool)
+    covered[surfaces.query(across, predicate="intersects")[0]] = True
+    return [(max(0.0, at[part.start] - 0.1), min(len(edge) - 1.0, at[part.stop - 1] + 0.1)) for part in split_runs(covered, 1)]
 
 
 def river_walls(cfg: Mapping | None = None) -> None:
@@ -148,11 +150,14 @@ def river_walls(cfg: Mapping | None = None) -> None:
     footprints = np.concatenate([(b := gpd.read_file(osm / f"{n}.gpkg").to_crs(grid["crs"])).geometry.values[~b["kind"].isin(OPEN_KINDS).to_numpy()]
                                  for n in ("buildings", "buildings_ml")])
     roads = gpd.read_file(osm / "roads_fitted.gpkg").to_crs(grid["crs"])
-    over = (roads["bridge"].fillna("") != "").to_numpy()
-    decks = roads.geometry.values[over], roads["half_width_m"].to_numpy(float)[over]
-    roads = roads[~over]  # a wall runs on beneath a bridge
+    over = roads["bridge"].fillna(False).astype(bool).to_numpy()
     half = roads["half_width_m"].to_numpy(float)
-    houses, streets = shapely.STRtree(footprints), shapely.STRtree(roads.geometry.values)
+    surfaces = shapely.STRtree(shapely.buffer(roads.geometry.values, half + ROADSIDE_M, cap_style="flat"))
+    # A road beside the river takes room from the wall. A bridge and the ends that lead onto it pass over it.
+    beside = shapely.difference(roads.geometry.values, shapely.union_all(shapely.buffer(roads.geometry.values[over], APPROACH_M)))
+    kept = ~over & ~shapely.is_empty(beside)
+    beside, half = beside[kept], half[kept]
+    houses, streets = shapely.STRtree(footprints), shapely.STRtree(beside)
 
     out = []
     walls = tomllib.loads((repo_path("pipeline") / "river-walls.toml").read_text(encoding="utf-8"))["wall"]
@@ -168,14 +173,17 @@ def river_walls(cfg: Mapping | None = None) -> None:
             usual = median_filter(filled, int(75 / STEP_M) | 1, mode="nearest")
             ok = known & (filled < usual + JUMP_M) & (at >= wall["from"]) & (at <= wall["to"])
             for part in split_runs(ok, int(MIN_RUN_M / STEP_M)):
-                run = _run(middle[part], normal[part], filled[part], look, height, level, houses, footprints, streets, roads.geometry.values, half, wall.get("look", "slabs"))
-                for kind, points in run:
+                run = _run(middle[part], normal[part], filled[part], look, height, level, houses, footprints, streets, beside, half, wall.get("look", "slabs"))
+                for kind, points, inland in run:
                     x, z = points[:, 0] - grid["originE"], grid["originN"] - points[:, 1]
                     rows = np.column_stack((x, z, points[:, 2:]))
                     if normal is not left:  # keep the land on the left, walking along the line
                         rows = rows[::-1]
-                    bridges = [[round(e - grid["originE"], 2), round(grid["originN"] - n, 2), round(reach, 2)] for e, n, reach in crossings(points[:, :2], *decks)]
-                    out.append({"river": wall["river"], "side": side, "kind": kind, "sure": wall["sure"], "points": np.round(rows, 2).tolist(), **({"bridges": bridges} if bridges else {})})
+                    gaps = openings(points[:, :2], inland, LEAN[kind](points[:, 3] - points[:, 2]) - 0.3, surfaces)
+                    if normal is not left:
+                        gaps = [(len(rows) - 1 - b, len(rows) - 1 - a) for a, b in reversed(gaps)]
+                    entry = {"river": wall["river"], "side": side, "kind": kind, "sure": wall["sure"], "points": np.round(rows, 2).tolist()}
+                    out.append(entry | ({"open": [[round(a, 1), round(b, 1)] for a, b in gaps]} if gaps else {}))
     (public / "terrain" / "river-walls.json").write_text(json.dumps({"runs": out}, separators=(",", ":")) + "\n", encoding="utf-8")
     total = {}
     for run in out:
@@ -219,7 +227,7 @@ def _run(middle, normal, away, look, height, level, houses, footprints, streets,
 
     # Behind the wall the bank may still be rising to its height.
     fill = np.full(len(edge), FILL_MAX_M)
-    lean = np.where(sloped, {"slabs": 0.95 * rise + 1.5, "stone": 0.93 * rise}[preferred], 0.24)
+    lean = np.where(sloped, LEAN[preferred](rise), LEAN["concrete"](rise))
     for d in np.arange(FILL_MAX_M, 0.4, -0.5):
         fill[look(height, edge + (lean + d)[:, None] * normal) >= top - 0.1] = d
     fill = np.minimum(np.maximum(fill, 0.8), np.maximum(room - lean - 0.3, 0.3))
@@ -229,5 +237,6 @@ def _run(middle, normal, away, look, height, level, houses, footprints, streets,
     for ok, kind in ((clear & sloped, preferred), (clear & ~sloped, "concrete")):
         for part in split_runs(ok, 3):
             # Reach the next station, so that two kinds of wall meet.
-            parts.append((kind, table[part.start:min(len(table), part.stop + 1)] if part.stop < len(table) and clear[part.stop] else table[part]))
+            stop = min(len(table), part.stop + 1) if part.stop < len(table) and clear[part.stop] else part.stop
+            parts.append((kind, table[part.start:stop], normal[part.start:stop]))
     return parts

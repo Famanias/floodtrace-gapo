@@ -1,7 +1,8 @@
 import numpy as np
+import pytest
 import shapely
 
-from floodtrace_pipeline.river_walls import crossings, edge_distances, joined, split_runs
+from floodtrace_pipeline.river_walls import edge_distances, joined, openings, split_runs
 
 
 def test_edge_distances_finds_the_waters_edge_from_inside_and_from_the_bank():
@@ -22,8 +23,12 @@ def test_joined_follows_the_longer_branch_whichever_way_pieces_are_drawn():
     assert joined(lines, np.array([0.0, 0.0])).tolist() == [[0, 0], [10, 0], [40, 0]]
 
 
-def test_crossings_give_the_length_under_a_deck():
-    edge = np.array([[0.0, 0.0], [100.0, 0.0]])
-    decks = [shapely.LineString([[50, -20], [50, 20]]), shapely.LineString([[50, 5], [60, 5]])]
-    [(x, y, reach)] = crossings(edge, decks, np.array([3.0, 3.0]))
-    assert (x, y, reach) == (50, 0, 3.5)
+def test_openings_follow_a_slanting_road_to_the_top_of_the_wall():
+    edge = np.column_stack((np.arange(0.0, 101.0, 2.0), np.zeros(51)))
+    normal, back = np.tile([0.0, 1.0], (51, 1)), np.full(51, 5.0)
+    slanting = shapely.LineString([[40, -10], [65, 15]]).buffer(3, cap_style="flat")
+    beside = shapely.LineString([[0, 9], [100, 9]]).buffer(3, cap_style="flat")
+    [(a, b)] = openings(edge, normal, back, shapely.STRtree([slanting, beside]))
+    # Over the edge the road's middle is at x = 50, but over the top of the wall it is at x = 55.
+    assert 2 * a < 55 - 4.2 and 2 * b > 55 + 4.2
+    assert (a + b) == pytest.approx(55, abs=0.3)
