@@ -7,6 +7,8 @@ export { siteGround, siteToScene, type Landmarks, type LandmarkSite } from './bu
 /** OpenStreetMap buildings that a landmark model replaces, so the plain block must not be drawn too. */
 export const LANDMARK_OSM_IDS: ReadonlySet<number> = new Set([
   540967257, 29252684, 103259772, 1420957195, 1420957196, 114541568, 473937732, 836693084, 131639035, 540975625, 540975627, 148064870,
+  // A footprint found on satellite images: the canopy of St. Columban.
+  3000018763,
 ]);
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);

@@ -146,7 +146,7 @@ function garden(m: ModelBuilder, angle: number): void {
     const [ou, ov] = at(deg, out);
     blades.push({ at: [u, y, -v], out: [ou, up, -ov], size, color });
   };
-  const count = m.detailed ? 1010 : 260;
+  const count = m.detailed ? 700 : 260;
   for (let i = 0; i < count; i += 1) {
     const deg = from - 1 + hash(i, angle) * (to - from + 2);
     // Most leaves go where people see them: on the street side and the top.
@@ -156,7 +156,7 @@ function garden(m: ModelBuilder, angle: number): void {
     const lift = 0.02 + 0.13 * hash(i, 9);
     const [out, up] = [(y1 - y) / steep, (r - r1) / steep];
     const tone = Math.floor(hash(i, 13) * (lift > 0.07 && y > 1.8 ? 5 : 4));
-    add(deg, r + out * lift, y + up * lift, out, up, (m.detailed ? 0.2 : 0.36) * (0.7 + 0.6 * hash(i, 11)), GREENS[tone]!);
+    add(deg, r + out * lift, y + up * lift, out, up, (m.detailed ? 0.24 : 0.36) * (0.7 + 0.6 * hash(i, 11)), GREENS[tone]!);
   }
   // Shoots arch out between the posts; a few hang down over the rim.
   const shoots = m.detailed ? 22 : 6;

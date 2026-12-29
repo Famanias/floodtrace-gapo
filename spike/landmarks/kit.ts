@@ -160,8 +160,9 @@ export class ModelBuilder {
       let sum = 0;
       for (const light of this.lights) {
         const [dx, dy, dz] = [light.x - x, light.y - y, light.z - z];
-        const distance = Math.hypot(dx, dy, dz) || 1e-3;
-        if (distance > light.range) continue;
+        const squared = dx * dx + dy * dy + dz * dz;
+        if (squared > light.range * light.range) continue;
+        const distance = Math.sqrt(squared) || 1e-3;
         const facing = (nx * dx + ny * dy + nz * dz) / distance;
         sum += light.strength * (1 - distance / light.range) ** 2 * Math.max(0, 0.25 + 0.75 * facing);
       }

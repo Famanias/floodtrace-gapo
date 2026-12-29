@@ -215,7 +215,7 @@ function stepped(w: Masonry, u: number, v: number, y: number, width: number, hei
 
 /** Leaves that shoot up from one point and arch over. Two colors: at the foot and at the tip. */
 function spiky(m: ModelBuilder, u: number, v: number, y: number, length: number, blades: number, width: number, foot: string, tip: string, upright = 0.5, joints = m.detailed ? 3 : 2): void {
-  const count = m.detailed ? blades : Math.ceil(blades / 4);
+  const count = Math.ceil(blades * (m.detailed ? 0.75 : 0.25));
   const [position, normal, colors]: [number[], number[], number[]] = [[], [], []];
   const [low, high] = [color(foot), color(tip)];
   for (let i = 0; i < count; i += 1) {
@@ -491,7 +491,7 @@ function grounds(m: ModelBuilder, w: Masonry): void {
     m.kerb([[s * 2.4, -10.3], [s * 13.5, -10.3]], 0.24, 0.24, '#d9a72a', 'paint');
     // Bricks on edge along the top of the kerb; some still have white paint.
     if (m.detailed) {
-      for (let i = 0; i < 98; i += 1) {
+      for (let i = 0; i < 72; i += 1) {
         const x = s * (1.9 + i * 0.116);
         const y = m.ground(x, -8.1) + 0.36 + 0.012 * hash(i, 9);
         const tint = noise(i * 0.13, s + 2) > 0.72 && hash(i, 4) > 0.25 ? '#cdc7bc' : pick(BRICKS, hash(i, s));

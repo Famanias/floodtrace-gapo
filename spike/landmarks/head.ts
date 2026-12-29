@@ -378,9 +378,9 @@ function torso(columns: number, rows: number, skin: string): THREE.BufferGeometr
 /** An Aeta warrior in a wrapped cloth with a spear and a tall shield, standing on y = 0 and looking along +x. */
 export function warrior(height: number, pose: Pose, detailed = true): THREE.BufferGeometry[] {
   const [skin, sides] = ['#6f4a3d', detailed ? 9 : 5];
-  const parts = [torso(detailed ? 20 : 9, detailed ? 20 : 8, skin)];
+  const parts = [torso(detailed ? 16 : 9, detailed ? 16 : 8, skin)];
   const size = 0.142;
-  const head = [face(detailed ? 26 : 14, detailed ? 22 : 12, { skin, hair: '#201a19', band: pose.band })];
+  const head = [face(detailed ? 22 : 14, detailed ? 18 : 12, { skin, hair: '#201a19', band: pose.band })];
   if (detailed) head.push(...eye(1, false), ...eye(-1, false));
   if (pose.longHair) head.push(longHair(detailed ? 12 : 6, detailed ? 6 : 3, '#201a19'));
   for (const part of head) parts.push(part.scale(size, size, size).rotateZ(0.02).translate(0.012, 0.862, 0));

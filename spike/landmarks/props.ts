@@ -9,7 +9,7 @@ const pick = <T>(list: readonly T[], value: number): T => list[Math.floor(value 
 /** Lumpy ball of leaves. */
 export function clump(m: ModelBuilder, u: number, v: number, y: number, radius: number, color?: string, flat = 0.85): void {
   const seed = hash(u * 3.1, v * 2.7 + y);
-  const geometry = new THREE.IcosahedronGeometry(1, m.detailed ? (radius > 1.2 ? 2 : 1) : 0);
+  const geometry = new THREE.IcosahedronGeometry(1, m.detailed ? (radius > 1.7 ? 2 : 1) : 0);
   const position = geometry.getAttribute('position');
   const p = new THREE.Vector3();
   for (let i = 0; i < position.count; i += 1) {
@@ -76,9 +76,9 @@ export function palm(m: ModelBuilder, u: number, v: number, height: number, y = 
   const sides = m.detailed ? 7 : 4;
   const thick = 0.1 + height * 0.012;
   m.bar('wood', '#8b7d69', [u, v, y - 0.5], mid, thick * 1.3, thick, sides);
-  m.bar('wood', '#8b7d69', mid, top, thick, thick * 0.8, sides);
+  m.bar('wood', '#8b7d69', [mid[0] - lean * 0.02, mid[1], mid[2] - thick * 0.6], top, thick * 1.06, thick * 0.8, sides);
   const fronds = m.detailed ? 13 : 7;
-  const steps = m.detailed ? 4 : 2;
+  const steps = m.detailed ? 3 : 2;
   const reach = Math.min(3.4, height * 0.42);
   for (let i = 0; i < fronds; i += 1) {
     const angle = seed * 7 + (i / fronds) * Math.PI * 2 * 1.62;
@@ -152,15 +152,35 @@ export function car(m: ModelBuilder, u: number, v: number, angleDeg: number, y =
 
 /** Jeepney: long bright body, open windows and a chrome grille. */
 export function jeepney(m: ModelBuilder, u: number, v: number, angleDeg: number, y = m.ground(u, v) + 0.16): void {
-  const color = pick(['#c02a2a', '#2657a8', '#e0a31f', '#2e7d4b', '#d8dadb'], hash(u, v * 1.9));
+  const seed = hash(u, v * 1.9);
+  const color = pick(['#c02a2a', '#2657a8', '#e0a31f', '#2e7d4b', '#d8dadb'], seed);
+  const trim = pick(['#f2d24a', '#f4f1e6', '#d8402c'], hash(v, u));
   m.within(u, v, y, angleDeg, () => {
-    m.block(rect(-3.1, 1.5, -0.95, 0.95), 0.45, 1.25, color, color, 'paint');
-    m.block(rect(-3, 0.9, -0.88, 0.88), 1.25, 1.85, '#1a1c1e', '#1a1c1e', 'paint');
-    m.block(rect(-3.2, 1.3, -1, 1), 1.85, 2.1, '#d9dcde', '#cfd3d5', 'paint');
-    m.block(rect(1.5, 2.75, -0.62, 0.62), 0.45, 1.2, '#c9ced1', '#c9ced1', 'panel');
-    m.block(rect(-3.12, 1.52, -0.97, 0.97), 0.85, 0.98, '#f2d24a', '#f2d24a', 'paint');
+    m.block(rect(-3.1, 1.35, -0.95, 0.95), 0.45, 1.22, color, color, 'paint');
+    m.block(rect(-3.12, 1.4, -0.98, 0.98), 0.84, 0.96, trim, trim, 'paint');
+    m.block(rect(-3, 1, -0.84, 0.84), 1.22, 1.86, '#17191b', '#17191b', 'paint');
+    m.block(rect(-3.2, 1.2, -1.02, 1.02), 1.86, 2.04, color, '#cfd3d5', 'paint');
+    // Long bright bonnet with a chrome nose, as on the army jeeps they come from.
+    m.extrude('paint', '#ccd1d4', [[1.35, 0.5], [2.75, 0.5], [2.78, 1.02], [2.6, 1.14], [1.35, 1.24]], -0.6, 0.6);
     if (!m.detailed) return;
-    for (const du of [-2, 2]) for (const s of [-1, 1]) m.disc(du, s * 0.98, 0.38, 0.38, [0, s], '#17181a', 'paint', 1, 10);
+    m.glass('glass', '#1a2328', [1.36, -0.82, 1.24], [1.36, 0.82, 1.24], [1.12, 0.82, 1.84], [1.12, -0.82, 1.84]);
+    for (const s of [-1, 1]) {
+      for (let n = 0; n <= 6; n += 1) m.box(-2.95 + n * 0.68, s * 0.92, 1.22, 0.07, 0.06, 0.64, color, 'paint');
+      for (const du of [-2.1, 2.05]) {
+        m.bar('paint', '#17181a', [du, s * 0.72, 0.4], [du, s * 0.99, 0.4], 0.4, 0.4, 12);
+        m.disc(du, s, 0.4, 0.39, [0, s], '#17181a', 'paint', 1, 12);
+        m.disc(du, s * 1.01, 0.4, 0.2, [0, s], '#c9cdd0', 'paint', 1, 8);
+      }
+      m.extrude('paint', color, [[1.5, 0.62], [2.62, 0.62], [2.5, 0.88], [1.62, 0.88]], Math.min(s * 0.6, s * 0.95), Math.max(s * 0.6, s * 0.95));
+      m.disc(2.8, s * 0.42, 0.92, 0.13, [1, 0], '#f7f3e2', 'lamp', 1, 10);
+      m.pane(-3.12, s * 0.72, 0.62, 0.2, 0.16, [-1, 0], false, 'paint', '#a01c1c');
+      m.box(1.25, s * 1.08, 1.32, 0.05, 0.16, 0.22, '#d5d9db', 'paint');
+    }
+    for (let n = -2; n <= 2; n += 1) m.box(2.8, n * 0.13, 0.6, 0.04, 0.05, 0.42, '#6b7175', 'paint');
+    m.box(2.88, 0, 0.42, 0.12, 1.7, 0.14, '#d5d9db', 'paint');
+    m.box(1.28, 0, 2.04, 0.1, 1.5, 0.24, trim, 'paint');
+    m.box(-1, 0, 2.04, 2.6, 1.3, 0.05, '#8d9294', 'paint');
+    m.pane(-3.03, 0, 0.5, 0.8, 1.3, [-1, 0], false, 'paint', '#101214');
   });
 }
 
@@ -282,7 +302,7 @@ export function steps(m: ModelBuilder, u0: number, u1: number, v0: number, depth
 
 /** Rows of boulders on a planted island. */
 export function rock(m: ModelBuilder, u: number, v: number, y: number, size: number, color = '#b8ab92'): void {
-  const geometry = new THREE.DodecahedronGeometry(size, m.detailed ? 1 : 0).scale(1.4, 0.6, 0.9).rotateY(hash(u, v) * 6);
+  const geometry = new THREE.DodecahedronGeometry(size, m.detailed && size > 1.3 ? 1 : 0).scale(1.4, 0.6, 0.9).rotateY(hash(u, v) * 6);
   geometry.computeVertexNormals();
   m.mesh('stone', tinted(geometry.translate(u, y + size * 0.25, -v), color));
 }

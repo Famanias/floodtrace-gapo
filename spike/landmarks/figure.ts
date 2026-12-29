@@ -11,7 +11,7 @@ export function robedWoman(height: number, detailed = true): THREE.BufferGeometr
   const color = new THREE.Color();
   /** Cloth: a turned profile with folds that deepen towards the hem. */
   const cloth = (profile: ReadonlyArray<readonly [radius: number, y: number, fold: number]>, folds: number, squash: number) => {
-    const [columns, rows] = [detailed ? 96 : 32, profile.length];
+    const [columns, rows] = [detailed ? 66 : 32, profile.length];
     const position: number[] = [];
     const index: number[] = [];
     profile.forEach(([radius, y, fold], row) => {
@@ -38,7 +38,7 @@ export function robedWoman(height: number, detailed = true): THREE.BufferGeometr
   // Loose overskirt below the belt.
   cloth([[0.142, 0.4, 0.13], [0.125, 0.5, 0.08], [0.092, 0.6, 0.02], [0.08, 0.625, 0]], 7, 0.82);
   const ball = (radius: number, x: number, y: number, z: number, tint: string, scale: [number, number, number] = [1, 1, 1]) =>
-    parts.push(tinted(new THREE.SphereGeometry(radius * height, detailed ? 22 : 10, detailed ? 16 : 8).scale(...scale).translate(x * height, y * height, z * height), tint));
+    parts.push(tinted(new THREE.SphereGeometry(radius * height, detailed ? 14 : 10, detailed ? 10 : 8).scale(...scale).translate(x * height, y * height, z * height), tint));
   ball(0.052, 0.012, 0.93, 0, light, [0.9, 1.25, 0.84]); // face
   ball(0.012, 0.06, 0.925, 0, light, [1, 1.4, 0.8]); // nose
   ball(0.06, -0.01, 0.945, 0, dark, [0.95, 1.12, 0.98]); // hair
@@ -49,7 +49,7 @@ export function robedWoman(height: number, detailed = true): THREE.BufferGeometr
     const [a, b] = [new THREE.Vector3(...from).multiplyScalar(height), new THREE.Vector3(...to).multiplyScalar(height)];
     const along = b.clone().sub(a);
     const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize());
-    parts.push(tinted(new THREE.CylinderGeometry(r1 * height, r0 * height, along.length(), detailed ? 14 : 7, 1).applyQuaternion(turn).translate(...a.add(b).multiplyScalar(0.5).toArray()), tint));
+    parts.push(tinted(new THREE.CylinderGeometry(r1 * height, r0 * height, along.length(), detailed ? 10 : 7, 1).applyQuaternion(turn).translate(...a.add(b).multiplyScalar(0.5).toArray()), tint));
   };
   for (const s of [-1, 1]) {
     limb([0, 0.775, 0.085 * s], [0.03, 0.74, 0.2 * s], 0.036, 0.034, light); // upper arm in its sleeve

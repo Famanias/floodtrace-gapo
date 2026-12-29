@@ -111,9 +111,9 @@ LandmarkLook landmarkLook(vec3 base) {
     look.color *= 0.92 + 0.12 * lmHash(vec2(floor(at.x / 0.84), floor(at.y / 7.0))) * medium;
     look.color *= 0.86 + 0.2 * lmNoise(vec2(at.x * 1.3, at.y * 0.12)) + 0.08 * (blotch - 0.5);
     look.color *= 1.0 - 0.3 * lmJoint(at.y, 7.0, 0.03);
-    look.roughness = 0.42;
-    look.metalness = 0.3;
-    look.bump = 0.035 * rib * ribs;
+    look.roughness = 0.6;
+    look.metalness = 0.12;
+    look.bump = 0.03 * rib * ribs * fine;
   } else if (kind < 6.5) { // paving slabs
     float joint = max(lmJoint(at.x, 0.6, 0.008), lmJoint(at.y, 0.6, 0.008));
     look.color *= (0.86 + 0.2 * lmHash(floor(at / 0.6)) * medium + 0.05 * (1.0 - medium)) * (1.0 - 0.45 * joint) * (0.8 + 0.3 * blotch);
@@ -195,9 +195,9 @@ void landmarkGlass(inout vec3 color) {
   vec2 at = vFacade.xy;
   vec2 px = max(fwidth(at), vec2(1e-4));
   float near = 1.0 - smoothstep(0.06, 0.3, max(px.x, px.y));
-  float panes = max(1.0, floor(size.x / 1.35 + 0.5));
+  float panes = max(1.0, floor(size.x / 1.35 + 0.51));
   float pitch = size.x / panes;
-  float rows = size.y > 1.7 ? max(2.0, floor(size.y / 2.0 + 0.5)) : 1.0;
+  float rows = size.y > 1.7 ? max(2.0, floor(size.y / 2.0 + 0.51)) : 1.0;
   vec2 cell = vec2(floor(at.x / pitch), floor(at.y / size.y * rows));
   vec2 edge = min(at, size - at);
   float side = 1.0 - smoothstep(0.055, 0.055 + px.x, min(edge.x, abs(fract(at.x / pitch + 0.5) - 0.5) * pitch + 0.02));

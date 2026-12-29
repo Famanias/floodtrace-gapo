@@ -13,6 +13,7 @@ from shapely import affinity
 
 from .buildings import _grid_from_json
 from .config import load_config, repo_path
+from .gapfill import FIRST_ID
 from .grid import Grid, lonlat_to_utm
 
 # angle: how far the building's long axis is turned from east towards north, in degrees, read off its outline.
@@ -22,7 +23,8 @@ OUTLINED = {
     "spanish-gate": {"osm": 29252684, "angle": -0.7},
     # The two extra ids are its bell towers.
     "st-joseph-church": {"osm": 103259772, "angle": 43.4, "hide": [103259772, 1420957195, 1420957196]},
-    "st-columban-church": {"osm": 114541568, "angle": 13.2},
+    # The extra id is its canopy, a footprint added by the gapfill stage.
+    "st-columban-church": {"osm": 114541568, "angle": 13.2, "hide": [114541568, 3000018763]},
     "city-hall": {"osm": 473937732, "angle": 42.4},
     "sm-central": {"osm": 836693084, "angle": -4.0},
     "sm-downtown": {"osm": 131639035, "angle": -4.0},
@@ -69,7 +71,7 @@ def landmarks(cfg: dict | None = None) -> None:
     sites = [point_site(name, site["lonlat"], site["angle"], grid) for name, site in POINTS.items()]
     for name, site in OUTLINED.items():
         hide = site.get("hide", [site["osm"]])
-        missing = [i for i in hide if i not in shapes]
+        missing = [i for i in hide if i < FIRST_ID and i not in shapes]
         if missing:
             raise RuntimeError(f"{name}: OpenStreetMap buildings {missing} are not in buildings.gpkg")
         sites.append(outline_site(name, shapes[site["osm"]], site["angle"], hide, grid))

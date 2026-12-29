@@ -39,19 +39,34 @@ export interface Landmarks {
   setNightFactor: (nightFactor: number) => void;
 }
 
-/** Direction to look in, in degrees clockwise from north, that shows each landmark's front. */
-const FRONT_BEARING: Partial<Record<LandmarkId, number>> = {
-  'ulo-ng-apo': 30, 'kalaklan-lighthouse': 330, 'marina-lighthouse': 25, 'spanish-gate': 62, 'st-joseph-church': 68, 'st-columban-church': 340,
-  'city-hall': 335, 'sm-central': 235, 'sm-downtown': 335, 'harbor-point-west': 25, 'convention-center': 335, 'hellships-memorial': 212, 'inang-laya': 212, 'marikit-park-jet': 20,
+/** How to show each landmark's front: the direction to look in (degrees clockwise from north), the tilt from straight down, and how near. */
+const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near?: number }>> = {
+  'ulo-ng-apo': { bearing: 30 },
+  'kalaklan-lighthouse': { bearing: 330 },
+  'marina-lighthouse': { bearing: 25 },
+  'spanish-gate': { bearing: 78 },
+  'st-joseph-church': { bearing: 60, near: 0.85 },
+  'st-columban-church': { bearing: 5, pitch: 62, near: 0.8 },
+  'city-hall': { bearing: 325 },
+  'sm-central': { bearing: 205, pitch: 66, near: 0.75 },
+  'sm-downtown': { bearing: 25, pitch: 72, near: 0.75 },
+  'harbor-point-west': { bearing: 10, pitch: 66, near: 0.8 },
+  'convention-center': { bearing: 355, pitch: 70, near: 0.55 },
+  'hellships-memorial': { bearing: 212 },
+  'inang-laya': { bearing: 212 },
+  'marikit-park-jet': { bearing: 20 },
 };
-
-/** Steeper views for landmarks with taller buildings right in front, in degrees from straight down. */
-const PITCH: Partial<Record<LandmarkId, number>> = { 'st-columban-church': 50 };
 
 export function landmarkView(site: LandmarkSite, model: LandmarkModel): ViewSpec {
   const reach = Math.max(8, ...site.outline.map(([u, v]) => Math.hypot(u, v)));
   const size = Math.max(reach, model.height);
-  return { target: sceneToLngLat(site.x, site.z), distance: Math.max(22, size * 2.7), pitchDeg: PITCH[site.id] ?? (size > 40 ? 62 : 74), bearingDeg: FRONT_BEARING[site.id] ?? 0 };
+  const front = FRONTS[site.id];
+  return {
+    target: sceneToLngLat(site.x, site.z),
+    distance: Math.max(22, size * 2.7) * (front?.near ?? 1),
+    pitchDeg: front?.pitch ?? (size > 40 ? 62 : 74),
+    bearingDeg: front?.bearing ?? 0,
+  };
 }
 
 /**

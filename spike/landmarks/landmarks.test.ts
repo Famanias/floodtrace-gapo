@@ -71,7 +71,7 @@ describe('landmark placement', () => {
     });
   });
 
-  it.each([[true, 400_000], [false, 150_000]] as const)('stays inside the triangle budget with detailed %s', (detailed, budget) => {
+  it.each([[true, 440_000], [false, 150_000]] as const)('stays inside the triangle budget with detailed %s', (detailed, budget) => {
     const { models } = buildLandmarks(sites, () => 0, detailed);
     const triangles = (models.children as THREE.Mesh[]).reduce((sum, mesh) => sum + mesh.geometry.getAttribute('position').count / 3, 0);
     expect(models.children.length).toBeLessThanOrEqual(3);

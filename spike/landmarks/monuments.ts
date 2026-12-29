@@ -139,13 +139,13 @@ function inang(m: ModelBuilder): void {
 function seaTree(m: ModelBuilder, height: number): void {
   const color = '#3f5b36';
   m.bar('wood', '#5d4d3d', [0, 0, -0.4], [0.3, 0.1, height * 0.62], 0.26, 0.14, m.detailed ? 8 : 4);
-  const count = m.detailed ? 13 : 5;
+  const count = m.detailed ? 9 : 5;
   for (let i = 0; i < count; i += 1) {
     const [angle, up] = [i * 2.4, 0.34 + (0.6 * i) / count];
     const reach = height * (0.32 - 0.24 * (up - 0.34));
     const [u, v, y] = [Math.cos(angle) * reach, Math.sin(angle) * reach, height * up];
     if (m.detailed) m.bar('wood', '#5d4d3d', [0.2 * up, 0, y - 0.4], [u, v, y + 0.3], 0.07, 0.03, 4);
-    clump(m, u, v, y - 0.3, height * (0.13 + 0.05 * hash(i, height)), color, 0.62);
+    clump(m, u, v, y - 0.3, height * (0.15 + 0.05 * hash(i, height)), color, 0.62);
   }
   clump(m, 0.3, 0.1, height * 0.82, height * 0.13, color, 0.9);
 }
