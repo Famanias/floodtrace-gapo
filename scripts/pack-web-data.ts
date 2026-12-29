@@ -70,7 +70,7 @@ const storms = json<{ id: string }[]>('flood/index.json');
 
 for (const path of [
   'grid.json', 'landmarks.json', 'osm/roads.geojson', 'osm/piers.geojson', 'hydro/streams.geojson', 'hydro/basins.json',
-  'terrain/city.json', 'terrain/city-channel.u8', 'terrain/city-water.f32', 'terrain/shore.bin', 'terrain/landcover.u8', 'terrain/sea.u8',
+  'terrain/city.json', 'terrain/city-channel.u8', 'terrain/city-water.f32', 'terrain/shore.bin', 'terrain/river-walls.json', 'terrain/landcover.u8', 'terrain/sea.u8',
   'buildings/osm.json', 'buildings/osm.bin', 'buildings/ml.json', 'buildings/ml.bin', 'flood/index.json',
   ...storms.map(({ id }) => `flood/${id}.json`),
 ]) write(path, read(path));

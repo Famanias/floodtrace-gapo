@@ -20,6 +20,7 @@ import { createRoadside, type Roadside } from './roadside';
 import { loadOccupied } from './roadObstacles';
 import { loadRoadLines, RoadIndex } from './roadNetwork';
 import { createRivers, riverSurface } from './rivers';
+import { buildCityWalls, loadBankRuns, pressGround } from './riverWallRuns';
 import { settleTrees } from './settleTrees';
 import { createSea, updateSeaAtmosphere } from './water';
 import { installFlood, type FloodView } from './flood';
@@ -51,7 +52,7 @@ const IDLE_FRAME_MS = 1_000 / 15;
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
 const FLIGHT_MS = 1_600;
-const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'overlays', 'flood'] as const;
+const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'riverWalls', 'overlays', 'flood'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function errorMessage(error: unknown): string {
@@ -142,8 +143,12 @@ async function start() {
 
   const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear, quality.shadowMapSize);
 
+  // Without the file there are no walls to fit the ground to; the layer below reports the failure.
+  const bankRuns = await loadBankRuns().catch(() => []);
   const terrain = createTerrain(
-    ground,
+    ground.city && bankRuns.length > 0
+      ? { ...ground, city: { ...ground.city, heights: pressGround(ground.city.heights, ground.city.header, ground.grid, bankRuns) } }
+      : ground,
     data.landcover.ok ? data.landcover.value : undefined,
     data.sea.ok ? data.sea.value : undefined,
     roadLines.lines,
@@ -222,6 +227,7 @@ async function start() {
     landmarks: 'loading',
     vegetation: 'loading',
     roads: 'loading',
+    riverWalls: 'loading',
     overlays: 'loading',
     flood: 'loading',
   };
@@ -508,6 +514,10 @@ async function start() {
       syncAtmosphereConsumers();
     },
   );
+  loadLayer('riverWalls', async () => buildCityWalls(await loadBankRuns()), (loaded) => {
+    if (quality.dropMeshCopies) dropMeshCopies(loaded);
+    terrain.add(loaded);
+  });
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
   let roadsideShadowsStale = false;

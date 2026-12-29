@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STONE_LEAN, stationAt, sweepProfile, wallFaceAt, wallSection, wallStations } from './riverWalls';
+import { STONE_LEAN, splitStations, stationAt, sweepProfile, wallFaceAt, wallSection, wallStations } from './riverWalls';
 
 // Walking east, the land is to the north (-z).
 const run = { line: [[0, 0], [10, 0], [20, 0]] as [number, number][], top: (x: number) => 4 + x / 10, bed: 0 };
@@ -46,5 +46,14 @@ describe('river walls', () => {
       expect(Math.min(...ys)).toBeLessThan(0);
       expect(Math.max(...ys)).toBeGreaterThanOrEqual(4);
     }
+  });
+
+  it('leaves openings in the guard wall', () => {
+    const stations = wallStations({ line: [[0, 0], [20, 0]], top: 5, bed: 0 });
+    const ends = (parts: { s: number }[][]) => parts.map((p) => [p[0].s, p[p.length - 1].s]);
+    const cut = splitStations(stations, [[15, 30], [5, 8]]);
+    expect(ends(cut.closed)).toEqual([[0, 5], [8, 15]]);
+    expect(ends(cut.open)).toEqual([[5, 8], [15, 20]]);
+    expect(splitStations(stations).closed).toEqual([stations]);
   });
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * River walls as they are built in Olongapo: sloped concrete slabs in two tiers, sloped river stone set in mortar, or
@@ -9,7 +10,8 @@ import * as THREE from 'three';
  * 2013 photo of the East Bajac-bajac channel shows stone beside upright concrete, with a hollow-block wall on the stone. Drain holes every 2 m follow the public works (DPWH/JICA) guideline. Heights, railings, joint
  * spacing and stains are estimates.
  */
-export type Height = number | ((x: number, z: number) => number);
+/** A value along a wall: the same everywhere, one per point of its line, or looked up by place. */
+export type Height = number | number[] | ((x: number, z: number) => number);
 
 export interface WallRun {
   kind: 'slabs' | 'stone' | 'concrete';
@@ -21,11 +23,13 @@ export interface WallRun {
   bed: Height;
   /** What stands on top of stone. Upright concrete always has a low guard wall, and slabs have nothing. */
   guard?: 'railing' | 'blocks' | 'none';
-  /** Width of a concrete path behind the wall, if there is one. */
-  path?: number;
+  /** How far back the concrete path reaches that levels the ground behind the wall, if there is one. */
+  path?: Height;
   /** Distances along the run, in metres, of street drain outlets and of steps down a sloped wall. */
   outlets?: number[];
   steps?: number[];
+  /** Stretches [from, to] along the run without a guard wall, such as where a road passes over. */
+  open?: [number, number][];
 }
 
 /** Metres that the stone leans back for every metre it rises. */
@@ -41,26 +45,34 @@ const GUARD_M = 0.9;
 const BLOCKS_M = 1.9;
 const RAIL_POST_M = 2.5;
 
-export interface Station { x: number; z: number; /** Unit vector towards the land. */ nx: number; nz: number; s: number; top: number; bed: number }
+export interface Station { x: number; z: number; /** Unit vector towards the land. */ nx: number; nz: number; s: number; top: number; bed: number; path: number }
 /** [distance from the top edge, positive towards the land; height; brightness] */
 type ProfilePoint = [number, number, number?];
 type Profile = (at: Station) => ProfilePoint[];
 
-const heightAt = (h: Height, x: number, z: number) => (typeof h === 'number' ? h : h(x, z));
-
 /** Place evenly spaced stations on the run, with the direction to the land averaged at corners. */
-export function wallStations(run: Pick<WallRun, 'line' | 'top' | 'bed'>, spacing = STATION_M): Station[] {
-  const line = run.line.filter((p, i, all) => i === 0 || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 1e-6);
+export function wallStations(run: Pick<WallRun, 'line' | 'top' | 'bed' | 'path'>, spacing = STATION_M): Station[] {
+  const kept = run.line.map((_, i) => i).filter((i) => i === 0 || Math.hypot(run.line[i][0] - run.line[i - 1][0], run.line[i][1] - run.line[i - 1][1]) > 1e-6);
+  const line = kept.map((i) => run.line[i]);
   if (line.length < 2) return [];
   const along = [0];
   for (let i = 1; i < line.length; i++) along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
   const length = along[along.length - 1];
   const count = Math.max(1, Math.round(length / spacing));
-  const at = (s: number): [number, number] => {
+  const locate = (s: number): [number, number] => {
     let i = 1;
     while (i < along.length - 1 && along[i] < s) i++;
-    const t = (s - along[i - 1]) / (along[i] - along[i - 1]);
+    return [i, (s - along[i - 1]) / (along[i] - along[i - 1])];
+  };
+  const at = (s: number): [number, number] => {
+    const [i, t] = locate(s);
     return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+  };
+  const value = (h: Height, s: number, x: number, z: number): number => {
+    if (typeof h === 'number') return h;
+    if (typeof h === 'function') return h(x, z);
+    const [i, t] = locate(s);
+    return h[kept[i - 1]] + (h[kept[i]] - h[kept[i - 1]]) * t;
   };
   const out: Station[] = [];
   for (let i = 0; i <= count; i++) {
@@ -69,7 +81,7 @@ export function wallStations(run: Pick<WallRun, 'line' | 'top' | 'bed'>, spacing
     const a = at(Math.max(0, s - spacing / 2));
     const b = at(Math.min(length, s + spacing / 2));
     const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    out.push({ x, z, nx: (b[1] - a[1]) / d, nz: -(b[0] - a[0]) / d, s, top: heightAt(run.top, x, z), bed: heightAt(run.bed, x, z) });
+    out.push({ x, z, nx: (b[1] - a[1]) / d, nz: -(b[0] - a[0]) / d, s, top: value(run.top, s, x, z), bed: value(run.bed, s, x, z), path: value(run.path ?? 0, s, x, z) });
   }
   return out;
 }
@@ -84,7 +96,23 @@ export function stationAt(stations: Station[], s: number): Station {
   const t = f - i;
   const mix = (k: keyof Station) => a[k] + (b[k] - a[k]) * t;
   const n = Math.hypot(mix('nx'), mix('nz')) || 1;
-  return { x: mix('x'), z: mix('z'), nx: mix('nx') / n, nz: mix('nz') / n, s: mix('s'), top: mix('top'), bed: mix('bed') };
+  return { x: mix('x'), z: mix('z'), nx: mix('nx') / n, nz: mix('nz') / n, s: mix('s'), top: mix('top'), bed: mix('bed'), path: mix('path') };
+}
+
+/** Cut the stations into the stretches inside and outside the openings. */
+export function splitStations(stations: Station[], open: [number, number][] = []): { closed: Station[][]; open: Station[][] } {
+  const length = stations[stations.length - 1].s;
+  const between = (from: number, to: number) => [stationAt(stations, from), ...stations.filter(({ s }) => s > from + 0.01 && s < to - 0.01), stationAt(stations, to)];
+  const out = { closed: [] as Station[][], open: [] as Station[][] };
+  let done = 0;
+  for (const [a, b] of open.map(([a, b]) => [Math.max(0, a), Math.min(length, b)]).sort((p, q) => p[0] - q[0])) {
+    if (b <= Math.max(a, done)) continue;
+    if (a > done) out.closed.push(between(done, a));
+    out.open.push(between(Math.max(a, done), b));
+    done = b;
+  }
+  if (done < length) out.closed.push(done === 0 ? stations : between(done, length));
+  return out;
 }
 
 /** Push a cross-section along the stations. Every face has its own corners, so edges stay crisp. */
@@ -156,6 +184,30 @@ export function wallSection(kind: WallRun['kind'], top: number, bed: number): [n
   }
   const toe = -(top - bed) * STONE_LEAN;
   return [[toe, bed], [0, top], [1, top], [1, top - 0.6], [toe + 0.8, bed - FOOTING_M], [toe - 0.8, bed - FOOTING_M], [toe - 0.8, bed]];
+}
+
+/** Close an end of a run with its cross-section, so that nobody looks in behind the face. */
+function endCap(kind: WallRun['kind'], at: Station): THREE.BufferGeometry {
+  const back = Math.max(at.path, 0.4);
+  const deep = at.bed - FOOTING_M;
+  const v = (d: number, y: number) => new THREE.Vector2(d, y);
+  const face = wallSection(kind, at.top, at.bed);
+  // The face from its foot up to the top edge, then back along the path and down.
+  const upTo = face.findIndex(([d, y]) => d === 0 && y >= at.top);
+  const shapes = kind === 'concrete'
+    ? [face.map(([d, y]) => v(d, y)), [v(0, at.top), v(back, at.top), v(back, deep), v(0, deep)]]
+    : [[...face.slice(0, upTo + 1).map(([d, y]) => v(d, y)), v(back, at.top), v(back, deep), v(face[0][0], deep)]];
+  return flatAcross(at, shapes);
+}
+
+/** Outlines as [distance, height], standing upright across the run. */
+function flatAcross(at: Station, shapes: THREE.Vector2[][]): THREE.BufferGeometry {
+  const flat = mergeGeometries(shapes.map((points) => new THREE.ShapeGeometry(new THREE.Shape(points))))!;
+  const p = flat.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, at.x + at.nx * p.getX(i), p.getY(i), at.z + at.nz * p.getX(i));
+  flat.computeVertexNormals();
+  flat.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(p.count * 3).fill(0.85), 3));
+  return flat;
 }
 
 // --- drawn surfaces ---------------------------------------------------------------------------------------------
@@ -339,7 +391,10 @@ const stainTexture = () => drawn(32, 64, (g) => {
   g.fillRect(6, 0, 20, 64);
 });
 
-function createMaterials() {
+export type WallMaterials = ReturnType<typeof createWallMaterials>;
+
+/** The drawn surfaces. Make them once and hand them to every call. */
+export function createWallMaterials() {
   const random = randomFrom(7);
   const face = (options: THREE.MeshStandardMaterialParameters) =>
     new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide, vertexColors: true, ...options });
@@ -379,16 +434,17 @@ function instances(name: string, geometry: THREE.BufferGeometry, material: THREE
 }
 
 /** Build every run into one group. Runs share their materials. */
-export function createRiverWalls(runs: WallRun[]): THREE.Group {
+export function createRiverWalls(runs: WallRun[], materials?: WallMaterials): THREE.Group {
   const group = new THREE.Group();
   group.name = 'river-walls';
   if (runs.length === 0) return group;
-  const materials = createMaterials();
-  const add = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = name;
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
+  materials ??= createWallMaterials();
+  // Parts that share a material become one mesh.
+  const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
+    const list = parts.get(material);
+    if (list) list.push(geometry);
+    else parts.set(material, [geometry]);
   };
   const posts: Placed[] = [];
   const pillars: Placed[] = [];
@@ -406,33 +462,51 @@ export function createRiverWalls(runs: WallRun[]): THREE.Group {
     const guard = run.guard ?? (stone ? 'railing' : 'none');
     const faceAt = (at: Station, y: number) => wallFaceAt(run.kind, y, at.top, at.bed);
 
+    const { closed, open } = splitStations(stations, run.open);
+    /** Close the cut ends of something [from, to] thick that stands on the wall beside an opening. */
+    const cutEnds = (from: number, to: number, height: number) => {
+      for (const part of closed) for (const at of [part[0], part[part.length - 1]]) {
+        if (at.s > 0.01 && at.s < length - 0.01) add(flatAcross(at, [[[from, 0], [to, 0], [to, height], [from, height]].map(([d, y]) => new THREE.Vector2(d, at.top + y))]), materials.plain);
+      }
+    };
+
     if (stone) {
-      add('wall-stone', sweepProfile(stations, stoneFace, 4), materials.stone);
-      add('wall-coping', sweepProfile(stations, ({ top }) => [[-0.05, top - 0.12], [-0.05, top + 0.22], [0.8, top + 0.22], [0.8, top]], 3), materials.plain);
+      add(sweepProfile(stations, stoneFace, 4), materials.stone);
+      for (const part of closed) add(sweepProfile(part, ({ top }) => [[-0.05, top - 0.12], [-0.05, top + 0.22], [0.8, top + 0.22], [0.8, top]], 3), materials.plain);
+      cutEnds(-0.05, 0.8, 0.22);
     } else if (run.kind === 'slabs') {
-      add('wall-slabs', sweepProfile(stations, slabsFace, 12), materials.slabs);
+      add(sweepProfile(stations, slabsFace, 12), materials.slabs);
     } else {
-      add('wall-concrete', sweepProfile(stations, concreteFace, 12, true), materials.concrete);
-      add('wall-guard-back', sweepProfile(stations, ({ top }) => [[0.25, top], [0.25, top + GUARD_M]].reverse() as ProfilePoint[], 12, true), materials.concrete);
-      add('wall-coping', sweepProfile(stations, ({ top }) => { const a = top + GUARD_M - 0.04; return [[-0.09, a], [-0.09, a + 0.16], [0.34, a + 0.16], [0.34, a], [-0.09, a]]; }, 3), materials.plain);
-      add('wall-toe', sweepProfile(stations, ({ bed }) => [[-1.3, bed - 0.1, 0.5], [-1.3, bed + 0.75, 0.6], [-0.26, bed + 0.75, 0.6]], 3), materials.plain);
+      for (const part of closed) {
+        add(sweepProfile(part, concreteFace, 12, true), materials.concrete);
+        add(sweepProfile(part, ({ top }) => [[0.25, top + GUARD_M], [0.25, top]], 12, true), materials.concrete);
+        add(sweepProfile(part, ({ top }) => { const a = top + GUARD_M - 0.04; return [[-0.09, a], [-0.09, a + 0.16], [0.34, a + 0.16], [0.34, a], [-0.09, a]]; }, 3), materials.plain);
+      }
+      for (const part of open) add(sweepProfile(part, (at) => [[0.25, at.top], ...concreteFace(at).slice(1)], 12, true), materials.concrete);
+      cutEnds(-0.09, 0.3, GUARD_M + 0.1);
+      add(sweepProfile(stations, ({ bed }) => [[-1.3, bed - 0.1, 0.5], [-1.3, bed + 0.75, 0.6], [-0.26, bed + 0.75, 0.6]], 3), materials.plain);
     }
+    for (const at of [stations[0], stations[stations.length - 1]]) add(endCap(run.kind, at), materials.plain);
     if (run.path) {
       const from = { slabs: 0.4, stone: 0.8, concrete: 0.25 }[run.kind];
-      add('wall-path', sweepProfile(stations, ({ top }) => [[from, top + 0.05], [from + run.path!, top + 0.05], [from + run.path!, top - 0.1]], 5), materials.plain);
+      add(sweepProfile(stations, ({ top, path }) => [[from, top + 0.05], [Math.max(from, path), top + 0.05], [Math.max(from, path), top - 1.5]], 5), materials.plain);
     }
 
     if (stone && guard === 'blocks') {
-      add('wall-blocks', sweepProfile(stations, ({ top }) => [[0.15, top + 0.2], [0.15, top + 0.2 + BLOCKS_M], [0.35, top + 0.2 + BLOCKS_M], [0.35, top + 0.2]], 3.2), materials.blocks);
-      add('wall-coping', sweepProfile(stations, ({ top }) => { const a = top + 0.2 + BLOCKS_M; return [[0.07, a], [0.07, a + 0.1], [0.43, a + 0.1], [0.43, a], [0.07, a]]; }, 3), materials.plain);
-      for (let s = 0; s <= length; s += 3) { const at = stationAt(stations, s); pillars.push({ at, d: 0.25, y: at.top + 0.2 + BLOCKS_M / 2 }); }
+      for (const part of closed) {
+        add(sweepProfile(part, ({ top }) => [[0.15, top + 0.2], [0.15, top + 0.2 + BLOCKS_M], [0.35, top + 0.2 + BLOCKS_M], [0.35, top + 0.2]], 3.2), materials.blocks);
+        add(sweepProfile(part, ({ top }) => { const a = top + 0.2 + BLOCKS_M; return [[0.07, a], [0.07, a + 0.1], [0.43, a + 0.1], [0.43, a], [0.07, a]]; }, 3), materials.plain);
+        const [from, to] = [part[0].s, part[part.length - 1].s];
+        const bays = Math.max(1, Math.round((to - from) / 3));
+        for (let i = 0; i <= bays; i++) { const at = stationAt(stations, from + ((to - from) * i) / bays); pillars.push({ at, d: 0.25, y: at.top + 0.2 + BLOCKS_M / 2 }); }
+      }
     }
     if (stone && guard === 'railing') {
       const count = Math.max(1, Math.round(length / RAIL_POST_M));
       for (let i = 0; i <= count; i++) { const at = stationAt(stations, (length * i) / count); posts.push({ at, d: 0.25, y: at.top + 0.72 }); }
       for (const up of [0.62, 1.08]) {
         const curve = new THREE.CatmullRomCurve3(stations.map((at) => new THREE.Vector3(at.x + at.nx * 0.25, at.top + up, at.z + at.nz * 0.25)));
-        add('wall-rail', new THREE.TubeGeometry(curve, stations.length, 0.045, 6), materials.steel);
+        add(new THREE.TubeGeometry(curve, stations.length, 0.045, 6), materials.steel);
       }
     }
 
@@ -459,12 +533,18 @@ export function createRiverWalls(runs: WallRun[]): THREE.Group {
     }
   }
 
+  for (const [material, geometries] of parts) {
+    const mesh = new THREE.Mesh(mergeGeometries(geometries)!, material);
+    mesh.name = 'river-wall';
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
   const place = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, places: Placed[], shadow = true) => {
     if (places.length > 0) group.add(instances(name, geometry, material, places, shadow));
   };
   place('wall-posts', new THREE.BoxGeometry(0.18, 1.05, 0.18), materials.post, posts);
   place('wall-pillars', new THREE.BoxGeometry(0.3, BLOCKS_M + 0.2, 0.34), materials.post, pillars);
-  place('wall-drain-holes', new THREE.CylinderGeometry(0.0375, 0.0375, 0.16, 8), materials.hole, holes, false);
+  place('wall-drain-holes', new THREE.CylinderGeometry(0.0375, 0.0375, 0.16, 5), materials.hole, holes, false);
   place('wall-stains', new THREE.PlaneGeometry(0.16, 0.9), materials.stain, stains, false);
   place('wall-outlets', new THREE.TorusGeometry(0.42, 0.09, 8, 24), materials.post, pipes);
   place('wall-outlets-dark', new THREE.CircleGeometry(0.42, 24), materials.hole, pipes, false);

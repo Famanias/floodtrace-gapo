@@ -68,8 +68,8 @@ sweep([[-24,0,1],[-20.5,0,1],[-19,-1.4,1],[-17.5,-3.2,.8],[-15,FLOOR,.6]],mEarth
 const BED=-4.2,SL=22,S1=L*.36,BR=L*.76;
 const run=(d,s0,s1)=>{const a=[],n=Math.ceil(Math.abs(s1-s0)/2);for(let i=0;i<=n;i++){const p=P(s0+(s1-s0)*i/n,d);a.push([p.x,p.z])}return a};
 wall.add(createRiverWalls([
- {kind:'stone',line:run(20.4,0,S1),top:0,bed:BED,guard:'blocks',path:2.85},
- {kind:'slabs',line:run(SL,S1,L),top:0,bed:BED,path:1.65,steps:[L*.2],outlets:[L*.1]},
+ {kind:'stone',line:run(20.4,0,S1),top:0,bed:BED,guard:'blocks',path:3.6},
+ {kind:'slabs',line:run(SL,S1,L),top:0,bed:BED,path:2.05,steps:[L*.2],outlets:[L*.1]},
  {kind:'concrete',line:run(-16.8,L,0),top:0,bed:BED,outlets:[.12,.37,.6,.84].map(f=>f*L)},
 ]));
 sweep([[-24,0],[-16.6,0]],mYard,{par:wall,uv:14});
