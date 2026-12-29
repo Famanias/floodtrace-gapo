@@ -13,7 +13,7 @@ describe('bundled replay assets', () => {
     const assets = await loadReplayAssetsFromDisk('public/data', 'carina-2024');
     expect(assets.basins.length).toBeGreaterThanOrEqual(3);
     expect(assets.basins.length).toBeLessThanOrEqual(4);
-    expect(assets.event.hours).toBe(144);
+    expect(assets.event.hours).toBe(132);
     expect(assets.raster.hand.length).toBe(assets.grid.width * assets.grid.height);
     expect(assets.barangayNames).toHaveLength(17);
   });

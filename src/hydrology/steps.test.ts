@@ -23,9 +23,10 @@ describe('hydro steps', () => {
     expect(steps.map((step) => step.basins.test.dischargeM3s)).toEqual([
       2, 5.136181732580036, 57.942243128418966,
     ]);
-    expect(steps.map((step) => step.basins.test.stageM)).toEqual([
-      0.3657158199959149, 0.6594019675652246, 2.9982791526283754,
-    ]);
+    // The last digit of a power depends on the Node.js version.
+    [0.3657158199959149, 0.6594019675652246, 2.9982791526283754].forEach((stage, index) => {
+      expect(steps[index].basins.test.stageM).toBeCloseTo(stage, 12);
+    });
     expect(steps.map((step) => step.basins.test.alarm)).toEqual(['normal', 'normal', 'alert']);
     expect(steps[2].basins.test.runoffMm).toBeCloseTo(13.049796542910949, 12);
   });

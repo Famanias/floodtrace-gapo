@@ -54,12 +54,17 @@ def storm_event(storm: Mapping, era5: Mapping, constants: Mapping, power: float)
     hourly = {datetime.fromisoformat(key + ":00+00:00"): row for key, row in era5["hoursUtc"].items()}
     # ERA5 rain is stamped at the end of its hour. Shift it so that a time marks the start of the hour.
     starts = sorted(time - timedelta(hours=1) for time in hourly)
-    windows = list(storm.get("totals", [])) or list(storm["ratio_from"])
+    windows = list(storm.get("totals", [])) or list(storm.get("ratio_from", []))
     first = min([_local(storm["start"]), *(_local(w["from"]) for w in windows)])
     last = max([_local(storm["start"]) + timedelta(hours=storm["hours"]), *(_local(w["to"]) for w in windows)])
     times = [time for time in starts if first <= time < last]
     raw = [hourly[time + timedelta(hours=1)][0] for time in times]
-    if "totals" in storm:
+    if "hourly" in storm:
+        if len(storm["hourly"]) != storm["hours"]:
+            raise ValueError(f"{storm['id']} needs one rain value for each hour")
+        times = [_local(storm["start"]) + timedelta(hours=h) for h in range(storm["hours"])]
+        rain = list(storm["hourly"])
+    elif "totals" in storm:
         rain, _ = fit_totals(times, sharpen(raw, power), storm["totals"])
     else:
         ratios = []
@@ -91,6 +96,7 @@ def storm_event(storm: Mapping, era5: Mapping, constants: Mapping, power: float)
             "windDirDeg": [round((270 - math.degrees(math.atan2(row[2], row[1]))) % 360, 1) for row in rows],
         },
         "tide": {"source": "harmonic", "valuesMsl": [round(tide_at(constants, time), 4) for time in steps]},
+        "wetGround": not storm.get("dry_ground", False),
         "authoredEvents": [],
         "sources": [
             *({**source, "retrieved": era5["retrieved"]} for source in storm["sources"]),

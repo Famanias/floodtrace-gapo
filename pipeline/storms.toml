@@ -60,3 +60,16 @@ totals = [
 sources = [
   { name = "Inquirer: 569.5 mm on 28 and 29 August", url = "https://newsinfo.inquirer.net/2296756/olongapo-city-under-state-of-calamity-due-to-severe-flooding" },
 ]
+
+[[storms]]
+id = "cloudburst-2025"
+name = "17 June 2025 cloudburst"
+start = "2025-06-17T14:00"
+hours = 10
+# Three city stations recorded 142, 94.5 and 77.5 mm in two hours. The model uses their average over the whole river
+# basin. The report only says "last night", so the clock time is assumed.
+hourly = [0, 0, 0, 0, 1, 60, 44.7, 3, 1, 0]
+dry_ground = true
+sources = [
+  { name = "GMA Regional TV: sudden flood after two hours of rain", url = "https://www.gmanetwork.com/regionaltv/news/108682/sudden-flood-hits-parts-of-central-luzon/story/" },
+]

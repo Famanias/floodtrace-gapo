@@ -89,6 +89,8 @@ export interface FloodStats {
 export interface EventFile {
   id: string; name: string; location: string; utcOffsetSeconds: number;
   start: string; hours: number; weather: WeatherSeries; tide: TideSeries; authoredEvents: KeyEvent[];
+  /** Whether days of rain had already soaked the ground when the event began. */
+  wetGround: boolean;
   sources: { name: string; url: string; retrieved: string }[];
 }
 export interface ReplayAssets {
