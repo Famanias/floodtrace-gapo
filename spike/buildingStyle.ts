@@ -11,6 +11,10 @@ import type { BuildingKind } from './buildingData';
 export type RoofShape = 'gable' | 'hip' | 'shed' | 'flat';
 /** Read by the wall shader, so the order matters. */
 export const WALL_STYLES = ['house', 'shop', 'office', 'industrial', 'mall', 'blank'] as const;
+/** What the walls are covered with. The shader reads the position, so the order matters. At most 8. */
+export const WALL_FINISHES = ['paint', 'twoTone', 'bareBlock', 'boards', 'stoneBase', 'steel', 'panels', 'weathered'] as const;
+/** The same for roofs. */
+export const ROOF_FINISHES = ['corrugated', 'longSpan', 'tile'] as const;
 export type WallStyle = (typeof WALL_STYLES)[number];
 
 export interface BuildingStyle {
@@ -23,6 +27,10 @@ export interface BuildingStyle {
   roofColor: readonly [number, number, number];
   wallColor: readonly [number, number, number];
   parapetM: number;
+  /** Position in WALL_FINISHES. */
+  finish: number;
+  /** Position in ROOF_FINISHES. */
+  roofFinish: number;
 }
 
 /** Repeatable random number from 0 to 1 for a building and a purpose. */
@@ -35,26 +43,38 @@ export function seeded(id: number, salt: number): number {
 
 type Weighted = readonly (readonly [weight: number, hex: string])[];
 
-// Painted and bare corrugated steel ("yero"), the usual roof in the city.
+// Painted and bare corrugated steel ("yero"), the usual roof in the city. Rust and swapped sheets come from the shader.
 const METAL_ROOFS: Weighted = [
-  [19, '#a3a5a3'], [15, '#8b8c89'], [11, '#b9bab6'], // galvanized, from weathered to new
-  [10, '#8d7363'], [8, '#775848'], // rusted
-  [10, '#80453a'], [5, '#96564a'], // oxide red
-  [7, '#4c6d5d'], [4, '#667f6e'], // green
-  [6, '#4a6482'], [2, '#66839c'], // blue
-  [3, '#5a4c45'], // brown
+  [19, '#a7aaa8'], [15, '#8d908e'], [11, '#bdbfbb'], // galvanized, from weathered to new
+  [9, '#8f6b57'], [7, '#74503f'], // rusted
+  [9, '#833f33'], [5, '#985545'], // oxide red
+  [7, '#43695a'], [4, '#6a8a76'], // green
+  [7, '#44648a'], [3, '#648ba3'], // blue
+  [4, '#554339'], // brown
+];
+// Sheets pressed into the shape of tiles are always painted.
+const TILE_ROOFS: Weighted = [
+  [24, '#8a4938'], [15, '#a2644c'], [15, '#633a32'], [14, '#3e5f52'], [14, '#514640'], [9, '#40566f'], [9, '#686d70'],
 ];
 const LARGE_METAL_ROOFS: Weighted = [
-  [34, '#b4b7b6'], [22, '#9b9e9d'], [12, '#c9cbc8'], [9, '#5b7a96'], [8, '#58796a'], [7, '#87504a'], [6, '#80695b'],
+  [31, '#b7bbba'], [19, '#999d9c'], [12, '#cdcfcb'], [10, '#4f7694'], [9, '#4b7565'], [9, '#87493c'], [7, '#836653'], [3, '#7b929b'],
 ];
-const CONCRETE_ROOFS: Weighted = [[40, '#9a958b'], [28, '#aaa59b'], [18, '#85817a'], [14, '#b8b3a7']];
+// Bare decks, and some with a waterproof coat.
+const CONCRETE_ROOFS: Weighted = [[34, '#9a958b'], [24, '#aaa59b'], [16, '#85817a'], [12, '#c2beb2'], [7, '#8a6455'], [7, '#73867a']];
 const PAINTED_WALLS: Weighted = [
-  [22, '#dcd6c8'], [16, '#d2c7ae'], [12, '#e4e1d8'], // white and cream
-  [18, '#a19d95'], [6, '#8e8a83'], // bare hollow block
-  [6, '#c9b98a'], [5, '#cfa98a'], [4, '#a9bfa6'], [4, '#9fb6c4'], [3, '#c79d96'], [2, '#b9766a'], [2, '#7fa39a'],
+  [14, '#e6dcc6'], [12, '#ece8de'], [10, '#d8c6a3'], // cream, white and sand
+  [8, '#d6b068'], [3, '#c08d4e'], // mustard
+  [7, '#c08163'], [3, '#9c5a48'], // terracotta
+  [7, '#74a39b'], [3, '#477f7d'], // teal
+  [8, '#a6b392'], [4, '#87997a'], // sage
+  [7, '#9dbac7'], [3, '#6f93a8'], // sky
+  [6, '#d2a69c'], [2, '#b87f77'], // dusty pink
+  [7, '#a19d95'], // raw concrete
 ];
-const PLAIN_WALLS: Weighted = [[36, '#dad6cc'], [26, '#cdc6b6'], [20, '#bfbbb2'], [10, '#c3b48f'], [8, '#a9b4ba']];
-const STEEL_WALLS: Weighted = [[36, '#b9bcba'], [24, '#c9c7be'], [14, '#8fa3b0'], [14, '#a2a5a2'], [12, '#93a594']];
+const PLAIN_WALLS: Weighted = [
+  [25, '#e4ddce'], [17, '#d3c6a8'], [13, '#c9c5bb'], [10, '#d3b583'], [10, '#b6c5b9'], [10, '#a9bfca'], [8, '#cfa58d'], [7, '#cdaaa3'],
+];
+const STEEL_WALLS: Weighted = [[30, '#b9bcba'], [22, '#cdc9bc'], [14, '#7391a5'], [13, '#9ea3a1'], [12, '#7f9889'], [9, '#a17263']];
 
 const scratch = new Color();
 function pick(palette: Weighted, choice: number, shade: number): readonly [number, number, number] {
@@ -112,12 +132,23 @@ export function chooseStyle(id: number, kind: BuildingKind, areaM2: number, heig
     : 0.27 + 0.2 * slopeRoll;
 
   const wallPalette = wall === 'industrial' ? STEEL_WALLS : wall === 'office' || wall === 'mall' || kind === 'tank' || kind === 'church' ? PLAIN_WALLS : PAINTED_WALLS;
+  const finishRoll = seeded(id, 11);
+  const finish: (typeof WALL_FINISHES)[number] =
+    wall === 'industrial' ? 'steel'
+    : wall === 'mall' || wall === 'office' ? (finishRoll < 0.5 ? 'panels' : finishRoll < 0.8 ? 'twoTone' : 'paint')
+    : kind === 'tank' || kind === 'church' ? 'paint'
+    : finishRoll < 0.2 ? 'paint' : finishRoll < 0.44 ? 'twoTone' : finishRoll < 0.56 ? 'bareBlock'
+    : finishRoll < 0.7 ? 'boards' : finishRoll < 0.84 ? 'stoneBase' : 'weathered';
+  const roofFinish: (typeof ROOF_FINISHES)[number] =
+    large || kind === 'industrial' ? 'longSpan' : seeded(id, 12) < 0.5 ? 'corrugated' : seeded(id, 12) < 0.72 ? 'longSpan' : 'tile';
   return {
+    finish: WALL_FINISHES.indexOf(finish),
+    roofFinish: ROOF_FINISHES.indexOf(roofFinish),
     roof,
     slope,
     overhangM: kind === 'tank' ? 0 : areaM2 < 22 ? 0.2 : large ? 0.5 : 0.35 + 0.25 * seeded(id, 5),
     wall,
-    roofColor: pick(roof === 'flat' ? CONCRETE_ROOFS : large || kind === 'tank' ? LARGE_METAL_ROOFS : METAL_ROOFS, seeded(id, 6), shade),
+    roofColor: pick(roof === 'flat' ? CONCRETE_ROOFS : large || kind === 'tank' ? LARGE_METAL_ROOFS : roofFinish === 'tile' ? TILE_ROOFS : METAL_ROOFS, seeded(id, 6), shade),
     wallColor: pick(wallPalette, seeded(id, 7), 0.9 + 0.2 * seeded(id, 8)),
     parapetM: heightM < 4 ? 0.3 : 0.55 + 0.5 * seeded(id, 9),
   };

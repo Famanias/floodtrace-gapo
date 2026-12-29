@@ -5,14 +5,17 @@ import { installVisualCheck, summarizeFrameTimes, type FrameMetrics } from '../s
 import { loadSpikeData } from './data';
 import { lngLatToScene } from '../src/geo/projection';
 import { viewToCamera, type ViewSpec } from '../src/geo/view';
-import { clampAboveTerrain, applyView } from './camera';
+import { applyView, clampAboveTerrain, groundShift } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
 import { createTerrain } from './terrain';
 import { installHud, setLandmarkChoices } from './hud';
-import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
-import { describeHeights, loadBuildings, setBuildingsNightFactor } from './buildings';
-import { createRoads } from './roads';
+import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
+import { loadSite } from './plants/loadSite';
+import type { BuildingDetails } from './buildingDetails';
+import { describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
+import { createRoads, setRoadsWeather } from './roads';
+import { createRoadside, type Roadside } from './roadside';
 import { loadRoadLines, RoadIndex } from './roadNetwork';
 import { createRivers, riverSurface } from './rivers';
 import { settleTrees } from './settleTrees';
@@ -35,6 +38,10 @@ if (capture) document.body.classList.add('capture');
 const quality = pickQuality(params.get('quality'), thisDevice());
 // Shadows that wait for the view to rest are redrawn this long after it last moved.
 const SHADOW_REST_MS = 180;
+// While building details arrive, their shadows are drawn at most this often.
+const DETAIL_SHADOW_MS = 250;
+// Within this distance the view stays on the ground instead of sinking into a hill while the person moves along a street.
+const STREET_M = 400;
 // After this long without input or loading, only the sea still moves, so render at a lower rate.
 const IDLE_AFTER_MS = 2_000;
 const IDLE_FRAME_MS = 1_000 / 15;
@@ -105,6 +112,8 @@ async function start() {
     if (quality.dropMeshCopies) location.reload();
     else requestShadowUpdate();
   });
+  // The arrays of the building details are gone once they are drawn, but they are quick to build again.
+  renderer.domElement.addEventListener('webglcontextlost', () => buildingDetails?.clear());
   renderer.info.autoReset = false;
   const pixelRatio = Math.min(devicePixelRatio || 1, quality.maxPixelRatio);
   renderer.setPixelRatio(quality.maxPixelRatio > 1 ? pixelRatio : 1);
@@ -114,7 +123,7 @@ async function start() {
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 120000);
   const controls = new MapControls(camera, renderer.domElement);
   controls.maxPolarAngle = (82 * Math.PI) / 180;
-  controls.minDistance = 20;
+  controls.minDistance = 6;
   controls.maxDistance = 65000;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
@@ -153,14 +162,19 @@ async function start() {
   const namesWanted = !capture || params.get('names') === '1';
   landmarkNames.visible = namesWanted;
   let landmarkRuntime: Landmarks | undefined;
+  let buildingDetails: BuildingDetails | undefined;
 
-  const vegetation = buildVegetation([], new Float32Array());
-  scene.add(vegetation.group);
-  let vegetationRuntime: VegetationBuild = vegetation;
+  const vegetation = new THREE.Group();
+  vegetation.name = 'vegetation';
+  scene.add(vegetation);
+  let plants: Vegetation | undefined;
 
   const roads = new THREE.Group();
   roads.name = 'roads';
   scene.add(roads);
+
+  let roadside: Roadside | undefined;
+  let roadWetness = 0;
 
   const overlays = new THREE.Group();
   overlays.name = 'overlays';
@@ -188,7 +202,12 @@ async function start() {
     if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     landmarkRuntime?.setNightFactor(atmosphere.state.lighting.nightFactor);
+    // Storm clouds darken the day a little, but not enough to switch the street lamps on.
+    const lampsOn = THREE.MathUtils.smoothstep(atmosphere.state.lighting.nightFactor, 0.35, 0.85);
+    setRoadsWeather(roads, { wet: roadWetness, night: lampsOn });
+    roadside?.setNight(lampsOn);
     flood?.syncAtmosphere(atmosphere.state, fogEnabled);
+    plants?.setSun(...atmosphere.state.lighting.keyLightDirection);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
   syncAtmosphereConsumers();
@@ -271,6 +290,9 @@ async function start() {
   const idle = async () => {
     await Promise.allSettled(pendingLoads);
     await waitFrames(30);
+    if (buildingDetails?.settled !== false) return;
+    buildingDetails.update(camera, Infinity);
+    await waitFrames(2);
   };
   const target = new THREE.Vector3();
   /** An upright phone sees a narrow strip, so step back to fit the same streets. */
@@ -325,13 +347,13 @@ async function start() {
     target: controls.target,
     frameTimes: () => readoutFrames,
     idle: () => !fullSpeed,
-    instances: () => vegetationRuntime.meshes.reduce((sum, mesh) => sum + mesh.count, 0),
+    instances: () => plants?.drawn() ?? 0,
     terrain,
     sea,
     buildings,
     landmarks,
     landmarkNames,
-    vegetation: vegetation.group,
+    vegetation,
     roads,
     overlays,
     postProcessingEnabled: Boolean(post),
@@ -389,6 +411,9 @@ async function start() {
     sea,
     setStorm: (sky) => {
       atmosphere.setStorm(sky);
+      // Streets shine in any real rain, and stay damp under storm cloud.
+      roadWetness = Math.max(Math.min(1, sky.rainMmPerHour / 5), 0.45 * sky.overcast);
+      plants?.setWind(1 + 3 * sky.overcast);
       syncAtmosphereConsumers();
     },
     setClock: (hours, dayOfYear) => {
@@ -420,17 +445,25 @@ async function start() {
   loadLayer(
     'vegetation',
     async () => {
-      const raw = await loadVegetation();
-      const loaded = settleTrees(raw.tiles, raw.instances, ground, roadIndex);
-      return buildVegetation(loaded.tiles, loaded.instances);
+      const [raw, site] = await Promise.all([
+        loadVegetation(),
+        loadSite(ground, data.landcover.ok ? data.landcover.value : undefined, data.sea.ok ? data.sea.value : undefined, roadIndex),
+      ]);
+      const planting = await settleTrees(raw.tiles, raw.instances, site, { gardens: true, fillWithinM: quality.plants.fillForestM });
+      return buildVegetation(renderer, planting, site, quality.plants, capture);
     },
     (loaded) => {
-      moveChildren(vegetation.group, loaded.group);
-      vegetationRuntime = loaded;
+      vegetation.add(loaded.group);
+      plants = loaded;
+      plants.setSun(...atmosphere.state.lighting.keyLightDirection);
     },
   );
-  loadLayer('buildings', () => loadBuildings({ ground: sample, hiddenIds: LANDMARK_OSM_IDS, simple: quality.simpleBuildings }), (loaded) => {
+  loadLayer('buildings', () => loadBuildings({
+    ground: sample, hiddenIds: LANDMARK_OSM_IDS, simple: quality.simpleBuildings, roads: roadIndex,
+    detail: quality.buildingDetail && { range: quality.buildingDetail, onMesh: dropMeshCopies },
+  }), (loaded) => {
     if (quality.dropMeshCopies) dropMeshCopies(loaded);
+    buildingDetails = detailsOf(loaded);
     buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
     moveChildren(buildings, loaded);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
@@ -447,48 +480,35 @@ async function start() {
     'roads',
     async () => {
       if (roadLines.error) throw roadLines.error;
-      return createRoads(roadLines.lines, roadIndex, ground, data.landcover.ok ? data.landcover.value : undefined, quality.roads);
+      const landcover = data.landcover.ok ? data.landcover.value : undefined;
+      return {
+        surface: createRoads(roadLines.lines, roadIndex, ground, landcover, quality.roads),
+        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, quality.roadside),
+      };
     },
-    (loaded) => {
-      if (quality.dropMeshCopies) dropMeshCopies(loaded);
-      roads.add(loaded);
+    ({ surface, furniture }) => {
+      if (quality.dropMeshCopies) dropMeshCopies(surface);
+      roads.userData.roadMaterial = surface.userData.roadMaterial;
+      roads.add(surface, furniture.group);
+      roadside = furniture;
+      syncAtmosphereConsumers();
     },
   );
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
-  const updateVegetation = () => {
-    const total = vegetationRuntime.update(camera);
-    if (total <= quality.maxTrees) return total;
-    const scale = quality.maxTrees / total;
-    let visible = 0;
-    for (const mesh of vegetationRuntime.meshes) {
-      mesh.count = Math.floor(mesh.count * scale);
-      visible += mesh.count;
-    }
-    return visible;
-  };
-
-  // Tree shadows follow the instance counts, which change with distance, frustum culling, and the cap.
-  const shadowTreeCounts: number[] = [];
-  const requestShadowUpdateForTrees = () => {
-    if (!vegetation.group.visible) return;
-    let changed = false;
-    vegetationRuntime.meshes.forEach((mesh, index) => {
-      if (!mesh.castShadow || shadowTreeCounts[index] === mesh.count) return;
-      shadowTreeCounts[index] = mesh.count;
-      changed = true;
-    });
-    if (changed) requestShadowUpdate();
-  };
-
+  let roadsideShadowsStale = false;
   const governor = quality.adaptResolution && !capture ? new ResolutionGovernor(pixelRatio) : undefined;
   const restingCamera = new THREE.Vector3(Number.NaN, 0, 0);
   let cameraMovedMs = Number.NEGATIVE_INFINITY;
+  let detailShadowMs = Number.NEGATIVE_INFINITY;
+  let groundBelowTarget = Number.NaN;
+  // Nearby trees change as the view moves, and their shadows follow when they may.
+  let treeShadowsWait = false;
   let lastLiveSyncMs = performance.now();
   const render = (now: number) => {
     // Captures and measurements always run at full speed.
     const wantFullSpeed =
-      capture || measuring > 0 || loadsInFlight > 0 || performance.now() - lastActivityMs < IDLE_AFTER_MS;
+      capture || measuring > 0 || loadsInFlight > 0 || buildingDetails?.settled === false || performance.now() - lastActivityMs < IDLE_AFTER_MS;
     if (wantFullSpeed !== fullSpeed) {
       fullSpeed = wantFullSpeed;
       readoutFrames = [];
@@ -527,13 +547,24 @@ async function start() {
 
     continueFlight();
     controls.update();
-    updateVegetation();
-    if (!restingCamera.equals(camera.position)) {
+    const below = !flight && camera.position.distanceTo(controls.target) < STREET_M ? sample(controls.target.x, controls.target.z) : Number.NaN;
+    const shift = groundShift(controls.target.y, below, groundBelowTarget);
+    controls.target.y += shift;
+    camera.position.y += shift;
+    groundBelowTarget = below;
+    if (vegetation.visible && plants?.update(camera, now)) treeShadowsWait = true;
+    // Rounding in the controls moves the camera by billionths of a meter even at rest.
+    if (!(restingCamera.distanceToSquared(camera.position) < 1e-6)) {
       restingCamera.copy(camera.position);
       cameraMovedMs = now;
     }
     const shadowsMayMove = quality.shadowsWhileMoving || now - cameraMovedMs > SHADOW_REST_MS;
-    if (shadowsMayMove) requestShadowUpdateForTrees();
+    if (roads.visible && roadside && (capture ? roadside.settle(camera) : roadside.update(camera))) roadsideShadowsStale = true;
+    if (shadowsMayMove && (treeShadowsWait || roadsideShadowsStale)) {
+      treeShadowsWait = false;
+      roadsideShadowsStale = false;
+      requestShadowUpdate();
+    }
     landmarkNames.update(camera, innerWidth, innerHeight);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
@@ -543,8 +574,16 @@ async function start() {
     const clamped = clampAboveTerrain([camera.position.x, camera.position.y, camera.position.z], sample);
     camera.position.set(...clamped);
     const above = Math.max(0.5, camera.position.y - sample(camera.position.x, camera.position.z));
-    camera.near = THREE.MathUtils.clamp(0.05 * above, 0.5, 50);
+    camera.near = THREE.MathUtils.clamp(0.05 * above, 0.2, 50);
     camera.updateProjectionMatrix();
+
+    // Pictures must be complete, so captures wait for the details.
+    buildingDetails?.update(camera, capture ? Infinity : undefined);
+    if (buildingDetails?.shadowsStale && shadowsMayMove && (buildingDetails.settled || now - detailShadowMs > DETAIL_SHADOW_MS)) {
+      buildingDetails.shadowsStale = false;
+      detailShadowMs = now;
+      requestShadowUpdate();
+    }
 
     const dist = camera.position.distanceTo(controls.target);
     if (shadowsMayMove) atmosphere.updateForCamera(controls.target, dist);
@@ -584,7 +623,7 @@ async function start() {
         ...summary,
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
-        instances: vegetationRuntime.meshes.reduce((sum, mesh) => sum + mesh.count, 0),
+        instances: plants?.drawn() ?? 0,
       };
     },
   };

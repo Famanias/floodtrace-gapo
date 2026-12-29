@@ -219,8 +219,11 @@ function bridgeRivers(ground: Ground, stations: RoadStation[]): void {
   }
 }
 
-/** Cross-sections along a road that lie on the drawn ground and bridge the rivers. */
-export function roadStations(line: RoadLine, ground: Ground): RoadStation[] {
+/**
+ * Cross-sections along a road that lie on the drawn ground and bridge the rivers. `breaks` are places that must get one,
+ * and `error` is how many metres the result may stray from the ground.
+ */
+export function roadStations(line: RoadLine, ground: Ground, breaks: number[] = [], error = PRUNE_ERROR_M): RoadStation[] {
   const points = densify(line.points, STATION_STEP_M);
   let s = 0;
   const stations = points.map(([x, z], i): RoadStation => {
@@ -252,11 +255,37 @@ export function roadStations(line: RoadLine, ground: Ground): RoadStation[] {
     return { x, z, nx, nz, s, left: Math.max(left, floor), center, right: Math.max(right, floor), bridge: false };
   });
   bridgeRivers(ground, stations);
-  return prune(stations);
+  return withBreaks(prune(stations, error), breaks);
+}
+
+/** The cross-section at any distance along a road, between its stations. */
+export function stationAt(stations: RoadStation[], s: number): RoadStation {
+  const last = stations.length - 1;
+  if (s <= stations[0].s) return stations[0];
+  if (s >= stations[last].s) return stations[last];
+  let k = 0;
+  while (stations[k + 1].s < s) k++;
+  const [a, b] = [stations[k], stations[k + 1]];
+  const t = (s - a.s) / (b.s - a.s || 1);
+  const mix = (key: 'x' | 'z' | 'nx' | 'nz' | 'left' | 'center' | 'right') => a[key] + (b[key] - a[key]) * t;
+  // Keep the edges straight: a mitred end is wider than the straight piece it belongs to.
+  return { x: mix('x'), z: mix('z'), nx: mix('nx'), nz: mix('nz'), s, left: mix('left'), center: mix('center'), right: mix('right'), bridge: a.bridge && b.bridge };
+}
+
+/** Add stations at the given distances, unless one is already there. */
+function withBreaks(stations: RoadStation[], breaks: number[]): RoadStation[] {
+  if (breaks.length === 0 || stations.length < 2) return stations;
+  const last = stations[stations.length - 1].s;
+  const out = [...stations];
+  for (const s of [...breaks].sort((a, b) => a - b)) {
+    if (s <= 0.04 || s >= last - 0.04 || out.some((p) => Math.abs(p.s - s) < 0.04)) continue;
+    out.push(stationAt(stations, s));
+  }
+  return out.sort((a, b) => a.s - b.s);
 }
 
 /** Drop stations that a straight ribbon between their neighbours already passes through. */
-function prune(stations: RoadStation[]): RoadStation[] {
+function prune(stations: RoadStation[], error: number): RoadStation[] {
   if (stations.length <= 2) return stations;
   const out = [stations[0]];
   let from = 0;
@@ -268,7 +297,7 @@ function prune(stations: RoadStation[]): RoadStation[] {
       const p = stations[k];
       const t = (p.s - a.s) / (b.s - a.s);
       const off = (key: 'x' | 'z' | 'left' | 'center' | 'right') => Math.abs(a[key] + (b[key] - a[key]) * t - p[key]);
-      fits = p.bridge === a.bridge && off('x') < 0.05 && off('z') < 0.05 && Math.max(off('left'), off('center'), off('right')) < PRUNE_ERROR_M;
+      fits = p.bridge === a.bridge && off('x') < 0.05 && off('z') < 0.05 && Math.max(off('left'), off('center'), off('right')) < error;
     }
     if (!fits) {
       from = to - 1;

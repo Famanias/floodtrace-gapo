@@ -1,295 +1,24 @@
 /** Turn footprints into walls and roofs. Every shape here is generated; no 3D models are loaded. */
-import { BufferAttribute, BufferGeometry, ShapeUtils, Vector2 } from 'three';
 import type { Footprint } from './buildingData';
-import { WALL_STYLES, chooseStyle, seeded, type BuildingStyle } from './buildingStyle';
-
-/** What a face is made of. The shader reads these numbers. */
-export const SURFACE = { wall: 0, metalRoof: 1, concrete: 2, plain: 3 } as const;
-/** Texture coordinates are stored as 16-bit integers with this many steps per unit. */
-export const UV_STEPS = 64;
-
-const MIN_EAVE_M = 2.2;
-const STOREY_M = 3;
-const WINDOW_BAY_M = 2.7;
-const FOUNDATION_DEPTH_M = 0.5;
-/** Walls stop this far below a pitched roof, because surfaces that share an edge flicker. */
-const ROOF_GAP_M = 0.06;
-
-export type GroundSampler = (x: number, z: number) => number;
-type Vec3 = readonly [number, number, number];
-type Vec2 = readonly [number, number];
-type Rgb = readonly [number, number, number];
-type Quad = readonly [Vec2, Vec2, Vec2, Vec2];
-
-/** Collects faces into typed arrays that grow as needed. */
-export class MeshWriter {
-  vertices = 0;
-  indices = 0;
-  private position = new Float32Array(3 << 12);
-  private normal = new Int8Array(4 << 12);
-  private color = new Uint8Array(4 << 12);
-  private uv = new Int16Array(2 << 12);
-  private info = new Uint8Array(4 << 12);
-  private index = new Uint32Array(3 << 12);
-  private rgb: Rgb = [255, 255, 255];
-  private surface: number = SURFACE.plain;
-  private seed = 0;
-  private storeys = 1;
-  private style = 0;
-
-  /** Set the material for the faces that follow. */
-  material(surface: number, rgb: Rgb, seed = 0, storeys = 1, style = 0): void {
-    this.surface = surface;
-    this.rgb = rgb;
-    this.seed = seed;
-    this.storeys = storeys;
-    this.style = style;
-  }
-
-  /** Add a flat convex face. Its front is the side from which the points run counterclockwise. */
-  face(points: readonly Vec3[], uvs: readonly Vec2[]): void {
-    const [nx, ny, nz] = faceNormal(points);
-    const first = this.vertices;
-    this.reserve(points.length, (points.length - 2) * 3);
-    points.forEach((p, i) => this.vertex(p, uvs[i] ?? [0, 0], nx, ny, nz));
-    for (let i = 1; i < points.length - 1; i++) this.triangle(first, first + i, first + i + 1);
-  }
-
-  /** Add a level polygon that faces up. */
-  level(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[], y: number): void {
-    const toVector = (ring: readonly Vec2[]) => ring.map(([x, z]) => new Vector2(x, z));
-    const triangles = ShapeUtils.triangulateShape(toVector(outer), holes.map(toVector));
-    const points = [...outer, ...holes.flat()];
-    const [ox, oz] = points[0]!;
-    const first = this.vertices;
-    this.reserve(points.length, triangles.length * 3);
-    for (const [x, z] of points) this.vertex([x, y, z], [x - ox, z - oz], 0, 1, 0);
-    for (const [a, b, c] of triangles as [number, number, number][]) {
-      const p = points[a]!;
-      const q = points[b]!;
-      const r = points[c]!;
-      const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]) > 0;
-      this.triangle(first + a, first + (up ? b : c), first + (up ? c : b));
-    }
-  }
-
-  build(): BufferGeometry {
-    const geometry = new BufferGeometry();
-    const n = this.vertices;
-    geometry.setAttribute('position', new BufferAttribute(this.position.slice(0, n * 3), 3));
-    geometry.setAttribute('normal', new BufferAttribute(this.normal.slice(0, n * 4), 4, true));
-    geometry.setAttribute('color', new BufferAttribute(this.color.slice(0, n * 4), 4, true));
-    geometry.setAttribute('uv', new BufferAttribute(this.uv.slice(0, n * 2), 2));
-    geometry.setAttribute('info', new BufferAttribute(this.info.slice(0, n * 4), 4));
-    geometry.setIndex(new BufferAttribute(n < 65536 ? Uint16Array.from(this.index.subarray(0, this.indices)) : this.index.slice(0, this.indices), 1));
-    geometry.computeBoundingSphere();
-    return geometry;
-  }
-
-  private vertex(p: Vec3, uv: Vec2, nx: number, ny: number, nz: number): void {
-    const i = this.vertices++;
-    this.position.set(p, i * 3);
-    const n = i * 4;
-    this.normal[n] = Math.round(nx * 127);
-    this.normal[n + 1] = Math.round(ny * 127);
-    this.normal[n + 2] = Math.round(nz * 127);
-    this.color[n] = this.rgb[0];
-    this.color[n + 1] = this.rgb[1];
-    this.color[n + 2] = this.rgb[2];
-    this.color[n + 3] = 255;
-    this.uv[i * 2] = clampUv(uv[0]);
-    this.uv[i * 2 + 1] = clampUv(uv[1]);
-    this.info[n] = this.surface;
-    this.info[n + 1] = this.seed;
-    this.info[n + 2] = this.storeys;
-    this.info[n + 3] = this.style;
-  }
-
-  private triangle(a: number, b: number, c: number): void {
-    this.index[this.indices++] = a;
-    this.index[this.indices++] = b;
-    this.index[this.indices++] = c;
-  }
-
-  private reserve(vertices: number, indices: number): void {
-    const wanted = this.vertices + vertices;
-    if (wanted * 3 > this.position.length) {
-      const size = Math.max(wanted, (this.position.length / 3) * 2);
-      const grow = <T extends Float32Array | Int8Array | Uint8Array | Int16Array | Uint32Array>(from: T, to: T): T => {
-        to.set(from);
-        return to;
-      };
-      this.position = grow(this.position, new Float32Array(size * 3));
-      this.normal = grow(this.normal, new Int8Array(size * 4));
-      this.color = grow(this.color, new Uint8Array(size * 4));
-      this.uv = grow(this.uv, new Int16Array(size * 2));
-      this.info = grow(this.info, new Uint8Array(size * 4));
-    }
-    if (this.indices + indices > this.index.length) {
-      const next = new Uint32Array(Math.max(this.indices + indices, this.index.length * 2));
-      next.set(this.index);
-      this.index = next;
-    }
-  }
-}
-
-function clampUv(value: number): number {
-  return Math.max(-32768, Math.min(32767, Math.round(value * UV_STEPS)));
-}
-
-/** Measured from the first point, because coordinates far from the origin would lose precision. */
-function faceNormal(points: readonly Vec3[]): Vec3 {
-  const o = points[0]!;
-  let nx = 0;
-  let ny = 0;
-  let nz = 0;
-  for (let i = 1; i < points.length - 1; i++) {
-    const a = points[i]!;
-    const b = points[i + 1]!;
-    const ax = a[0] - o[0], ay = a[1] - o[1], az = a[2] - o[2];
-    const bx = b[0] - o[0], by = b[1] - o[1], bz = b[2] - o[2];
-    nx += ay * bz - az * by;
-    ny += az * bx - ax * bz;
-    nz += ax * by - ay * bx;
-  }
-  const length = Math.hypot(nx, ny, nz);
-  return length > 0 ? [nx / length, ny / length, nz / length] : [0, 1, 0];
-}
-
-// ---- Plan geometry. Rings run counterclockwise on a map with north up, which is clockwise in (x, z). ----
-
-const lerp2 = (a: Vec2, b: Vec2, t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-const distance = (a: Vec2, b: Vec2): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
-const direction = (a: Vec2, b: Vec2): Vec2 => {
-  const length = distance(a, b) || 1;
-  return [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-};
-const move = (p: Vec2, d: Vec2, amount: number): Vec2 => [p[0] + d[0] * amount, p[1] + d[1] * amount];
-/** Unit vector that points out of the ring from the edge a to b. */
-const outward = (a: Vec2, b: Vec2): Vec2 => {
-  const [dx, dz] = direction(a, b);
-  return [-dz, dx];
-};
-/** Positive where the ring turns left on a map, so negative at an inside corner. */
-const turn = (a: Vec2, b: Vec2, c: Vec2): number => (b[1] - a[1]) * (c[0] - b[0]) - (b[0] - a[0]) * (c[1] - b[1]);
-
-export function ringArea(ring: readonly Vec2[]): number {
-  let sum = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a[1] * b[0] - a[0] * b[1];
-  }
-  return sum / 2;
-}
-
-/** The four corners when the ring is a plain four-sided shape, or undefined. */
-function asQuad(ring: readonly Vec2[]): Quad | undefined {
-  const corners = ring.filter((b, i) => {
-    const a = ring[(i + ring.length - 1) % ring.length]!;
-    const c = ring[(i + 1) % ring.length]!;
-    // Skip points that bend the wall by less than about 8 degrees.
-    return Math.abs(turn(a, b, c)) > 0.14 * distance(a, b) * distance(b, c);
-  });
-  if (corners.length !== 4) return undefined;
-  for (let i = 0; i < 4; i++) {
-    const a = corners[i]!, b = corners[(i + 1) % 4]!, c = corners[(i + 2) % 4]!;
-    // Every corner must turn outward by at least about 45 degrees for the roof planes to look right.
-    if (turn(a, b, c) < 0.7 * distance(a, b) * distance(b, c)) return undefined;
-  }
-  return corners as unknown as Quad;
-}
-
-/** Cut an L, T or U shape along its inside corners into four-sided pieces, or give up with undefined. */
-export function splitIntoQuads(ring: readonly Vec2[], depth = 0): Quad[] | undefined {
-  const quad = asQuad(ring);
-  if (quad) return [quad];
-  if (depth > 5 || ring.length > 16 || ring.length < 5) return undefined;
-  const n = ring.length;
-  let best: { length: number; first: Vec2[]; second: Vec2[] } | undefined;
-  for (let i = 0; i < n; i++) {
-    const a = ring[(i + n - 1) % n]!, b = ring[i]!, c = ring[(i + 1) % n]!;
-    if (turn(a, b, c) > -0.14 * distance(a, b) * distance(b, c)) continue;
-    // Extend either wall that meets at this inside corner until it reaches the far side.
-    for (const d of [direction(a, b), direction(c, b)]) {
-      let hit: { t: number; edge: number } | undefined;
-      for (let k = 0; k < n; k++) {
-        if (k === i || (k + 1) % n === i) continue;
-        const p = ring[k]!, q = ring[(k + 1) % n]!;
-        const ex = q[0] - p[0], ez = q[1] - p[1];
-        const cross = d[0] * ez - d[1] * ex;
-        if (Math.abs(cross) < 1e-9) continue;
-        const t = ((p[0] - b[0]) * ez - (p[1] - b[1]) * ex) / cross;
-        const s = ((p[0] - b[0]) * d[1] - (p[1] - b[1]) * d[0]) / cross;
-        if (t > 0.05 && s >= -1e-6 && s <= 1 + 1e-6 && (!hit || t < hit.t)) hit = { t, edge: k };
-      }
-      if (!hit || (best && hit.t >= best.length)) continue;
-      const end = move(b, d, hit.t);
-      const first: Vec2[] = [];
-      for (let k = i; ; k = (k + 1) % n) {
-        first.push(ring[k]!);
-        if (k === hit.edge) break;
-      }
-      const second: Vec2[] = [];
-      for (let k = (hit.edge + 1) % n; ; k = (k + 1) % n) {
-        second.push(ring[k]!);
-        if (k === i) break;
-      }
-      const clean = (points: Vec2[]) => points.filter((p, k) => distance(p, points[(k + 1) % points.length]!) > 0.05);
-      best = { length: hit.t, first: clean([...first, end]), second: clean([...second, end]) };
-    }
-  }
-  if (!best) return undefined;
-  const first = splitIntoQuads(best.first, depth + 1);
-  const second = first && splitIntoQuads(best.second, depth + 1);
-  return first && second ? [...first, ...second] : undefined;
-}
-
-/** Move every wall inward by the same amount. Undefined when the shape is too tight for it. */
-function inset(ring: readonly Vec2[], amount: number): Vec2[] | undefined {
-  const result: Vec2[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[(i + ring.length - 1) % ring.length]!, b = ring[i]!, c = ring[(i + 1) % ring.length]!;
-    if (distance(b, c) < amount * 3) return undefined;
-    const n1 = outward(a, b), n2 = outward(b, c);
-    const scale = 1 + n1[0] * n2[0] + n1[1] * n2[1];
-    if (scale < 0.35) return undefined;
-    result.push([b[0] - ((n1[0] + n2[0]) / scale) * amount, b[1] - ((n1[1] + n2[1]) / scale) * amount]);
-  }
-  return ringArea(result) > 0 ? result : undefined;
-}
-
-function onRing(p: Vec2, ring: readonly Vec2[]): boolean {
-  return ring.some((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    const length = distance(a, b);
-    if (length < 1e-6) return false;
-    const [dx, dz] = direction(a, b);
-    const along = (p[0] - a[0]) * dx + (p[1] - a[1]) * dz;
-    return along > -0.2 && along < length + 0.2 && Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) < 0.2;
-  });
-}
+import {
+  MeshWriter, SURFACE, alongRidge, asQuad, direction, distance, faceNormal, inset, insideRing, lerp2, middle, move, outward,
+  ridgeSpan, ringArea, spans, turn, type GroundSampler, type Quad, type Rgb, type Vec2, type Vec3,
+} from './buildingMesh';
+import { BLIND_WALL, ROOF_GAP_M, WINDOW_BAY_M, planBuilding, type BuildingPlan, type Levels, type Site, type WallPlan } from './buildingPlan';
+import { NO_DOOR } from './buildingOpenings';
+import { seeded } from './buildingStyle';
 
 // ---- Walls ----
 
-interface Levels {
-  /** Bottom of the foundation. */
-  base: number;
-  /** Ground floor level. */
-  floor: number;
-  eave: number;
-  storeyM: number;
-}
-
-function wall(out: MeshWriter, a: Vec2, b: Vec2, levels: Levels, topA: number, topB: number): void {
-  const length = distance(a, b);
-  if (length < 0.02) return;
-  // Whole bays per wall, so that a corner never cuts through a window.
-  const bays = Math.min(500, Math.max(1, Math.round(length / WINDOW_BAY_M)));
-  const v = (y: number) => (y - levels.floor) / levels.storeyM;
+/** Draw a wall of the plan, up to the given heights at its two ends. */
+function wall(out: MeshWriter, plan: BuildingPlan, w: WallPlan): void {
+  const { base, floor, storeyM } = plan.levels;
+  const v = (y: number) => (y - floor) / storeyM;
+  const { a, b, bays, topA, topB } = w;
+  out.wallMaterial(plan.style.wallColor, plan.seed, plan.storeys, plan.style.finish, plan.wallStyle, w.index, w.front, w.doorBay);
   out.face(
-    [[a[0], levels.base, a[1]], [b[0], levels.base, b[1]], [b[0], topB, b[1]], [a[0], topA, a[1]]],
-    [[0, v(levels.base)], [bays, v(levels.base)], [bays, v(topB)], [0, v(topA)]],
+    [[a[0], base, a[1]], [b[0], base, b[1]], [b[0], topB, b[1]], [a[0], topA, a[1]]],
+    [[0, v(base)], [bays, v(base)], [bays, v(topB)], [0, v(topA)]],
   );
 }
 
@@ -301,185 +30,365 @@ function box(out: MeshWriter, center: Vec2, along: Vec2, halfLength: number, hal
   prism(out, ring, y0, y1);
 }
 
-function prism(out: MeshWriter, ring: readonly Vec2[], y0: number, y1: number): void {
+function prism(out: MeshWriter, ring: readonly Vec2[], y0: number, y1: number, top = true): void {
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
     out.face([[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], []);
   });
-  out.face(ring.map(([x, z]) => [x, y1, z]), []);
+  if (top) out.face(ring.map(([x, z]) => [x, y1, z]), []);
 }
 
 // ---- Roofs ----
 
-/** Turn the quad so that corners 0-1 and 2-3 are its long sides. The ridge runs between the short ones. */
-function alongRidge(q: Quad): Quad {
-  return distance(q[0], q[1]) + distance(q[2], q[3]) >= distance(q[1], q[2]) + distance(q[3], q[0]) ? q : [q[1], q[2], q[3], q[0]];
-}
-const ridgeSpan = (q: Quad): number => (distance(q[1], q[2]) + distance(q[3], q[0])) / 2;
-
 interface RoofLook {
   metal: Rgb;
-  wall: Rgb;
   seed: number;
+  finish: number;
+  plan: BuildingPlan;
+}
+
+/** The triangle of wall below a gable, with the same finish as the walls under it. */
+function gableWall(out: MeshWriter, { plan }: RoofLook, a: Vec3, b: Vec3, top: Vec3): void {
+  const { style, seed, storeys, levels } = plan;
+  const along = direction([a[0], a[2]], [b[0], b[2]]);
+  const uv = (p: Vec3): Vec2 => [((p[0] - a[0]) * along[0] + (p[2] - a[2]) * along[1]) / WINDOW_BAY_M, (p[1] - levels.floor) / levels.storeyM];
+  out.wallMaterial(style.wallColor, seed, storeys, style.finish, plan.wallStyle, 0, false, BLIND_WALL);
+  out.face([a, b, top], [uv(a), uv(b), uv(top)]);
+}
+
+/** An outside edge or a crest of a pitched roof, in the plane of the roof. */
+export interface RoofEdge {
+  kind: 'eave' | 'rake' | 'ridge' | 'hip';
+  /** Along an eave, left to right as seen from outside. */
+  a: Vec3;
+  b: Vec3;
+  /** Points away from the building. Zero on a ridge or hip. */
+  out: Vec2;
+  /** Fall of the roof planes that meet here, as rise over run. */
+  slope: number;
+  /** How far the roof hangs over the wall behind this edge. Zero on a ridge or hip. */
+  overhang: number;
+}
+
+/** What the exterior details need to know about a pitched roof. */
+export interface RoofParts {
+  edges: RoofEdge[];
+  planes: Vec3[][];
 }
 
 /** A roof plane. Texture u runs along the eave and v runs down the slope, both in meters. */
-function roofPlane(out: MeshWriter, points: readonly Vec3[], along: Vec2): void {
+function roofPlane(out: MeshWriter, points: Vec3[], along: Vec2, record?: RoofParts): void {
   const o = points[0]!;
   const top = Math.max(...points.map((p) => p[1]));
   const [, ny] = faceNormal(points);
   const sine = Math.sqrt(Math.max(0.0025, 1 - ny * ny));
   out.face(points, points.map((p) => [(p[0] - o[0]) * along[0] + (p[2] - o[2]) * along[1], (top - p[1]) / sine]));
+  record?.planes.push(points);
 }
+
+const spread = (p: Vec2, y: number): Vec3 => [p[0], y, p[1]];
+const NO_OUT: Vec2 = [0, 0];
+
+/** How a wing's roof stops at one of its ends. */
+type RoofEnd =
+  /** With a triangle of wall below it. */
+  | { kind: 'gable'; overhang: number }
+  /** With a third slope. */
+  | { kind: 'hip'; overhang: number }
+  /** In the slope of a larger roof, so its ridge runs on until it gets there. */
+  | { kind: 'join' };
 
 interface GableEdges {
   /** Overhang past sides 0-1 and 2-3. */
   sides: readonly [number, number];
-  /** Overhang past ends 1-2 and 3-0. Negative infinity marks an end that runs into another roof. */
-  ends: readonly [number, number];
+  /** Ends 1-2 and 3-0. */
+  ends: readonly [RoofEnd, RoofEnd];
 }
 
-function gable(out: MeshWriter, q: Quad, eave: number, rise: number, edges: GableEdges, look: RoofLook): void {
+function gable(out: MeshWriter, q: Quad, eave: number, rise: number, { sides: [sA, sB], ends }: GableEdges, look: RoofLook, record?: RoofParts): void {
   const [p0, p1, p2, p3] = q;
   const m0 = lerp2(p3, p0, 0.5);
   const m1 = lerp2(p1, p2, 0.5);
   const u = direction(m0, m1);
+  const back: Vec2 = [-u[0], -u[1]];
   const span = ridgeSpan(q);
   const slope = rise / (span / 2);
-  const joins = edges.ends.map((end) => end === -Infinity);
-  const reach = edges.ends.map((end) => Math.max(0, end));
-  const back: Vec2 = [-u[0], -u[1]];
-  const at = (p: Vec2, y: number): Vec3 => [p[0], y, p[1]];
   const ridge = eave + rise;
-  // Where a wing meets a larger roof, its ridge runs on until it reaches that slope.
-  const r1 = at(move(m1, u, joins[0] ? span / 2 : reach[0]!), ridge);
-  const r0 = at(move(m0, back, joins[1] ? span / 2 : reach[1]!), ridge);
+  // On a nearly square plan the two sloped ends meet in one point.
+  const point = ends.every((end) => end.kind === 'hip') && distance(m0, m1) < span + 0.8;
+  const hipRun = point ? distance(m0, m1) / 2 : span / 2;
+  const past = (end: RoofEnd) => (end.kind === 'join' ? 0 : end.overhang);
+  const crest = (end: RoofEnd) => (end.kind === 'join' ? span / 2 : end.kind === 'hip' ? -hipRun : end.overhang);
+  const r1 = spread(move(m1, u, crest(ends[0])), ridge);
+  const r0 = spread(move(m0, back, crest(ends[1])), ridge);
   const nA = outward(p0, p1);
   const nB = outward(p2, p3);
-  const [sA, sB] = edges.sides;
-  const e0 = at(move(move(p0, nA, sA), back, reach[1]!), eave - sA * slope);
-  const e1 = at(move(move(p1, nA, sA), u, reach[0]!), eave - sA * slope);
-  const e2 = at(move(move(p2, nB, sB), u, reach[0]!), eave - sB * slope);
-  const e3 = at(move(move(p3, nB, sB), back, reach[1]!), eave - sB * slope);
+  const e0 = spread(move(move(p0, nA, sA), back, past(ends[1])), eave - sA * slope);
+  const e1 = spread(move(move(p1, nA, sA), u, past(ends[0])), eave - sA * slope);
+  const e2 = spread(move(move(p2, nB, sB), u, past(ends[0])), eave - sB * slope);
+  const e3 = spread(move(move(p3, nB, sB), back, past(ends[1])), eave - sB * slope);
 
-  out.material(SURFACE.metalRoof, look.metal, look.seed);
-  roofPlane(out, [e0, e1, r1, r0], u);
-  roofPlane(out, [e2, e3, r0, r1], u);
+  out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
+  roofPlane(out, point ? [e0, e1, r1] : [e0, e1, r1, r0], u, record);
+  roofPlane(out, point ? [e2, e3, r1] : [e2, e3, r0, r1], u, record);
+  if (ends[0].kind === 'hip') roofPlane(out, [e1, e2, r1], direction(p1, p2), record);
+  if (ends[1].kind === 'hip') roofPlane(out, [e3, e0, point ? r1 : r0], direction(p3, p0), record);
 
-  out.material(SURFACE.plain, look.wall, look.seed);
+  if (record) {
+    const add = (kind: RoofEdge['kind'], a: Vec3, b: Vec3, away: Vec2, overhang: number) => record.edges.push({ kind, a, b, out: away, slope, overhang });
+    if (sA > 0) add('eave', e0, e1, nA, sA);
+    if (sB > 0) add('eave', e2, e3, nB, sB);
+    const finishEnd = (end: RoofEnd, left: Vec3, top: Vec3, right: Vec3) => {
+      const away = outward([left[0], left[2]], [right[0], right[2]]);
+      if (end.kind === 'join') return;
+      if (end.kind === 'hip') {
+        add('eave', left, right, away, end.overhang);
+        add('hip', left, top, NO_OUT, 0);
+        add('hip', right, top, NO_OUT, 0);
+      } else if (end.overhang > 0) {
+        add('rake', left, top, away, end.overhang);
+        add('rake', top, right, away, end.overhang);
+      }
+    };
+    finishEnd(ends[0], e1, r1, e2);
+    finishEnd(ends[1], e3, point ? r1 : r0, e0);
+    if (!point) add('ridge', r0, r1, NO_OUT, 0);
+  }
+
   const under = eave - ROOF_GAP_M;
-  if (!joins[0]) out.face([at(p1, under), at(p2, under), at(m1, ridge - ROOF_GAP_M)], []);
-  if (!joins[1]) out.face([at(p3, under), at(p0, under), at(m0, ridge - ROOF_GAP_M)], []);
+  if (ends[0].kind === 'gable') gableWall(out, look, spread(p1, under), spread(p2, under), spread(m1, ridge - ROOF_GAP_M));
+  if (ends[1].kind === 'gable') gableWall(out, look, spread(p3, under), spread(p0, under), spread(m0, ridge - ROOF_GAP_M));
 }
 
-function hip(out: MeshWriter, q: Quad, eave: number, rise: number, overhang: number, look: RoofLook): void {
-  const [p0, p1, p2, p3] = q;
-  const span = ridgeSpan(q);
-  const slope = rise / (span / 2);
-  const m0 = lerp2(p3, p0, 0.5);
-  const m1 = lerp2(p1, p2, 0.5);
-  const back = Math.min(span / 2, distance(m0, m1) / 2 - 0.02);
-  const u = direction(m0, m1);
-  const r0: Vec3 = [...spread(move(m0, u, back), eave + rise)];
-  const r1: Vec3 = [...spread(move(m1, u, -back), eave + rise)];
-  const wide = inset(q, -overhang) ?? q;
-  const [e0, e1, e2, e3] = wide.map((p) => spread(p, eave - overhang * slope)) as [Vec3, Vec3, Vec3, Vec3];
-  out.material(SURFACE.metalRoof, look.metal, look.seed);
-  roofPlane(out, [e0, e1, r1, r0], u);
-  roofPlane(out, [e1, e2, r1], direction(p1, p2));
-  roofPlane(out, [e2, e3, r0, r1], u);
-  roofPlane(out, [e3, e0, r0], direction(p3, p0));
+/** A small gable that faces the street and rises out of the eave, as over an entrance. */
+function crossGable(out: MeshWriter, plan: BuildingPlan, record: RoofParts, target?: RoofParts): void {
+  const { id, style, simple, rise } = plan;
+  const door = plan.walls.find((w) => w.front && w.doorBay < NO_DOOR - 1);
+  if (simple || !door || style.wall !== 'house' || style.slope < 0.2 || plan.shed || seeded(id, 2001) > 0.4) return;
+  const eave = record.edges.find((e) => e.kind === 'eave' && e.out[0] * door.out[0] + e.out[1] * door.out[1] > 0.99
+    && Math.abs((door.a[0] - e.a[0]) * e.out[0] + (door.a[1] - e.a[2]) * e.out[1] + e.overhang) < 0.1);
+  if (!eave) return;
+  const left: Vec2 = [eave.a[0], eave.a[2]];
+  const right: Vec2 = [eave.b[0], eave.b[2]];
+  const length = distance(left, right);
+  const along = direction(left, right);
+  const slope = Math.max(0.5, eave.slope * 1.3);
+  const half = Math.min(0.3 * length, 1.5 + 0.9 * seeded(id, 2002), (0.8 * (rise + eave.overhang * eave.slope)) / slope);
+  if (length < 5.5 || half < 1.1) return;
+  // Over the door where the eave has room for it. On a hip roof it must stay clear of the corners.
+  const start = (door.a[0] - left[0]) * along[0] + (door.a[1] - left[1]) * along[1];
+  const middleOf = Math.min(length * 0.62, Math.max(length * 0.38, start + (door.doorBay + 0.5) * door.bayM));
+  const y = eave.a[1];
+  const top = y + half * slope;
+  const center = move(left, along, middleOf);
+  const l = spread(move(center, along, -half), y);
+  const r = spread(move(center, along, half), y);
+  const front = spread(move(center, eave.out, 0.22), top);
+  const behind = spread(move(center, eave.out, (-half * slope) / eave.slope), top);
+  const look = roofLook(plan);
+  const inward: Vec2 = [-eave.out[0], -eave.out[1]];
+  out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
+  roofPlane(out, [l, front, behind], inward, target);
+  roofPlane(out, [front, r, behind], inward, target);
+  gableWall(out, look, l, r, spread(center, top));
+  if (!target) return;
+  const add = (kind: RoofEdge['kind'], a: Vec3, b: Vec3, away: Vec2) => target.edges.push({ kind, a, b, out: away, slope, overhang: 0 });
+  add('rake', l, front, eave.out);
+  add('rake', front, r, eave.out);
+  add('ridge', front, behind, NO_OUT);
 }
-const spread = (p: Vec2, y: number): Vec3 => [p[0], y, p[1]];
+
+/** A raised vent along the ridge of a large shed. */
+function monitor(out: MeshWriter, r0: Vec3, r1: Vec3, slope: number, look: RoofLook): void {
+  const a: Vec2 = [r0[0], r0[2]];
+  const b: Vec2 = [r1[0], r1[2]];
+  const u = direction(a, b);
+  const margin = 0.12 * distance(a, b);
+  const n: Vec2 = [-u[1], u[0]];
+  const half = 1.1;
+  const low = r0[1] - half * slope - 0.1;
+  const high = r0[1] + 0.55;
+  const [from, to] = [move(a, u, margin), move(b, u, -margin)];
+  out.material(SURFACE.metal, look.metal, look.seed);
+  for (const [start, end, side] of [[from, to, 1], [to, from, -1]] as const) {
+    const at = (p: Vec2, d: number, y: number) => spread(move(p, n, side * d), y);
+    out.face([at(start, half, low), at(end, half, low), at(end, half, high), at(start, half, high)], []);
+    out.face([at(end, half, low), at(end, -half, low), at(end, 0, high + 0.4)], []);
+  }
+  out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
+  for (const [start, end, side] of [[from, to, 1], [to, from, -1]] as const) {
+    const at = (p: Vec2, d: number, y: number) => spread(move(p, n, side * d), y);
+    roofPlane(out, [at(start, half + 0.4, high - 0.04), at(end, half + 0.4, high - 0.04), at(end, 0, high + 0.5), at(start, 0, high + 0.5)], u);
+  }
+}
 
 /** A low cone over a round or many-sided shape. */
 function cone(out: MeshWriter, ring: readonly Vec2[], eave: number, slope: number, look: RoofLook): void {
   const center = middle(ring);
   const rise = slope * Math.sqrt(Math.abs(ringArea(ring)) / Math.PI);
-  out.material(SURFACE.metalRoof, look.metal, look.seed);
+  out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
     roofPlane(out, [spread(a, eave), spread(b, eave), spread(center, eave + rise)], direction(a, b));
   });
 }
 
-function middle(ring: readonly Vec2[]): Vec2 {
-  let x = 0;
-  let z = 0;
-  for (const p of ring) {
-    x += p[0];
-    z += p[1];
-  }
-  return [x / ring.length, z / ring.length];
+// ---- Flat roofs ----
+
+/** A box on a roof deck. */
+export interface DeckBox {
+  center: Vec2;
+  along: Vec2;
+  halfLength: number;
+  halfWidth: number;
+  heightM: number;
 }
 
-/** A concrete deck behind a low wall, with a stair hut, water tanks or cooling units on some. */
-function flatRoof(out: MeshWriter, id: number, ring: readonly Vec2[], holes: readonly Vec2[][], deck: number, storeys: number, style: BuildingStyle, simple: boolean): void {
-  const seed = Math.floor(seeded(id, 20) * 256);
-  if (simple) {
-    out.material(SURFACE.concrete, style.roofColor, seed);
-    out.level(ring, holes, deck);
-    return;
-  }
-  const inner = inset(ring, 0.2);
-  if (inner) {
-    const top = deck + style.parapetM;
-    out.material(SURFACE.plain, style.wallColor, seed);
-    ring.forEach((a, i) => {
-      const k = (i + 1) % ring.length;
-      const b = ring[k]!;
-      out.face([spread(a, top), spread(b, top), spread(inner[k]!, top), spread(inner[i]!, top)], []);
-      out.face([spread(inner[k]!, deck), spread(inner[i]!, deck), spread(inner[i]!, top), spread(inner[k]!, top)], []);
-    });
-  }
-  out.material(SURFACE.concrete, style.roofColor, seed);
-  out.level(inner ?? ring, holes, deck);
+/** What stands on a flat roof. The shell draws the main shapes and the exterior details refine them. */
+export interface Rooftop {
+  /** Runs along the longer sides. */
+  along: Vec2;
+  hut?: DeckBox;
+  tank?: { center: Vec2; standM: number; heightM: number; radius: number; steel: boolean };
+  /** A sheet roof on posts over part of the deck. It falls toward its corners 0-1. */
+  canopy?: { quad: Quad; low: number; high: number };
+  /** Cooling units and vents, clear of the rest, in the order in which they matter. */
+  units: DeckBox[];
+}
+/** The city shell draws this many cooling units, only on large decks. The details draw the rest. */
+export const shellUnits = (plan: BuildingPlan): number => (plan.areaM2 < LARGE_DECK_M2 ? 0 : 5);
+const LARGE_DECK_M2 = 700;
+/** Thickness of the slab over a stair hut. */
+export const HUT_SLAB_M = 0.16;
+const HUT_EAVE_M = 0.28;
 
-  if (style.wall === 'blank') return;
-  coolingUnits(out, id, ring, deck, seed);
-
+export function rooftop(plan: BuildingPlan): Rooftop {
+  const { id, ring, storeys, style, simple } = plan;
+  const { eave: deck } = plan.levels;
+  const roof: Rooftop = { along: direction(ring[0]!, ring[1]!), units: [] };
+  if (plan.pieces || simple || style.wall === 'blank') return roof;
+  if (style.wall !== 'house') roof.units = coolingUnits(id, ring);
   const quad = asQuad(ring);
-  if (!quad) return;
+  if (!quad) {
+    if (storeys >= 2 && ringArea(ring) < 1500) furnishOddDeck(plan, roof);
+    return roof;
+  }
   const q = alongRidge(quad);
   const length = Math.min(distance(q[0], q[1]), distance(q[2], q[3]));
   const width = Math.min(distance(q[1], q[2]), distance(q[3], q[0]));
-  const u = direction(q[0], q[1]);
+  roof.along = direction(q[0], q[1]);
   /** A point on the roof, from 0 to 1 along and across it. */
   const spot = (s: number, t: number): Vec2 => lerp2(lerp2(q[0], q[1], s), lerp2(q[3], q[2], s), t);
   const side = seeded(id, 21) < 0.5 ? 0 : 1;
-  if (length > 7 && width > 5 && storeys >= 2 && seeded(id, 22) < 0.45) {
-    out.material(SURFACE.plain, style.wallColor, seed);
+  if (length > 7 && width > 5 && storeys >= 2 && seeded(id, 22) < 0.5) {
     const s = 2.2 / length;
-    box(out, spot(side ? 1 - s : s, 1.8 / width), u, 1.7, 1.3, deck, deck + 2.3);
+    roof.hut = hutAt(spot(side ? 1 - s : s, 1.8 / width), roof.along);
   }
-  if (length > 5 && width > 4 && seeded(id, 23) < 0.4) {
-    const steel: Rgb = seeded(id, 24) < 0.6 ? [140, 146, 150] : [24, 52, 92];
-    out.material(SURFACE.plain, steel, seed);
-    const center = spot(side ? 1.3 / length : 1 - 1.3 / length, 1 - 1.3 / width);
-    const tank: Vec2[] = [];
-    for (let k = 0; k < 8; k++) tank.push([center[0] + 0.62 * Math.cos((k * Math.PI) / 4), center[1] - 0.62 * Math.sin((k * Math.PI) / 4)]);
-    prism(out, tank, deck, deck + 1.7);
+  if (length > 5 && width > 4 && seeded(id, 23) < 0.5) roof.tank = tankAt(id, spot(side ? 1.4 / length : 1 - 1.4 / length, 1 - 1.4 / width));
+  if (length > 6 && width > 4.5 && ringArea(ring) < 260 && seeded(id, 2004) < 0.34) {
+    // Clear of the hut and the tank, which take the two ends.
+    const from = roof.hut && !side ? 4.6 / length : roof.tank && side ? 2.6 / length : 0.03;
+    const to = roof.hut && side ? 1 - 4.6 / length : roof.tank && !side ? 1 - 2.6 / length : 0.97;
+    const far = 0.55 + 0.41 * seeded(id, 2005);
+    if ((to - from) * length > 3) {
+      roof.canopy = { quad: [spot(from, 0.04), spot(to, 0.04), spot(to, far), spot(from, far)], low: deck + 2.05, high: deck + 2.05 + 0.1 * far * width };
+    }
+  }
+  const { canopy, hut, tank } = roof;
+  roof.units = canopy ? [] : roof.units.filter(({ center }) => !(hut && distance(center, hut.center) < 3.6) && !(tank && distance(center, tank.center) < 2.2));
+  return roof;
+}
+
+const hutAt = (center: Vec2, along: Vec2): DeckBox => ({ center, along, halfLength: 1.7, halfWidth: 1.3, heightM: 2.3 });
+function tankAt(id: number, center: Vec2): Rooftop['tank'] {
+  const steel = seeded(id, 24) < 0.5;
+  return { center, steel, radius: 0.62, standM: 0.4 + 0.6 * seeded(id, 2003), heightM: steel ? 1.7 : 1.5 };
+}
+
+/** A stair hut and a tank on a deck with more than four corners, wherever they find room. */
+function furnishOddDeck({ id, ring, holes }: BuildingPlan, roof: Rooftop): void {
+  const edge = ring.reduce((best, a, i) => (distance(a, ring[(i + 1) % ring.length]!) > distance(ring[best]!, ring[(best + 1) % ring.length]!) ? i : best), 0);
+  const along = direction(ring[edge]!, ring[(edge + 1) % ring.length]!);
+  const across: Vec2 = [-along[1], along[0]];
+  roof.along = along;
+  const fits = (p: Vec2, reach: number) => ([[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]] as const).every(([s, t]) => {
+    const q = move(move(p, along, s * reach), across, t * reach);
+    return insideRing(q, ring) && !holes.some((hole) => insideRing(q, hole));
+  });
+  for (let k = 0; k < 24 && !(roof.hut && roof.tank); k++) {
+    // Try along the walls first, a little inside of them.
+    const n = Math.floor(seeded(id, 2300 + 2 * k) * ring.length);
+    const [a, b] = [ring[n]!, ring[(n + 1) % ring.length]!];
+    const p = move(lerp2(a, b, 0.15 + 0.7 * seeded(id, 2301 + 2 * k)), outward(a, b), roof.hut ? -1.4 : -2.2);
+    if (!roof.hut && seeded(id, 22) < 0.7) {
+      if (fits(p, 2)) roof.hut = hutAt(p, along);
+    } else if (fits(p, 1) && (!roof.hut || distance(p, roof.hut.center) > 3.4)) {
+      roof.tank = tankAt(id, p);
+      return;
+    }
   }
 }
 
-/** Cooling units and vents, spread over decks larger than about 700 square meters. */
-function coolingUnits(out: MeshWriter, id: number, ring: readonly Vec2[], deck: number, seed: number): void {
+/** A concrete deck. The walls around it reach above it. */
+function flatRoof(out: MeshWriter, plan: BuildingPlan): void {
+  const { ring, holes, style, seed } = plan;
+  const { eave: deck } = plan.levels;
+  out.material(SURFACE.concrete, style.roofColor, seed);
+  out.level(ring, holes, deck);
+  const { hut, tank, canopy, units, along } = rooftop(plan);
+  out.material(SURFACE.metal, UNIT_COLOR, seed);
+  for (const unit of units.slice(0, shellUnits(plan))) deckBox(out, unit, deck);
+  if (hut) {
+    out.material(SURFACE.plain, style.wallColor, seed);
+    prism(out, deckRing(hut), deck, deck + hut.heightM, false);
+    out.material(SURFACE.concrete, style.roofColor, seed);
+    out.level(deckRing(hut, HUT_EAVE_M), [], deck + hut.heightM + HUT_SLAB_M);
+  }
+  if (tank) {
+    out.material(tank.steel ? SURFACE.metal : SURFACE.plain, tank.steel ? STEEL_TANK : BLUE_TANK, seed);
+    const circle = Array.from({ length: 6 }, (_, k): Vec2 => [
+      tank.center[0] + tank.radius * Math.cos((k * Math.PI) / 3), tank.center[1] - tank.radius * Math.sin((k * Math.PI) / 3),
+    ]);
+    prism(out, circle, deck + tank.standM, deck + tank.standM + tank.heightM);
+  }
+  if (canopy) {
+    // Never tiles, which this light frame could not carry.
+    out.material(SURFACE.metalRoof, style.roofColor, seed, 1, style.roofFinish % 2);
+    roofPlane(out, canopy.quad.map((p, i) => spread(p, i < 2 ? canopy.low : canopy.high)), along);
+  }
+}
+export const STEEL_TANK: Rgb = [140, 146, 150];
+export const BLUE_TANK: Rgb = [9, 42, 118];
+export const UNIT_COLOR: Rgb = [128, 130, 128];
+
+/** The four corners of a box on the deck, with an extra margin on every side. */
+export function deckRing({ center, along, halfLength, halfWidth }: DeckBox, margin = 0): Quad {
+  const across: Vec2 = [-along[1], along[0]];
+  const corner = (s: number, t: number): Vec2 => move(move(center, along, s * (halfLength + margin)), across, t * (halfWidth + margin));
+  const ring: Quad = [corner(-1, 1), corner(1, 1), corner(1, -1), corner(-1, -1)];
+  return ring;
+}
+const deckBox = (out: MeshWriter, unit: DeckBox, deck: number) => prism(out, deckRing(unit), deck, deck + unit.heightM);
+
+/** Cooling units and vents, spread over the deck. Smaller decks have a few small ones. */
+function coolingUnits(id: number, ring: readonly Vec2[]): DeckBox[] {
   const area = ringArea(ring);
-  if (area < 700) return;
+  if (area < 110) return [];
+  const size = area < LARGE_DECK_M2 ? 0.55 : 1;
   const [minX, maxX] = [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))];
   const [minZ, maxZ] = [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))];
   const along = direction(ring[0]!, ring[1]!);
   const across: Vec2 = [-along[1], along[0]];
-  out.material(SURFACE.plain, [150, 152, 150], seed);
-  let left = Math.min(24, Math.floor(area / 420));
-  for (let k = 0; k < 60 && left > 0; k++) {
+  const units: DeckBox[] = [];
+  const wanted = size < 1 ? 2 + Math.floor(area / 250) : Math.min(24, Math.floor(area / 420));
+  for (let k = 0; k < 60 && units.length < wanted; k++) {
     const p: Vec2 = [minX + (maxX - minX) * seeded(id, 100 + 2 * k), minZ + (maxZ - minZ) * seeded(id, 101 + 2 * k)];
-    // Keep clear of the edge.
-    const clear = [along, across].every((d) => insideRing(move(p, d, 3), ring) && insideRing(move(p, d, -3), ring));
-    if (!clear) continue;
-    box(out, p, along, 1.2 + seeded(id, 300 + k), 1.1, deck, deck + 1.2 + 0.7 * seeded(id, 400 + k));
-    left--;
+    // Keep clear of the edge and of each other.
+    const clear = [along, across].every((d) => insideRing(move(p, d, 3 * size), ring) && insideRing(move(p, d, -3 * size), ring))
+      && units.every((unit) => distance(unit.center, p) > 5 * size);
+    if (clear) units.push({ center: p, along, halfLength: size * (1.2 + seeded(id, 300 + k)), halfWidth: size * 1.1, heightM: size * (1.2 + 0.7 * seeded(id, 400 + k)) });
   }
+  return units;
 }
 
 /** A roof on posts, such as a covered court or a filling station. */
@@ -489,9 +398,10 @@ function canopy(out: MeshWriter, ring: readonly Vec2[], quad: Quad | undefined, 
     const q = alongRidge(quad);
     const rise = Math.min(slope * ridgeSpan(q) / 2, 0.35 * (levels.eave - levels.floor));
     postTop -= rise * 0.5;
-    gable(out, q, levels.eave - rise * 0.5, rise, { sides: [0.4, 0.4], ends: [0.4, 0.4] }, look);
+    const end = { kind: 'gable', overhang: 0.4 } as const;
+    gable(out, q, levels.eave - rise * 0.5, rise, { sides: [0.4, 0.4], ends: [end, end] }, look);
   } else {
-    out.material(SURFACE.metalRoof, look.metal, look.seed);
+    out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
     out.level(ring, [], levels.eave);
   }
   out.material(SURFACE.plain, [165, 165, 160], look.seed);
@@ -508,143 +418,147 @@ function canopy(out: MeshWriter, ring: readonly Vec2[], quad: Quad | undefined, 
 
 // ---- A whole building ----
 
-/** The middle value ignores the odd sample that falls into a river channel or a ditch. */
-function sampleGround(ring: readonly Vec2[], ground: GroundSampler): { low: number; high: number; middle: number } {
-  const heights = [ground(...middle(ring))];
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    const steps = Math.max(1, Math.ceil(distance(a, b) / 15));
-    for (let k = 0; k < steps; k++) heights.push(ground(...lerp2(a, b, k / steps)));
-  });
-  heights.sort((a, b) => a - b);
-  return { low: heights[0]!, high: heights[heights.length - 1]!, middle: heights[heights.length >> 1]! };
-}
-
-const toRing = (flat: Float32Array): Vec2[] => {
-  const ring: Vec2[] = [];
-  for (let i = 0; i < flat.length; i += 2) ring.push([flat[i]!, flat[i + 1]!]);
-  return ring;
-};
-
-/**
- * Add one building. Its measured or estimated height is the top of a flat roof, or about three quarters up a pitched one.
- * A simple one leaves out parapets, tanks, stair huts and cooling units, for devices with weak graphics.
- */
-export function addBuilding(out: MeshWriter, footprint: Footprint, ground: GroundSampler, simple = false): void {
-  const { id, kind, heightM } = footprint;
-  const ring = toRing(footprint.outer);
-  const holes = footprint.holes.map(toRing);
-  const area = ringArea(ring);
-  // Shapes that do not divide into plain wings get a flat roof.
-  const wings = holes.length === 0 ? splitIntoQuads(ring) : undefined;
-  const style = chooseStyle(id, kind, area, heightM, wings !== undefined);
-  const seed = Math.floor(seeded(id, 20) * 256);
-  const look: RoofLook = { metal: style.roofColor, wall: style.wallColor, seed };
-
-  const { low, high, middle: floor } = sampleGround(ring, ground);
-  const top = Math.max(floor + heightM, high + MIN_EAVE_M);
-  const levels: Levels = { base: low - FOUNDATION_DEPTH_M, floor, eave: top, storeyM: STOREY_M };
-
+/** Draw the walls and roof. */
+export function addShell(out: MeshWriter, plan: BuildingPlan): void {
+  const { kind, style, ring, levels } = plan;
+  const look = roofLook(plan);
   if (kind === 'canopy') {
     canopy(out, ring, asQuad(ring), levels, style.slope, look);
     return;
   }
-
-  const pieces = style.roof === 'flat' || kind === 'tank' ? undefined : wings;
-  let rise = 0;
-  if (pieces) {
-    const span = Math.max(...pieces.map((q) => ridgeSpan(alongRidge(q)) / spans(alongRidge(q))));
-    rise = Math.min((style.slope * span) / 2, 0.42 * heightM);
-    if (style.roof === 'shed') rise = Math.min(style.slope * span, 0.35 * heightM);
-    levels.eave = Math.max(top - 0.75 * rise, high + MIN_EAVE_M);
-  }
-  const wallHeight = levels.eave - levels.floor;
-  const storeys = Math.min(60, style.wall === 'industrial' ? 1 : Math.max(1, Math.round(wallHeight / STOREY_M)));
-  levels.storeyM = wallHeight / storeys;
-  const wallStyle = WALL_STYLES.indexOf(style.wall);
-  const paintWalls = () => out.material(SURFACE.wall, style.wallColor, seed, storeys, wallStyle);
-
-  // A shed roof is a single plane, so its high side and the two ends reach above the eave.
-  const single = pieces?.length === 1 ? alongRidge(pieces[0]!) : undefined;
-  if (style.roof === 'shed' && single) {
-    const q: Quad = seeded(id, 10) < 0.5 ? single : [single[2], single[3], single[0], single[1]];
-    const high = levels.eave + rise;
-    const lowWall = levels.eave - ROOF_GAP_M;
-    const highWall = high - ROOF_GAP_M;
-    const slope = rise / ridgeSpan(q);
-    paintWalls();
-    wall(out, q[0], q[1], levels, lowWall, lowWall);
-    wall(out, q[1], q[2], levels, lowWall, highWall);
-    wall(out, q[2], q[3], levels, highWall, highWall);
-    wall(out, q[3], q[0], levels, highWall, lowWall);
-    const wide = (inset(q, -style.overhangM) ?? q) as Vec2[];
-    const drop = style.overhangM * slope;
-    out.material(SURFACE.metalRoof, look.metal, seed);
-    roofPlane(out, wide.map((p, i) => spread(p, i < 2 ? levels.eave - drop : high + drop)), direction(q[0], q[1]));
-    return;
-  }
-
-  const wallTop = pieces ? levels.eave - ROOF_GAP_M
-    : kind === 'tank' ? levels.eave
-    : levels.eave + (!simple && inset(ring, 0.2) ? style.parapetM : 0);
-  paintWalls();
-  ring.forEach((a, i) => wall(out, a, ring[(i + 1) % ring.length]!, levels, wallTop, wallTop));
-  for (const hole of holes) hole.forEach((a, i) => wall(out, a, hole[(i + 1) % hole.length]!, levels, levels.eave, levels.eave));
-
-  if (kind === 'tank') {
-    cone(out, ring, levels.eave, style.slope, look);
-  } else if (!pieces) {
-    flatRoof(out, id, ring, holes, levels.eave, storeys, style, simple);
-  } else if (style.roof === 'hip' && single && spans(single) === 1) {
-    hip(out, single, levels.eave, rise, style.overhangM, look);
-  } else {
-    const slope = rise / Math.max(...pieces.map((q) => ridgeSpan(alongRidge(q)) / spans(alongRidge(q)) / 2));
-    for (const piece of pieces) {
-      const q = alongRidge(piece);
-      const count = spans(q);
-      const pieceRise = (slope * ridgeSpan(q)) / count / 2;
-      const outside = (a: Vec2, b: Vec2) => pieces.length === 1 || onRing(lerp2(a, b, 0.5), ring);
-      const over = (a: Vec2, b: Vec2) => (outside(a, b) ? style.overhangM : 0);
-      const endOver = (a: Vec2, b: Vec2) => (outside(a, b) ? style.overhangM : count === 1 && meetsSlope(q, a, b, pieces) ? -Infinity : 0);
-      for (let k = 0; k < count; k++) {
-        const strip: Quad = [
-          lerp2(q[0], q[3], k / count), lerp2(q[1], q[2], k / count),
-          lerp2(q[1], q[2], (k + 1) / count), lerp2(q[0], q[3], (k + 1) / count),
-        ];
-        gable(out, strip, levels.eave, pieceRise, {
-          sides: [k === 0 ? over(q[0], q[1]) : 0, k === count - 1 ? over(q[2], q[3]) : 0],
-          ends: [endOver(q[1], q[2]), endOver(q[3], q[0])],
-        }, look);
-      }
-    }
-  }
+  for (const w of plan.walls) wall(out, plan, w);
+  if (kind === 'tank') cone(out, ring, levels.eave, style.slope, look);
+  else if (plan.pieces) pitchedRoof(out, plan);
+  else flatRoof(out, plan);
 }
 
-function insideRing(p: Vec2, ring: readonly Vec2[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i]!, b = ring[j]!;
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+const roofLook = (plan: BuildingPlan): RoofLook => ({ metal: plan.style.roofColor, seed: plan.seed, finish: plan.style.roofFinish, plan });
+
+/** The planes and edges of a pitched roof, for boards, gutters, ridge caps and what stands on it. */
+export function roofParts(plan: BuildingPlan): RoofParts {
+  const parts: RoofParts = { edges: [], planes: [] };
+  if (plan.pieces) pitchedRoof(new MeshWriter(), plan, parts);
+  return parts;
+}
+
+/** Narrower strips along a larger wing get a lean-to instead of a gable of their own. */
+const LEAN_TO_M = 2.4;
+const LEAN_TO_SLOPE = 0.1;
+/** Wings of one building differ by this much in height, so that their roofs never share a plane. */
+const WING_STEP_M = 0.02;
+
+function pitchedRoof(out: MeshWriter, plan: BuildingPlan, record?: RoofParts): void {
+  const { style, rise } = plan;
+  const { eave } = plan.levels;
+  const look = roofLook(plan);
+  if (plan.shed) {
+    shedRoof(out, plan, plan.shed, look, record);
+    return;
   }
-  return inside;
+  const parts: RoofParts = record ?? { edges: [], planes: [] };
+  const wings = plan.pieces!.map(alongRidge).sort((a, b) => ridgeSpan(b) - ridgeSpan(a));
+  const slope = rise / Math.max(...wings.map((q) => ridgeSpan(q) / spans(q) / 2));
+  wings.forEach((q, order) => {
+    const count = spans(q);
+    const lift = eave + WING_STEP_M * (wings.length - 1 - order);
+    const main = order > 0 && ridgeSpan(q) < LEAN_TO_M ? longSideAgainst(q, wings.slice(0, order)) : undefined;
+    if (main !== undefined) {
+      leanTo(out, plan, main ? [q[2], q[3], q[0], q[1]] : q, lift, slope, look, parts);
+      return;
+    }
+    const others = wings.filter((wing) => wing !== q);
+    const over = (a: Vec2, b: Vec2) => (coveredBy(a, b, others) ? 0 : style.overhangM);
+    const end = (a: Vec2, b: Vec2): RoofEnd => {
+      if (count === 1 && meetsSlope(q, a, b, others)) return { kind: 'join' };
+      const covered = coveredBy(a, b, others);
+      const kind = style.roof === 'hip' && count === 1 && !covered && outsideAll(a, b, others) ? 'hip' : 'gable';
+      return { kind, overhang: covered ? 0 : style.overhangM };
+    };
+    for (let k = 0; k < count; k++) {
+      const strip: Quad = [
+        lerp2(q[0], q[3], k / count), lerp2(q[1], q[2], k / count),
+        lerp2(q[1], q[2], (k + 1) / count), lerp2(q[0], q[3], (k + 1) / count),
+      ];
+      const stripRise = (slope * ridgeSpan(strip)) / 2;
+      gable(out, strip, lift, stripRise, {
+        sides: [k === 0 ? over(q[0], q[1]) : 0, k === count - 1 ? over(q[2], q[3]) : 0],
+        ends: [end(q[1], q[2]), end(q[3], q[0])],
+      }, look, parts);
+      const ridge = parts.edges[parts.edges.length - 1];
+      if (plan.areaM2 > 600 && !plan.simple && ridge?.kind === 'ridge' && distance(strip[0], strip[1]) > 14 && seeded(plan.id, 2006) < 0.5) {
+        monitor(out, ridge.a, ridge.b, slope, look);
+      }
+    }
+  });
+  if (wings.length === 1 || wings.every((q) => spans(q) === 1)) crossGable(out, plan, parts, record);
+}
+
+function shedRoof(out: MeshWriter, { style, rise, levels }: BuildingPlan, q: Quad, look: RoofLook, record?: RoofParts): void {
+  const slope = rise / ridgeSpan(q);
+  const wide = (inset(q, -style.overhangM) ?? q) as Vec2[];
+  const corners = wide.map((p, i) => spread(p, i < 2 ? levels.eave - style.overhangM * slope : levels.eave + rise + style.overhangM * slope));
+  out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
+  roofPlane(out, corners, direction(q[0], q[1]), record);
+  corners.forEach((a, i) => {
+    const k = (i + 1) % 4;
+    record?.edges.push({ kind: i % 2 ? 'rake' : 'eave', a, b: corners[k]!, out: outward(q[i]!, q[k]!), slope, overhang: style.overhangM });
+  });
+}
+
+/** One gentle slope over a narrow strip. The sheet runs on past side 2-3 until it reaches the slope of the main roof. */
+function leanTo(out: MeshWriter, { style }: BuildingPlan, q: Quad, eave: number, slope: number, look: RoofLook, record: RoofParts): void {
+  const over = style.overhangM * 0.7;
+  const n = outward(q[0], q[1]);
+  const u = direction(q[0], q[1]);
+  const back: Vec2 = [-u[0], -u[1]];
+  const span = ridgeSpan(q);
+  const past = slope > 2 * LEAN_TO_SLOPE ? (LEAN_TO_SLOPE * span) / (slope - LEAN_TO_SLOPE) : 0.1;
+  const low = eave - over * LEAN_TO_SLOPE;
+  const high = eave + (span + past) * LEAN_TO_SLOPE;
+  const corners = [
+    spread(move(move(q[0], n, over), back, over), low), spread(move(move(q[1], n, over), u, over), low),
+    spread(move(move(q[2], n, -past), u, over), high), spread(move(move(q[3], n, -past), back, over), high),
+  ];
+  out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
+  roofPlane(out, corners, u, record);
+  const add = (kind: RoofEdge['kind'], a: Vec3, b: Vec3, away: Vec2) => record.edges.push({ kind, a, b, out: away, slope: LEAN_TO_SLOPE, overhang: over });
+  add('eave', corners[0]!, corners[1]!, n);
+  add('rake', corners[1]!, corners[2]!, u);
+  add('rake', corners[3]!, corners[0]!, back);
+}
+
+/** Plan one building and draw its walls and roof. */
+export function addBuilding(out: MeshWriter, footprint: Footprint, ground: GroundSampler, simple = false, site?: Site): void {
+  addShell(out, planBuilding(footprint, ground, site, simple));
 }
 
 function contains(q: Quad, p: Vec2): boolean {
   return q.every((a, i) => turn(a, q[(i + 1) % 4]!, p) >= 0);
 }
 
+/** How many of three points just outside the side a-b lie in another wing. */
+function touching(a: Vec2, b: Vec2, others: readonly Quad[]): number {
+  const n = outward(a, b);
+  return [0.12, 0.5, 0.88].filter((t) => others.some((wing) => contains(wing, move(lerp2(a, b, t), n, 0.3)))).length;
+}
+/** A side that other wings hide only in part still needs its overhang. It disappears under their roofs. */
+const coveredBy = (a: Vec2, b: Vec2, others: readonly Quad[]) => touching(a, b, others) === 3;
+const outsideAll = (a: Vec2, b: Vec2, others: readonly Quad[]) => touching(a, b, others) === 0;
+
+/** Whether a strip leans on a larger wing with its side 0-1 (true) or 2-3 (false). Undefined when it does neither. */
+function longSideAgainst(q: Quad, larger: readonly Quad[]): boolean | undefined {
+  if (coveredBy(q[2], q[3], larger)) return false;
+  if (coveredBy(q[0], q[1], larger)) return true;
+  return undefined;
+}
+
 /** Whether the wing's end a-b runs into the side of another wing at least as wide, so that their slopes can meet. */
-function meetsSlope(q: Quad, a: Vec2, b: Vec2, pieces: readonly Quad[]): boolean {
+function meetsSlope(q: Quad, a: Vec2, b: Vec2, others: readonly Quad[]): boolean {
   const beyond = move(lerp2(a, b, 0.5), outward(a, b), 0.3);
-  const other = pieces.find((piece) => contains(piece, beyond));
-  if (!other) return false;
+  const other = others.find((wing) => contains(wing, beyond));
+  if (!other || !coveredBy(a, b, others)) return false;
   const n = alongRidge(other);
   const u = direction(q[0], q[1]);
   const v = direction(n[0], n[1]);
   return Math.abs(u[0] * v[0] + u[1] * v[1]) < 0.5 && spans(n) === 1 && ridgeSpan(q) <= ridgeSpan(n) * 1.05;
-}
-
-/** Wide sheds have several ridges side by side. */
-function spans(q: Quad): number {
-  return Math.max(1, Math.round(ridgeSpan(q) / 28));
 }

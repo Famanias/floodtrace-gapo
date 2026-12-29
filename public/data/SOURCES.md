@@ -18,3 +18,5 @@ Philippines administrative boundaries (PSA/NAMRIA via OCHA HDX COD-AB), CC BY-IG
 - **Floods (`flood/*`):** calculated by `npm run simulate` from the files above. They are model estimates, not observations.
 
 The project uses no satellite photos. ESA WorldCover decides which surface goes where, and code in `spike/ground.ts` draws every surface. Open Copernicus Sentinel-2 images were looked at only to choose realistic colours; no part of them is included.
+
+Trees and plants are modelled and painted in code (`spike/plants`). WorldCover decides where forest, grass, farmland and mangrove grow. The kind of each plant, the trees that close the forest canopy, and the garden trees between houses are estimates, not a tree survey.

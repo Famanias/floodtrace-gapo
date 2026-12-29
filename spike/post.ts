@@ -68,8 +68,8 @@ export function createPost(
     new EffectPass(
       camera,
       new ToneMappingEffect({ mode: ToneMappingMode.AGX }),
-      new BrightnessContrastEffect({ contrast: 0.04 }),
-      new HueSaturationEffect({ saturation: 0.06 }),
+      new BrightnessContrastEffect({ contrast: 0.16, brightness: 0.03 }),
+      new HueSaturationEffect({ saturation: 0.18 }),
       new VignetteEffect({ darkness: 0.22, offset: 0.35 }),
       ...(multisample ? [] : [new SMAAEffect()]),
     ),

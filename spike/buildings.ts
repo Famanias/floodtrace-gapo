@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { HEIGHT_SOURCES, loadFootprints, type Footprint, type HeightSource } from './buildingData';
+import { BuildingDetails, type DetailOptions } from './buildingDetails';
 import { createBuildingMaterial, type BuildingUniforms } from './buildingMaterial';
-import { MeshWriter, addBuilding, type GroundSampler } from './buildingShapes';
+import { MeshWriter, type GroundSampler } from './buildingMesh';
+import { addBuilding } from './buildingShapes';
+import { createSignAtlas } from './buildingSigns';
+import { createSite } from './buildingSite';
 
 /** Packed footprint files under public/data/buildings. Add a name here to draw another set. */
 export const BUILDING_SETS = ['osm', 'ml'];
@@ -17,6 +21,10 @@ export interface BuildingOptions {
   hiddenIds?: ReadonlySet<number>;
   /** Leave out small rooftop parts, for devices with weak graphics. */
   simple?: boolean;
+  /** Front doors and shopfronts turn toward these. */
+  roads?: { edgeDistance(x: number, z: number): number };
+  /** Build exterior details around the camera. Without this there are only walls and roofs. */
+  detail?: Pick<DetailOptions, 'range' | 'onMesh'>;
 }
 
 export type HeightCounts = Record<HeightSource, number>;
@@ -43,15 +51,20 @@ export async function buildBuildings(footprints: readonly Footprint[], options: 
   const group = new THREE.Group();
   group.name = 'buildings';
   const uniforms: BuildingUniforms = { uNightFactor: { value: 0 } };
+  // Tests run without a page to draw the signs on.
+  if (typeof document !== 'undefined') Object.assign(uniforms, { uSigns: { value: createSignAtlas() } });
   group.userData.buildingUniforms = uniforms;
   group.userData.heightCounts = heights;
   const material = createBuildingMaterial(uniforms);
+
+  const site = createSite(footprints, options.roads);
+  await pause();
 
   let sliceStart = performance.now();
   for (const [key, members] of chunks) {
     const writer = new MeshWriter();
     for (const footprint of members) {
-      addBuilding(writer, footprint, options.ground, options.simple);
+      addBuilding(writer, footprint, options.ground, options.simple, site);
       if (performance.now() - sliceStart > WORK_SLICE_MS) {
         await pause();
         sliceStart = performance.now();
@@ -63,7 +76,17 @@ export async function buildBuildings(footprints: readonly Footprint[], options: 
     mesh.receiveShadow = true;
     group.add(mesh);
   }
+  if (options.detail) {
+    const details = new BuildingDetails(footprints, { ...options, ...options.detail, material, site });
+    group.add(details.group);
+    group.userData.buildingDetails = details;
+  }
   return group;
+}
+
+/** The exterior details around the camera, if they were asked for. Whoever draws the scene must update them. */
+export function detailsOf(buildingsGroup: THREE.Group): BuildingDetails | undefined {
+  return buildingsGroup.userData.buildingDetails as BuildingDetails | undefined;
 }
 
 export async function loadBuildings(options: BuildingOptions, sets: readonly string[] = BUILDING_SETS): Promise<THREE.Group> {
