@@ -23,10 +23,10 @@ import { settleTrees } from './settleTrees';
 import { createSea, updateSeaAtmosphere } from './water';
 import { installFlood, type FloodView } from './flood';
 import { createOverlays } from './overlays';
-import { LANDMARK_OSM_IDS, loadLandmarks, type Landmarks } from './landmarks';
+import { LANDMARK_OSM_IDS, landmarkClearings, loadLandmarks, loadLandmarkSites, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
 import { LandmarkNames } from './landmarks/names';
-import { createPost, setPostAoEnabled, setPostDistance } from './post';
+import { createPost, setPostAoEnabled, setPostDistance, setPostNight } from './post';
 import { pickQuality, thisDevice } from './quality';
 import { ResolutionGovernor } from './resolution';
 import { showLoading } from './loading';
@@ -298,9 +298,13 @@ async function start() {
   const target = new THREE.Vector3();
   /** An upright phone sees a narrow strip, so step back to fit the same streets. */
   const fitView = (view: ViewSpec): ViewSpec => ({ ...view, distance: view.distance * Math.min(1.6, Math.max(1, 1.1 / camera.aspect)) });
+  /** Ground under the point looked at in the last frame, so that street views follow it up and down. */
+  let groundBelowTarget = Number.NaN;
   /** Look at a view at once, without a flight. */
   const jumpTo = (view: ViewSpec, targetY: number) => {
     target.set(...applyView(camera, fitView(view), targetY));
+    // A jump is no walk: do not add the height between the old place and the new one.
+    groundBelowTarget = Number.NaN;
     controls.target.copy(target);
     controls.update();
     const dist = camera.position.distanceTo(target);
@@ -471,7 +475,7 @@ async function start() {
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     layerStatus['building heights'] = describeHeights(loaded);
   });
-  loadLayer('landmarks', () => loadLandmarks(sample), (loaded) => {
+  loadLayer('landmarks', () => loadLandmarks(sample, !quality.simpleBuildings), (loaded) => {
     landmarkRuntime = loaded;
     moveChildren(landmarks, loaded.models);
     landmarkNames.set(loaded.names);
@@ -483,10 +487,11 @@ async function start() {
     async () => {
       if (roadLines.error) throw roadLines.error;
       const landcover = data.landcover.ok ? data.landcover.value : undefined;
-      const occupied = await loadOccupied();
+      // The roads must also load when the list of landmarks does not.
+      const [occupied, clearings] = await Promise.all([loadOccupied(), loadLandmarkSites().then(landmarkClearings, () => [])]);
       return {
         surface: createRoads(roadLines.lines, roadIndex, ground, landcover, { ...quality.roads, occupied }),
-        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, { ...quality.roadside, occupied }),
+        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, { ...quality.roadside, occupied, clearings }),
       };
     },
     ({ surface, furniture }) => {
@@ -504,7 +509,6 @@ async function start() {
   const restingCamera = new THREE.Vector3(Number.NaN, 0, 0);
   let cameraMovedMs = Number.NEGATIVE_INFINITY;
   let detailShadowMs = Number.NEGATIVE_INFINITY;
-  let groundBelowTarget = Number.NaN;
   // Nearby trees change as the view moves, and their shadows follow when they may.
   let treeShadowsWait = false;
   let lastLiveSyncMs = performance.now();
@@ -595,6 +599,7 @@ async function start() {
     renderer.info.reset();
     if (post && postEnabled) {
       setPostDistance(post, dist);
+      setPostNight(post, atmosphere.state.lighting.nightFactor);
       post.render();
     } else {
       renderer.render(scene, camera);

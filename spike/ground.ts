@@ -193,6 +193,8 @@ if (vGroundPos.y < -3.0) {
   seabed *= mix(0.8, 1.15, clumps.r);
   vec3 mud = mix(srgb(38.0, 56.0, 50.0), srgb(56.0, 72.0, 58.0), patches.r);
   vec3 water = mix(mud, seabed, smoothstep(-0.2, -1.2, elevation));
+  // The 10 m land cover calls some shores and banks water that the map shows as land. Above the water they are sand.
+  water = mix(water, sand, smoothstep(0.0, 0.3, elevation));
 
   // ---- Wetland and mangrove: dense dark leaves over mud ----
   vec3 wetland = mix(srgb(46.0, 42.0, 30.0), srgb(44.0, 70.0, 34.0), smoothstep(0.15, 0.45, crowns.r)) * mix(0.7, 1.2, crowns.r);
@@ -235,8 +237,9 @@ if (vGroundPos.y < -3.0) {
 
   diffuseColor.rgb = ground;
 
-  float wetGround = max(max(wb.w * wetSand, wb.y), smoothstep(0.5, 0.9, channel));
-  groundRough = mix(0.96, mix(0.42, 0.16, wb.y), wetGround);
+  float bedCover = wb.y * (1.0 - smoothstep(0.0, 0.3, elevation));
+  float wetGround = max(max(wb.w * wetSand, bedCover), smoothstep(0.5, 0.9, channel));
+  groundRough = mix(0.96, mix(0.42, 0.16, bedCover), wetGround);
   groundRough = mix(groundRough, 0.84, wa.w * (1.0 - earthMix));
 
   // Bumps: crowns from far away, grain and tufts close up.

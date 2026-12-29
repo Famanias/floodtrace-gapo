@@ -5,7 +5,7 @@ import { createGround, parseCityHeader } from '../src/geo/ground';
 import type { RoadLine } from './roadNetwork';
 import { HALF_WIDTH, RoadIndex } from './roadNetwork';
 import type { PlacedVehicle } from './roadside';
-import { CAPACITY, createRoadside, lampPositions, RoadsidePlanner } from './roadside';
+import { entersClearing, CAPACITY, createRoadside, lampPositions, RoadsidePlanner } from './roadside';
 import type { FurnitureKind } from './roadsideModels';
 import { buildFurnitureGeometry, LAMP_HEAD_M } from './roadsideModels';
 import { VEHICLES } from './roadVehicles';
@@ -238,6 +238,16 @@ describe('roadside drawing', () => {
     expect(createRoadside(lines, index, ground, builtUp, { enabled: false }).group.children).toHaveLength(0);
     const quiet = createRoadside(lines, index, ground, builtUp, { vehicles: false });
     expect(quiet.group.getObjectByName('roadside-car')).toBeUndefined();
+  });
+
+  it('keeps power lines out of the clearings', () => {
+    const clearing = { x: 0, z: 0, radius: 60 };
+    const count = (clearings: Array<typeof clearing>) => new RoadsidePlanner(lines, index, ground, builtUp, true, undefined, clearings);
+    const [all, open] = [count([]), count([clearing])].map((planner) => lines.flatMap((_, id) => planner.plan(id).poles));
+    expect(open!.length).toBeLessThan(all!.length);
+    expect(open!.every(({ at }) => Math.hypot(at[0], at[2]) >= 60)).toBe(true);
+    expect(entersClearing([clearing], [-100, 0, 10], [100, 0, 10])).toBe(true);
+    expect(entersClearing([clearing], [-100, 0, 70], [100, 0, 70])).toBe(false);
   });
 
   it('keeps every model light', () => {

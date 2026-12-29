@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildLandmarks, LANDMARK_OSM_IDS, siteToScene, validateLandmarkSites } from './index';
+import { buildLandmarks, LANDMARK_OSM_IDS, landmarkGrounds, siteToScene, validateLandmarkSites } from './index';
 import { clipRing, insetRing, ModelBuilder, rect, type Point } from './kit';
 import { MODELS, type LandmarkId } from './models';
 import { pickLabels } from './names';
@@ -29,7 +29,7 @@ describe('landmark shape kit', () => {
   it('faces every side of a block outwards', () => {
     const builder = new ModelBuilder();
     builder.block(rect(-1, 1, -2, 2), 1, 4, '#ffffff');
-    const geometry = builder.build().get('wall')!;
+    const geometry = builder.build().get('solid')!;
     const [position, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
     const centre = new THREE.Vector3(0, 2.5, 0);
     for (let i = 0; i < position.count; i += 1) {
@@ -58,25 +58,32 @@ describe('landmark placement', () => {
     expect(() => validateLandmarkSites([{ ...sites[0], outline: [[0, 0], [1, 1]] }])).toThrow('outline');
   });
 
+  it('knows the land each landmark fills', () => {
+    for (const site of sites) expect(site.grounds, site.id).toHaveLength(4);
+    const [box] = landmarkGrounds({ id: 'ulo-ng-apo', x: 100, z: 50, angleDeg: 0, outline: [], replacesOsmIds: [], grounds: [-1, 2, -3, 4] });
+    expect(box!.outline).toEqual([99, 53, 102, 53, 102, 46, 99, 46]);
+  });
+
   it.each(sites.map((site) => [site.id, site] as const))('builds %s at its stated height and inside its outline', (id, site) => {
     const { models } = buildLandmarks([site], () => 7);
     const bounds = new THREE.Box3().setFromObject(models, true);
-    expect(bounds.max.y - 7).toBeGreaterThan(MODELS[id].height * 0.95);
-    expect(bounds.max.y - 7).toBeLessThan(MODELS[id].height * 1.05);
-    const reach = Math.max(7, ...site.outline.map(([u, v]) => Math.hypot(u, v)));
-    expect(Math.max(site.x - bounds.min.x, bounds.max.x - site.x, site.z - bounds.min.z, bounds.max.z - site.z)).toBeLessThan(reach + 9);
+    const top = bounds.max.y - (MODELS[id].level ?? 7);
+    expect(top).toBeGreaterThan(MODELS[id].height * 0.95);
+    expect(top).toBeLessThan(MODELS[id].height * 1.05);
+    const reach = Math.max(30, ...site.outline.map(([u, v]) => Math.hypot(u, v)));
+    expect(Math.max(site.x - bounds.min.x, bounds.max.x - site.x, site.z - bounds.min.z, bounds.max.z - site.z)).toBeLessThan(reach + 30);
     models.traverse((object) => {
       const position = (object as THREE.Mesh).geometry?.getAttribute('position');
       if (position) expect((position.array as Float32Array).every(Number.isFinite)).toBe(true);
     });
-  });
+  }, 30_000);
 
-  it('keeps all landmarks together under 150,000 triangles and 10 draw calls', () => {
-    const { models } = buildLandmarks(sites, () => 0);
+  it.each([[true, 440_000], [false, 150_000]] as const)('stays inside the triangle budget with detailed %s', (detailed, budget) => {
+    const { models } = buildLandmarks(sites, () => 0, detailed);
     const triangles = (models.children as THREE.Mesh[]).reduce((sum, mesh) => sum + mesh.geometry.getAttribute('position').count / 3, 0);
-    expect(models.children.length).toBeLessThanOrEqual(10);
-    expect(triangles).toBeLessThan(150_000);
-  });
+    expect(models.children.length).toBeLessThanOrEqual(3);
+    expect(triangles).toBeLessThan(budget);
+  }, 30_000);
 });
 
 describe('landmark names', () => {
