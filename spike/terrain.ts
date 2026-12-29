@@ -3,6 +3,7 @@ import type { GridInfo } from '../src/geo/grid';
 import { sceneToGrid } from '../src/geo/grid';
 import type { Ground } from '../src/geo/ground';
 import { buildBaseGeometry, buildCityGeometries } from './groundMesh';
+import type { RoadLine } from './roadNetwork';
 
 // Fallback tropical landcover palette (used before or without satellite ortho imagery)
 const PALETTE: Record<number, string> = {
@@ -116,7 +117,7 @@ export function setTerrainOrthoEnabled(terrain: THREE.Mesh, enabled: boolean): v
   uniforms.uUseOrtho.value = enabled && uniforms.uHasWide.value > 0.5 ? 1 : 0;
 }
 
-export function createTerrain(ground: Ground, landcover?: Uint8Array): THREE.Mesh {
+export function createTerrain(ground: Ground, landcover?: Uint8Array, roads: RoadLine[] = []): THREE.Mesh {
   const { grid, heights } = ground;
   const width = Math.floor(grid.width);
   const height = Math.floor(grid.height);
@@ -256,7 +257,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(fogFactor * heightFog, 
   mesh.userData.terrainUniforms = terrainUniforms;
 
   // The fine city square fills the hole in the 30 m mesh and shares its material.
-  for (const cityGeometry of buildCityGeometries(ground)) {
+  for (const cityGeometry of buildCityGeometries(ground, roads)) {
     addCityColors(cityGeometry, grid, colors);
     const city = new THREE.Mesh(cityGeometry, material);
     city.name = 'terrain-city';

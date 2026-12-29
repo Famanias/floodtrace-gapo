@@ -11,6 +11,9 @@ import { installHud } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
 import { applyBuildingsOrtho, loadBuildings, setBuildingsNightFactor, setBuildingsOrthoEnabled } from './buildings';
 import { createRoads } from './roads';
+import { loadRoadLines, RoadIndex } from './roadNetwork';
+import { createRivers, riverSurface } from './rivers';
+import { settleTrees } from './settleTrees';
 import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
 import { createOverlays } from './overlays';
 import { createPost, setPostAoEnabled, setPostDistance } from './post';
@@ -47,9 +50,15 @@ async function start() {
   // Grid and height are required for the base scene. Every other asset is
   // loaded independently below so one missing optional layer never prevents
   // the terrain, HUD, or visual-check API from coming up.
-  const data = await loadSpikeData();
+  // The road lines come early because the ground mesh follows them closely.
+  const roadLinesRequest = loadRoadLines().then(
+    (lines) => ({ lines, error: undefined }),
+    (error: unknown) => ({ lines: [], error }),
+  );
+  const [data, roadLines] = await Promise.all([loadSpikeData(), roadLinesRequest]);
   const { ground } = data;
   const { sample } = ground;
+  const roadIndex = new RoadIndex(roadLines.lines);
   const scene = new THREE.Scene();
 
   const renderer = new THREE.WebGLRenderer({
@@ -91,7 +100,7 @@ async function start() {
 
   const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear);
 
-  const terrain = createTerrain(ground, data.landcover.ok ? data.landcover.value : undefined);
+  const terrain = createTerrain(ground, data.landcover.ok ? data.landcover.value : undefined, roadLines.lines);
   scene.add(terrain);
 
   // Keep stable layer groups in the scene so HUD toggles remain valid while assets arrive.
@@ -114,6 +123,9 @@ async function start() {
   const seaBytes = data.sea.ok ? data.sea.value : undefined;
   const sea = createSea(seaBytes, data.height, data.grid);
   scene.add(sea);
+  const rivers = createRivers(ground, data.water);
+  scene.add(rivers);
+  const riverMesh = riverSurface(rivers);
 
   // Start at 0 m flood so Subic Bay & Olongapo are crystal clear; sea cells are masked out when raised.
   const flood = createFloodPlane(0, seaBytes, data.grid);
@@ -127,6 +139,7 @@ async function start() {
 
   const syncAtmosphereConsumers = () => {
     updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
+    if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
@@ -255,13 +268,17 @@ async function start() {
       fogEnabled = enabled;
       atmosphere.setFogEnabled(enabled);
       updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
+      if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
     },
     onOrtho: (enabled) => {
       orthoEnabled = enabled;
       setTerrainOrthoEnabled(terrain, enabled);
       setBuildingsOrthoEnabled(buildings, enabled);
     },
-    onLayerToggle: requestShadowUpdate,
+    onLayerToggle: () => {
+      rivers.visible = sea.visible;
+      requestShadowUpdate();
+    },
     onShadows: (enabled) => {
       renderer.shadowMap.enabled = enabled;
       atmosphere.setShadowsEnabled(enabled);
@@ -301,7 +318,8 @@ async function start() {
   loadLayer(
     'vegetation',
     async () => {
-      const loaded = await loadVegetation();
+      const raw = await loadVegetation();
+      const loaded = settleTrees(raw.tiles, raw.instances, ground, roadIndex);
       return buildVegetation(loaded.tiles, loaded.instances, data.grid, data.height);
     },
     (loaded) => {
@@ -318,7 +336,14 @@ async function start() {
       setBuildingsOrthoEnabled(buildings, orthoEnabled);
     }
   });
-  loadLayer('roads', () => createRoads(sample, data.grid), (loaded) => roads.add(loaded));
+  loadLayer(
+    'roads',
+    async () => {
+      if (roadLines.error) throw roadLines.error;
+      return createRoads(roadLines.lines, roadIndex, ground, data.landcover.ok ? data.landcover.value : undefined);
+    },
+    (loaded) => roads.add(loaded),
+  );
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
   const updateVegetation = () => {
@@ -388,6 +413,7 @@ async function start() {
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
     if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0003;
+    if (riverMesh) riverMesh.material.uniforms.uTime.value = now * 0.001;
 
     const clamped = clampAboveTerrain([camera.position.x, camera.position.y, camera.position.z], sample);
     camera.position.set(...clamped);

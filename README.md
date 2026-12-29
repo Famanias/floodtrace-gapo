@@ -12,7 +12,7 @@ The goal is to replay a real storm, the July 2024 rains of Typhoon Carina and th
 
 **Works today**
 
-- A 3D demo of the city with terrain, buildings, roads, trees, sea and time-of-day lighting.
+- A 3D demo of the city with terrain, buildings, roads, bridges, rivers, trees, sea and time-of-day lighting.
 - A flood level slider. It raises one flat sheet of water. It does not use the flood calculations.
 
 **Written, but not connected to the demo**
@@ -89,7 +89,11 @@ Each source has its own terms:
 | Barangay boundaries | PSA/NAMRIA via OCHA HDX COD-AB | CC BY-IGO |
 | Weather and sea level | [Open-Meteo.com](https://open-meteo.com/) Historical Weather and Marine APIs | CC BY 4.0 |
 
-Sea-floor depth is made up for the 3D view. It is not survey data.
+Some of the ground in the 3D view is estimated and is not survey data:
+
+- The ground near the city is interpolated from 30 m elevation data to 3.75 m, so the extra smoothness is not extra measured detail. Bumps left by rooftops are removed by a calculation.
+- River widths, depths, banks and low-water levels are estimates. So are road widths, slopes, lane paint and the shape of bridges.
+- Sea-floor depth is made up.
 
 ## License
 

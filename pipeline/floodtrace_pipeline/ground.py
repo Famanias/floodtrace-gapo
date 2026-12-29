@@ -10,7 +10,8 @@ bank slopes and road grades are estimates.
 * ``terrain/city.json``        header of the fine square
 * ``terrain/city-height.u16``  fine heights, ``metres = value * scale + offset``
 * ``terrain/city-channel.u8``  0 ground, 1-199 river bank, 200-255 river bed
-* ``terrain/city-water.f32``   low-water surface vertices: col, row, level, depth, flowX, flowZ
+* ``terrain/city-water.f32``   low-water surface vertices: col, row, level, depth, flowX, flowZ, bay
+                               (bay runs from 0 in the river to 1 where it opens into the sea)
 """
 from __future__ import annotations
 
@@ -31,7 +32,8 @@ from .grid import Grid, make_grid
 
 HEIGHT_OFFSET_M = -60.0
 HEIGHT_SCALE_M = 0.02
-WATER_LEVEL_MIN_M = 0.02
+WATER_LEVEL_MIN_M = 0.08
+OPEN_SEA_M = 90.0  # half the width at which a river mouth counts as open bay
 BED_MASK = 200  # channel mask value at the water's edge
 
 
@@ -166,6 +168,7 @@ class Stations:
     level: np.ndarray
     flow_e: np.ndarray
     flow_n: np.ndarray
+    canal: np.ndarray
 
 
 def channel_width(area_km2: np.ndarray, factor: float, minimum: float) -> np.ndarray:
@@ -291,21 +294,36 @@ def build_stations(waterways, city: CitySquare, dem: np.ndarray, land: np.ndarra
     level = falling_levels(np.minimum(a["z"], a["land"] - incision), edges)
     # The drainage canal around the old base opens to the bay at both ends, so it stands at sea level.
     level = np.where(canal, WATER_LEVEL_MIN_M, np.maximum(level, WATER_LEVEL_MIN_M))
-    return Stations(a["e"], a["n"], width, channel_depth(width), level, a["fe"], a["fn"])
+    return Stations(a["e"], a["n"], width, channel_depth(width), level, a["fe"], a["fn"], canal)
 
 
 def _nearest_station(st: Stations, city: CitySquare) -> tuple[np.ndarray, np.ndarray]:
-    """Index of, and exact distance to, the nearest station for every fine sample."""
+    """Index of, and exact distance to, the station whose channel each fine sample belongs to.
+
+    That is the station whose bank is nearest, not whose centre line is: beside a mouth, the wide river wins
+    over the ditch that joins it.
+    """
     c = np.rint((st.e - city.west) / city.step).astype(int)
     r = np.rint((city.north - st.n) / city.step).astype(int)
     ok = (c >= 0) & (r >= 0) & (c < city.size) & (r < city.size)
-    owner = np.full((city.size, city.size), -1, dtype=np.int32)
-    owner[r[ok], c[ok]] = np.nonzero(ok)[0]
-    rr, cc = distance_transform_edt(owner < 0, return_distances=False, return_indices=True)
-    index = owner[rr, cc]
     axis = np.arange(city.size) * city.step
-    dist = np.hypot(city.west + axis[None, :] - st.e[index], city.north - axis[:, None] - st.n[index])
-    return index, dist.astype(np.float32)
+    best = np.full((city.size, city.size), np.inf, dtype=np.float32)
+    index = np.zeros((city.size, city.size), dtype=np.int32)
+    dist = np.full((city.size, city.size), np.inf, dtype=np.float32)
+    # Within a band of similar widths the nearest centre line also has the nearest bank. Canals are their own
+    # band and give way to rivers near their mouths, where mapped water runs wider than the estimated river.
+    bands = np.where(st.canal, 99, np.digitize(st.width, [8.0, 14.0, 22.0, 32.0]))
+    for band in np.unique(bands[ok]):
+        chosen = ok & (bands == band)
+        owner = np.full(index.shape, -1, dtype=np.int32)
+        owner[r[chosen], c[chosen]] = np.nonzero(chosen)[0]
+        rr, cc = distance_transform_edt(owner < 0, return_distances=False, return_indices=True)
+        i = owner[rr, cc]
+        d = np.hypot(city.west + axis[None, :] - st.e[i], city.north - axis[:, None] - st.n[i]).astype(np.float32)
+        gap = d - st.width[i].astype(np.float32) / 2 + (25.0 if band == 99 else 0.0)
+        take = gap < best
+        best[take], index[take], dist[take] = gap[take], i[take], d[take]
+    return index, dist
 
 
 def signed_distance(mask: np.ndarray, step: float) -> np.ndarray:
@@ -380,6 +398,37 @@ def grade_roads(ground: np.ndarray, roads, city: CitySquare, half_widths: Mappin
     return (ground + (target - ground) * weight).astype(np.float32)
 
 
+def roads_along_water(offset: np.ndarray, roads, city: CitySquare, half_widths: Mapping[str, float]) -> np.ndarray:
+    """Corridors of roads that would run along inside the channel instead of crossing it.
+
+    Channel widths are estimates, so a riverside road can fall in the water. A stretch much longer than a
+    crossing is a road on the bank, and the channel has to give way to it.
+    """
+    size = city.size
+    keep = np.zeros((size, size), dtype=bool)
+    reach = np.zeros((size, size), dtype=np.float32)
+    step = city.step / 2
+    for coords, road_class in _lines(roads):
+        p = _densify(coords, step)
+        c = np.rint((p[:, 0] - city.west) / city.step).astype(int)
+        r = np.rint((city.north - p[:, 1]) / city.step).astype(int)
+        ok = (c >= 0) & (r >= 0) & (c < size) & (r < size)
+        c, r = c[ok], r[ok]
+        if len(c) < 2:
+            continue
+        wet = offset[r, c] > 0
+        for run in np.split(np.arange(len(c)), np.nonzero(np.diff(wet.astype(int)))[0] + 1):
+            # Twice the deepest point's distance to the bank is the width actually crossed here.
+            crossing = 2.0 * float(offset[r[run], c[run]].max())
+            if wet[run[0]] and len(run) * step > max(60.0, 2.0 * crossing + 20.0):
+                keep[r[run], c[run]] = True
+                reach[r[run], c[run]] = half_widths[road_class] + 2.0
+    if not keep.any():
+        return keep
+    dist, (rr, cc) = distance_transform_edt(~keep, return_indices=True)
+    return dist * city.step <= reach[rr, cc]
+
+
 # --- stage ------------------------------------------------------------------------------------------
 
 def _open_water(landcover: np.ndarray, sea: np.ndarray, ground: np.ndarray, near_line: np.ndarray, city: CitySquare) -> np.ndarray:
@@ -441,6 +490,13 @@ def fine_ground(cfg: Mapping, grid: Grid, ground30: np.ndarray, sea30: np.ndarra
     level = stations.level[index].astype(np.float32)
     depth = stations.depth[index].astype(np.float32)
     offset = river_offset(dist, width, open_water, buildings, step)
+    beside = roads_along_water(offset, roads, city, gcfg["road_half_width_m"])
+    if beside.any():
+        offset = np.minimum(offset, distance_transform_edt(~beside).astype(np.float32) * step - 1.0)
+    # Water has no steps in it: ease the level between a river and what joins it.
+    wetted = (offset > -8.0).astype(np.float32)
+    eased = gaussian_filter(level * wetted, 15.0 / step) / np.maximum(gaussian_filter(wetted, 15.0 / step), 1e-3)
+    level = np.where(wetted > 0, eased, level).astype(np.float32)
     shore = signed_distance(sea, step)
     # Where the river meets the bay its surface settles to sea level.
     level = np.where(shore > -60.0, np.minimum(level, WATER_LEVEL_MIN_M + np.maximum(-shore, 0.0) * 0.01), level)
@@ -451,6 +507,11 @@ def fine_ground(cfg: Mapping, grid: Grid, ground30: np.ndarray, sea30: np.ndarra
     d = np.maximum(shore, 0.0)
     deep = float(tcfg["sea_min_depth_m"]) + float(tcfg["sea_depth_slope"]) * d
     floor = -np.minimum(np.minimum(0.25 + 0.12 * d, deep), float(tcfg["sea_max_depth_m"]))
+    # The mouth is scoured by the river, so it drops off quickly instead of shelving like a beach.
+    open_sea = distance_transform_edt(distance_transform_edt(sea) * step <= OPEN_SEA_M) * step <= OPEN_SEA_M
+    open_sea &= sea
+    mouth = sea & ~open_sea & (line_dist < 110.0)
+    floor = np.where(mouth, np.minimum(floor, -np.minimum(0.4 + 0.5 * d, 2.5)), floor)
     fine = np.where(sea, np.where(offset > 0, np.minimum(floor, carved), floor), carved)
     channel = np.where(sea, 0, channel)
 
@@ -460,11 +521,14 @@ def fine_ground(cfg: Mapping, grid: Grid, ground30: np.ndarray, sea30: np.ndarra
     fine = upsample(ground30, city, 1) * (1 - inner) + fine * inner
     channel = np.where(inner > 0.5, channel, 0).astype(np.uint8)
 
-    # Low-water surface, carried slightly under the banks so the ground itself draws the water's edge.
-    wet = (offset > -5.0) & ~(shore > step) & (inner > 0.5)
+    # Low-water surface, carried slightly under the banks so the ground itself draws the water's edge. It also
+    # covers the narrow part of the mouth, where the DEM already reads as sea, and fades out at the open bay.
+    wet = (((offset > -5.0) & ~(shore > step)) | (signed_distance(mouth, step) > -5.0)) & (inner > 0.5)
+    seaward = smoothstep(-260.0, -10.0, signed_distance(open_sea, step))
+    bay = seaward * smoothstep(0.05, 0.45, gaussian_filter(sea.astype(np.float32), 20.0 / step))
     r, c = np.nonzero(wet)
     i = index[r, c]
-    water = np.column_stack((c, r, level[r, c], depth[r, c], stations.flow_e[i], -stations.flow_n[i])).astype(np.float32)
+    water = np.column_stack((c, r, level[r, c], depth[r, c], stations.flow_e[i], -stations.flow_n[i], bay[r, c])).astype(np.float32)
     return {"height": fine.astype(np.float32), "channel": channel, "water": water, "offset": offset}
 
 
