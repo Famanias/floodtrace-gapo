@@ -266,28 +266,34 @@ def _further(net: Network, ends: np.ndarray, steps: int = 3) -> np.ndarray:
 
 
 @dataclass(frozen=True)
-class Limits:
-    """How far each edge's middle should move to the left, and may move without pushing the road into water."""
+class Wish:
+    """How far each edge's middle should move to the left, at least and at most, and how much that matters."""
 
     low: np.ndarray
     high: np.ndarray
-    water_low: np.ndarray
-    water_high: np.ndarray
+    weight: float
 
 
-def wanted_moves(left: np.ndarray, right: np.ndarray, half: np.ndarray, water: tuple[np.ndarray, np.ndarray], clearance: float) -> Limits:
+def room_for(half: np.ndarray, left: np.ndarray, right: np.ndarray, clearance: float, weight: float) -> Wish:
+    """The moves that leave room for this half width, or the middle of the gap where the gap is too narrow for it."""
     need = half + clearance
     low, high = need - right, left - need
-    middle = np.where(np.isfinite(left) & np.isfinite(right), (left - np.where(np.isfinite(right), right, 0)) / 2, 0.0)
+    both = np.isfinite(left) & np.isfinite(right)
+    middle = np.where(both, (np.where(both, left, 0) - np.where(both, right, 0)) / 2, 0.0)
     tight = low > high
-    # A road that already touches the water stays where it is, but goes no further.
-    return Limits(np.where(tight, middle, low), np.where(tight, middle, high), -np.maximum(0.0, water[1] - need), np.maximum(0.0, water[0] - need))
+    return Wish(np.where(tight, middle, low), np.where(tight, middle, high), weight)
 
 
-def solve_moves(net: Network, limits: Limits, before: np.ndarray, pairs: np.ndarray, fixed: np.ndarray, furthest: float) -> np.ndarray:
-    """The smallest smooth moves of the points that bring the edges within their limits.
+def stay_dry(half: np.ndarray, water: tuple[np.ndarray, np.ndarray], clearance: float) -> Wish:
+    """A road that already touches the water may stay where it is, but goes no further in."""
+    need = half + clearance
+    return Wish(-np.maximum(0.0, water[1] - need), np.maximum(0.0, water[0] - need), 20.0)
 
-    *before* holds the moves so far, which the limits do not include. Junctions stay whole because roads share points.
+
+def solve_moves(net: Network, wishes: list[Wish], before: np.ndarray, pairs: np.ndarray, fixed: np.ndarray, furthest: float) -> np.ndarray:
+    """The smallest smooth moves of the points that fulfil the wishes well enough.
+
+    *before* holds the moves so far, which the wishes do not include. Junctions stay whole because roads share points.
     """
     e = net.edges
     a, b = net.ends()
@@ -296,15 +302,14 @@ def solve_moves(net: Network, limits: Limits, before: np.ndarray, pairs: np.ndar
     i, j = net.nodes[e], net.nodes[e + 1]
     count = len(net.xy)
     done = ((before[i] + before[j]) / 2 * normal).sum(axis=1)
-    low, high = limits.low + done, limits.high + done
-    water_low, water_high = limits.water_low + done, limits.water_high + done
+    wishes = [Wish(wish.low + done, wish.high + done, wish.weight) for wish in wishes]
     rows = np.arange(len(e))
     push = sp.csr_matrix(
         (np.concatenate([normal[:, 0], normal[:, 0], normal[:, 1], normal[:, 1]]) / 2, (np.tile(rows, 4), np.concatenate([i, j, i + count, j + count]))),
         shape=(len(e), 2 * count))
     stiff = _stiffness(net, pairs, fixed)
     # Points far from any trouble stay where they are, which keeps the system small.
-    trouble = (low > done) | (high < done) | (np.abs(done) > 1e-9)
+    trouble = np.any([(wish.low > done) | (wish.high < done) for wish in wishes], axis=0) | (np.abs(done) > 1e-9)
     free = np.zeros(count, dtype=bool)
     free[i[trouble]] = free[j[trouble]] = True
     link = sp.csr_matrix((np.ones(2 * len(e)), (np.append(i, j), np.append(j, i))), shape=(count, count))
@@ -315,16 +320,16 @@ def solve_moves(net: Network, limits: Limits, before: np.ndarray, pairs: np.ndar
         return before
     push, stiff = push[:, keep], stiff[keep][:, keep]
     moves = before.T.ravel()[keep]
-    weight = 4.0 * length / STEP_M
     for _ in range(12):
         at = push @ moves
-        target = np.clip(at, low, high)
-        pull = np.where(np.abs(target - at) > 0.01, weight, 0.0)
-        wet_target = np.clip(at, water_low, water_high)
-        wet = np.where(np.abs(wet_target - at) > 0.01, 5 * weight, 0.0)
-        total = pull + wet
-        system = (stiff + push.T @ sp.diags(total) @ push).tocsc()
-        fresh = splu(system, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True}).solve(push.T @ (pull * target + wet * wet_target))
+        pull, aim = np.zeros(len(at)), np.zeros(len(at))
+        for wish in wishes:
+            target = np.clip(at, wish.low, wish.high)
+            weight = np.where(np.abs(target - at) > 0.01, wish.weight * length / STEP_M, 0.0)
+            pull += weight
+            aim += weight * target
+        system = (stiff + push.T @ sp.diags(pull) @ push).tocsc()
+        fresh = splu(system, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True}).solve(push.T @ aim)
         change = np.abs(fresh - moves).max()
         moves = fresh
         if change < 0.02:
@@ -494,13 +499,15 @@ def fit(net: Network, details: pd.DataFrame, osm_shapes: np.ndarray, added_shape
         wet = wet[wet["gap"] > 0]
         return parts[~hopeless], nearest(wet, len(road))
 
+    passable = least + 0.25 * (half - least)
     moves = np.zeros_like(net.xy)
     current = net
     for _ in range(3):
         parts, wet = room(current)
         left, right = nearest(parts, len(road))
-        limits = wanted_moves(left, right, half, wet, clearance)
-        moves = solve_moves(current, limits, moves, pairs, fixed, furthest)
+        # Real streets get narrower rather than swerve, so room for the full width matters less than room to pass.
+        wishes = [room_for(passable, left, right, clearance, 4.0), room_for(half, left, right, clearance, 0.1), stay_dry(half, wet, clearance)]
+        moves = solve_moves(current, wishes, moves, pairs, fixed, furthest)
         current = Network(net.xy + moves, net.nodes, net.starts)
     parts, wet = room(current)
     left, right = nearest(parts, len(road))

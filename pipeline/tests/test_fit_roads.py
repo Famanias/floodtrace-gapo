@@ -46,10 +46,11 @@ def test_a_road_moves_out_of_a_house_smoothly_and_stays_put_elsewhere():
     result = fit_lines([[(0, 0), (200, 0)]], [house])
     assert on_road(result, house) < 0.1
     y = result.net.xy[result.net.nodes][:, 1]
-    assert 1.0 < y.max() < 2.5
+    assert 0.5 < y.max() < 2.5
     assert np.abs(np.diff(y)).max() < 0.4
     assert abs(y[0]) < 0.05 and abs(y[-1]) < 0.05
-    assert result.half == pytest.approx(2.25, abs=0.02)
+    # It gives a little of its width as well, rather than swerve.
+    assert 1.9 < result.half.min() < 2.25 and result.half.max() == 2.25
 
 
 def test_a_tight_spot_narrows_only_the_road_beside_it():
