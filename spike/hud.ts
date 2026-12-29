@@ -15,6 +15,8 @@ export interface HudOptions {
   terrain: THREE.Object3D;
   sea: THREE.Object3D;
   buildings: THREE.Object3D;
+  landmarks: THREE.Object3D;
+  landmarkNames: THREE.Object3D;
   vegetation: THREE.Object3D;
   roads: THREE.Object3D;
   overlays: THREE.Object3D;
@@ -48,6 +50,14 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
 }
 
+/** Fill the landmark menu once the landmarks have loaded. */
+export function setLandmarkChoices(choices: Array<{ id: string; name: string }>): void {
+  const select = document.getElementById('hud-landmarks') as HTMLSelectElement | null;
+  if (!select) return;
+  for (const { id, name } of choices) select.add(new Option(name, id));
+  select.disabled = choices.length === 0;
+}
+
 export function installHud(options: HudOptions): void {
   const el = document.getElementById('hud');
   if (!el) return;
@@ -56,6 +66,8 @@ export function installHud(options: HudOptions): void {
     { name: 'terrain', checked: true },
     { name: 'ortho', checked: true, label: 'satellite ortho' },
     { name: 'buildings', checked: true },
+    { name: 'landmarks', checked: true },
+    { name: 'landmark names', checked: options.landmarkNames.visible },
     { name: 'vegetation', checked: true },
     { name: 'roads', checked: true },
     { name: 'sea', checked: true },
@@ -89,6 +101,7 @@ export function installHud(options: HudOptions): void {
       <button type="button" data-view-preset="overview">Overview</button>
       <button type="button" data-view-preset="oblique">Oblique</button>
       <button type="button" data-view-preset="close">Street</button>
+      <select id="hud-landmarks" aria-label="Go to a landmark" disabled><option value="">Go to landmark…</option></select>
     </div>
     <div id="hud-layers" style="margin-top:6px;color:#d7d0c2"></div>
     <div class="hud-toggles">${toggles
@@ -104,6 +117,8 @@ export function installHud(options: HudOptions): void {
     ({
       terrain: options.terrain,
       buildings: options.buildings,
+      landmarks: options.landmarks,
+      'landmark names': options.landmarkNames,
       vegetation: options.vegetation,
       roads: options.roads,
       sea: options.sea,
@@ -149,6 +164,13 @@ export function installHud(options: HudOptions): void {
       if (viewName) options.onSelectView?.(viewName);
     });
   }
+
+  const landmarkSelect = el.querySelector('#hud-landmarks') as HTMLSelectElement;
+  landmarkSelect.addEventListener('change', () => {
+    if (landmarkSelect.value) options.onSelectView?.(landmarkSelect.value);
+    // Back to the prompt, so the same landmark can be chosen again after moving away.
+    landmarkSelect.value = '';
+  });
 
   const floodInput = el.querySelector('#flood-depth') as HTMLInputElement;
   const floodValue = el.querySelector('#flood-value') as HTMLOutputElement;

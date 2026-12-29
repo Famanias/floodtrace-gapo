@@ -8,12 +8,14 @@ import { clampAboveTerrain, applyView } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
 import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled, type LoadedOrtho } from './terrain';
-import { installHud } from './hud';
+import { installHud, setLandmarkChoices } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
 import { applyBuildingsOrtho, loadBuildings, setBuildingsNightFactor, setBuildingsOrthoEnabled } from './buildings';
 import { createRoads } from './roads';
 import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
 import { createOverlays } from './overlays';
+import { loadLandmarks, type Landmarks } from './landmarks';
+import type { LandmarkId } from './landmarks/models';
 import { createPost, setPostAoEnabled, setPostDistance } from './post';
 import type { EffectComposer } from 'postprocessing';
 
@@ -29,7 +31,7 @@ const IDLE_FRAME_MS = 1_000 / 15;
 // Accept a display tick that lands slightly early instead of waiting for the next one.
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
-const OPTIONAL_LAYERS = ['landcover', 'ortho', 'sea', 'buildings', 'vegetation', 'roads', 'overlays'] as const;
+const OPTIONAL_LAYERS = ['landcover', 'ortho', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'overlays'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function errorMessage(error: unknown): string {
@@ -99,6 +101,15 @@ async function start() {
   buildings.name = 'buildings';
   scene.add(buildings);
 
+  const landmarks = new THREE.Group();
+  landmarks.name = 'landmarks';
+  scene.add(landmarks);
+  const landmarkNames = new THREE.Group();
+  landmarkNames.name = 'landmark-names';
+  landmarkNames.visible = !capture;
+  scene.add(landmarkNames);
+  let landmarkRuntime: Landmarks | undefined;
+
   const vegetation = buildVegetation([], new Float32Array());
   scene.add(vegetation.group);
   let vegetationRuntime: VegetationBuild = vegetation;
@@ -128,6 +139,7 @@ async function start() {
   const syncAtmosphereConsumers = () => {
     updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
+    landmarkRuntime?.setNightFactor(atmosphere.state.lighting.nightFactor);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
   syncAtmosphereConsumers();
@@ -138,6 +150,7 @@ async function start() {
     ortho: 'loading',
     sea: data.sea.ok ? 'loaded' : `missing (${data.sea.error})`,
     buildings: 'loading',
+    landmarks: 'loading',
     vegetation: 'loading',
     roads: 'loading',
     overlays: 'loading',
@@ -209,9 +222,10 @@ async function start() {
   };
   const target = new THREE.Vector3();
   const setView = async (name: string) => {
-    const view = VIEWS[name as keyof typeof VIEWS];
+    const landmark = landmarkRuntime?.views.get(name as LandmarkId);
+    const view = landmark?.view ?? VIEWS[name as keyof typeof VIEWS];
     if (!view) throw new Error(`Unknown view: ${name}`);
-    const pose = applyView(camera, view, sample(0, 0));
+    const pose = applyView(camera, view, landmark?.targetY ?? sample(0, 0));
     target.set(...pose);
     controls.target.copy(target);
     controls.update();
@@ -241,6 +255,8 @@ async function start() {
     terrain,
     sea,
     buildings,
+    landmarks,
+    landmarkNames,
     vegetation: vegetation.group,
     roads,
     overlays,
@@ -318,6 +334,14 @@ async function start() {
       setBuildingsOrthoEnabled(buildings, orthoEnabled);
     }
   });
+  loadLayer('landmarks', () => loadLandmarks(sample), (loaded) => {
+    landmarkRuntime = loaded;
+    moveChildren(landmarks, loaded.models);
+    moveChildren(landmarkNames, loaded.labels);
+    loaded.labels = landmarkNames;
+    loaded.setNightFactor(atmosphere.state.lighting.nightFactor);
+    setLandmarkChoices([...loaded.views].map(([id, { name }]) => ({ id, name })));
+  });
   loadLayer('roads', () => createRoads(sample, data.grid), (loaded) => roads.add(loaded));
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
 
@@ -385,6 +409,7 @@ async function start() {
     controls.update();
     updateVegetation();
     requestShadowUpdateForTrees();
+    landmarkRuntime?.updateLabels(camera);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
     if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0003;
@@ -411,7 +436,7 @@ async function start() {
 
   const api = {
     ready: idle(),
-    views: () => Object.keys(VIEWS),
+    views: () => [...Object.keys(VIEWS), ...(landmarkRuntime?.views.keys() ?? [])],
     setView,
     idle,
     measure: async (ms: number): Promise<FrameMetrics> => {
