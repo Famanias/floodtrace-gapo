@@ -27,7 +27,11 @@ interface AoPassHandle {
 
 interface TunableComposer extends EffectComposer {
   __floodtraceAoPass?: AoPassHandle;
+  __floodtraceCreateAoPass?: () => AoPassHandle;
 }
+
+// The AO pass runs directly after the RenderPass and before the EffectPass.
+const AO_PASS_INDEX = 1;
 
 export function createPost(
   renderer: THREE.WebGLRenderer,
@@ -35,19 +39,21 @@ export function createPost(
   camera: THREE.Camera,
   enableAoByDefault = false,
 ): EffectComposer {
-  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType }) as TunableComposer;
   composer.addPass(new RenderPass(scene, camera));
 
-  const aoPass = new N8AOPostPass(scene, camera, size.x, size.y) as AoPassHandle;
-  aoPass.configuration.aoRadius = aoRadiusForDistance(camera.position.length());
-  aoPass.configuration.distanceFalloff = 1.0;
-  aoPass.configuration.intensity = 2.2;
-  // Use Low quality mode to keep GPU load light; disabled by default unless toggled on in HUD.
-  aoPass.setQualityMode('Low');
-  aoPass.enabled = enableAoByDefault;
-  composer.addPass(aoPass as never);
-  composer.__floodtraceAoPass = aoPass;
+  // The AO pass allocates several screen-sized buffers, so build it only when AO is first switched on.
+  composer.__floodtraceCreateAoPass = () => {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const aoPass = new N8AOPostPass(scene, camera, size.x, size.y) as AoPassHandle;
+    aoPass.configuration.aoRadius = aoRadiusForDistance(camera.position.length());
+    aoPass.configuration.distanceFalloff = 1.0;
+    aoPass.configuration.intensity = 2.2;
+    // Use Low quality mode to keep GPU load light.
+    aoPass.setQualityMode('Low');
+    composer.addPass(aoPass as never, AO_PASS_INDEX);
+    return aoPass;
+  };
 
   composer.addPass(
     new EffectPass(
@@ -59,6 +65,7 @@ export function createPost(
       new SMAAEffect(),
     ),
   );
+  if (enableAoByDefault) setPostAoEnabled(composer, true);
   return composer;
 }
 
@@ -70,6 +77,9 @@ export function setPostDistance(composer: EffectComposer, distanceM: number): vo
 
 /** Toggle screen-space AO dynamically so the user can trade fidelity vs. GPU load. */
 export function setPostAoEnabled(composer: EffectComposer, enabled: boolean): void {
-  const aoPass = (composer as TunableComposer).__floodtraceAoPass;
-  if (aoPass) aoPass.enabled = enabled;
+  const tunable = composer as TunableComposer;
+  if (enabled && !tunable.__floodtraceAoPass) {
+    tunable.__floodtraceAoPass = tunable.__floodtraceCreateAoPass?.();
+  }
+  if (tunable.__floodtraceAoPass) tunable.__floodtraceAoPass.enabled = enabled;
 }

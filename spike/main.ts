@@ -53,7 +53,8 @@ async function start() {
   const scene = new THREE.Scene();
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    // The scene is drawn into the post-processing buffers, where SMAA smooths edges, so canvas MSAA is wasted.
+    antialias: false,
     powerPreference: 'default',
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
