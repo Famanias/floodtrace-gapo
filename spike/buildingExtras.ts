@@ -598,7 +598,7 @@ function pot(out: MeshWriter, plan: BuildingPlan, [x, y, z]: Vec3, salt: number)
 
 /** Whether a thing may stand on the ground here. */
 const free = (plan: BuildingPlan, p: Vec2, margin = 0): boolean =>
-  plan.site.roadDistance(p[0], p[1]) >= 1.65 + margin && !plan.site.occupied(p[0], p[1], plan.id) && !insideRing(p, plan.ring);
+  plan.site.roadDistance(p[0], p[1]) >= 1.65 + margin && plan.site.water(p[0], p[1]) < 1 && !plan.site.occupied(p[0], p[1], plan.id) && !insideRing(p, plan.ring);
 
 /** Pots, drums, benches and stacked blocks along the walls, clear of doors and windows. */
 function yardThings(out: MeshWriter, plan: BuildingPlan, openings: readonly PlacedOpening[]): void {
@@ -713,6 +713,7 @@ function apron(out: MeshWriter, plan: BuildingPlan, openings: readonly PlacedOpe
           const spot = move(f.a, f.along, s);
           return at(spot, ground(...move(spot, f.out, 0.1)));
         }) as [Vec3, Vec3];
+        if (plan.site.water(p[0], p[2]) >= 1 || plan.site.water(q[0], q[2]) >= 1) continue;
         board(out, p, q, f.out, 0, depth, -0.3, rise, { bottom: false, left: k === 0, right: k === count - 1 });
       }
       x = Math.max(x, to);
@@ -737,7 +738,7 @@ function downpipes(out: MeshWriter, plan: BuildingPlan, { edges }: RoofParts, op
     if (x === undefined) continue;
     const f = wallFrame(plan, wall);
     const [px, pz] = move(move(f.a, f.along, x), f.out, 0.1);
-    if (plan.site.occupied(px, pz, id)) continue;
+    if (plan.site.occupied(px, pz, id) || plan.site.water(px, pz) >= 1) continue;
     const foot = plan.ground(px, pz) - f.y;
     const deck = levels.eave - f.y;
     const w = 0.09;

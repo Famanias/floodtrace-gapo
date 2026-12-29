@@ -27,6 +27,7 @@ function street(id: number, gap = 1.3): Site {
   return {
     roadDistance: (_x, z) => (ROAD_Z - z > 12 ? Infinity : ROAD_Z - z),
     occupied: (x, z) => insideRing([x, z], neighbor),
+    water: () => 0,
   };
 }
 
@@ -75,6 +76,24 @@ describe('addExtras', () => {
         }
       }
     }
+  });
+
+  it('puts nothing on a river bank or in the water', () => {
+    let fences = 0;
+    for (const id of IDS) {
+      // The bank begins 2 m in front of the house.
+      const site: Site = { ...street(id), roadDistance: () => Infinity, water: (_x, z) => (z < 2 ? 0 : z < 4 ? 100 : 255) };
+      for (const tier of TIERS) {
+        const { plan, geometry } = build(id, tier, site);
+        const { position } = geometry.attributes;
+        for (let i = 0; i < position!.count; i++) {
+          const [x, y, z] = [position!.getX(i), position!.getY(i), position!.getZ(i)];
+          if (y < slope(x, z) + 2.4 && z > 2.6) throw new Error(`${tier} of ${id} stands ${z - 2} m down the bank`);
+        }
+        if (planFence(plan)) fences++;
+      }
+    }
+    expect(fences).toBeGreaterThan(0);
   });
 
   it('draws the same thing every time', () => {

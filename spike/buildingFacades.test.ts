@@ -80,6 +80,19 @@ describe('addFacade', () => {
     }
   });
 
+  it('keeps porches, steps and stairs off river banks', () => {
+    const site: Site = { ...OPEN_SITE, water: (_x, z) => (z < 0.5 ? 0 : 150) };
+    for (let id = 0; id < 200; id++) {
+      const plan = planBuilding(footprint(id, id % 3 ? 'house' : 'commercial'), () => 0, site);
+      for (const tier of TIERS) {
+        const { position } = draw(plan, tier);
+        for (let i = 0; i < position.count; i++) {
+          if (position.getY(i) < 0.3 && position.getZ(i) > 0.75) expect.fail(`${tier} ${id} stands ${position.getZ(i)} m out on the bank`);
+        }
+      }
+    }
+  });
+
   it('does not reach into a neighbor', () => {
     const neighbor: Vec2[] = [[-20, 1.2], [40, 1.2], [40, 9], [-20, 9]].map(([x, z]): Vec2 => [x!, z!]).reverse();
     const site: Site = { ...OPEN_SITE, occupied: (x, z) => insideRing([x, z], neighbor) };

@@ -23,6 +23,8 @@ export interface BuildingOptions {
   simple?: boolean;
   /** Front doors and shopfronts turn toward these. */
   roads?: { edgeDistance(x: number, z: number): number };
+  /** 0 on dry land, from 1 on a river bank, from 200 in a river or the bay. */
+  water?: (x: number, z: number) => number;
   /** Build exterior details around the camera. Without this there are only walls and roofs. */
   detail?: Pick<DetailOptions, 'range' | 'onMesh'>;
 }
@@ -57,7 +59,7 @@ export async function buildBuildings(footprints: readonly Footprint[], options: 
   group.userData.heightCounts = heights;
   const material = createBuildingMaterial(uniforms);
 
-  const site = createSite(footprints, options.roads);
+  const site = createSite(footprints, options.roads, options.water);
   await pause();
 
   let sliceStart = performance.now();
