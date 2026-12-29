@@ -44,8 +44,8 @@ export interface Landmarks {
   setNightFactor: (nightFactor: number) => void;
 }
 
-/** How to show each landmark's front: the direction to look in (degrees clockwise from north), the tilt from straight down, and how near. */
-const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near?: number }>> = {
+/** How to show each landmark's front: the direction to look in (degrees clockwise from north), the tilt from straight down, how near, and the point to look at in the model's own frame. */
+const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near?: number; at?: Point }>> = {
   'ulo-ng-apo': { bearing: 30, near: 0.8 },
   'kalaklan-lighthouse': { bearing: 330, near: 0.8 },
   'marina-lighthouse': { bearing: 25, near: 0.8 },
@@ -53,7 +53,7 @@ const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near
   'st-joseph-church': { bearing: 60, near: 0.85 },
   'st-columban-church': { bearing: 5, pitch: 70, near: 0.8 },
   'city-hall': { bearing: 325, near: 0.85 },
-  'sm-central': { bearing: 205, pitch: 66, near: 0.75 },
+  'sm-central': { bearing: 158, pitch: 72, near: 0.44, at: [-22, 78] },
   'sm-downtown': { bearing: 25, pitch: 72, near: 0.75 },
   'harbor-point-west': { bearing: 10, pitch: 66, near: 0.8 },
   'convention-center': { bearing: 355, pitch: 70, near: 0.55 },
@@ -67,7 +67,7 @@ export function landmarkView(site: LandmarkSite, model: LandmarkModel): ViewSpec
   const size = Math.max(reach, model.height);
   const front = FRONTS[site.id];
   return {
-    target: sceneToLngLat(site.x, site.z),
+    target: sceneToLngLat(...siteToScene(site, front?.at ?? [0, 0])),
     distance: Math.max(22, size * 2.7) * (front?.near ?? 1),
     pitchDeg: front?.pitch ?? (size > 40 ? 62 : 74),
     bearingDeg: front?.bearing ?? 0,

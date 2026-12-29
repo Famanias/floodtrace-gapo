@@ -18,12 +18,12 @@ Every landmark is drawn by our own code in `spike/landmarks`. No 3D models, text
 | Harbor Point | Night [photo](https://commons.wikimedia.org/wiki/File:Harbor_Point,Subicjf7556.JPG) of one entrance, newspaper texts | Which entrance that is, all other facades, roof |
 | Hellships Memorial | Marker database text and photos | Exact sizes, planting |
 | Hands That Freed the Nation (Inang Laya) | Marker database text and photos | Exact sizes, back of the figure, planting |
-| SM City Olongapo Central | Newspaper description only | Where each part stands, signs, colors |
+| SM City Olongapo Central | Pictures sent by the project owner: a photo of the main entrance, a drone photo of the building site and two design drawings (looked at only, not in this repository) | Sides away from the park, machinery on the roof, shop names, banner |
 | SM City Olongapo Downtown | Storeys, helipad, walkway and parking from texts | The whole look |
 | St. Joseph Parish Church | Only the outline and heights | The whole style |
 | Marikit Park jet | Text only, plus the published size of the aircraft | Direction, markings, platform painting |
 
-The last four have not been compared with any photo, so they need a look by someone who knows the city. The advertisements and most shop names are invented.
+SM City Olongapo Downtown, St. Joseph Parish Church and the Marikit Park jet have not been compared with any photo, so they need a look by someone who knows the city. The advertisements and most shop names are invented.
 
 The ground data puts the shoreline on Waterfront Road, so the two seaside monuments carry their own strip of park at a fixed height, level with the road. They are drawn 3 m closer to the sea than their published positions, to stay clear of the road.
 
@@ -33,7 +33,7 @@ The ground data puts the shoreline on Waterfront Road, so the two seaside monume
 - `kit.ts`, `facades.ts` and `props.ts` hold the shapes that the landmarks share.
 - City trees and weeds keep out of the land each landmark fills (`landmarkGrounds`), because the models bring their own gardens.
 - Power poles and cables keep away from the smaller landmarks (`landmarkClearings`), so that none hangs in front of them.
-- All landmarks together take three draw calls. The full version has about 430,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 127,000.
+- All landmarks together take three draw calls. The full version has about 430,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 122,000.
 
 ## Missing buildings
 
