@@ -210,7 +210,7 @@ export function computeAtmosphereLighting(
   const hemiSkyDay = lerpHex('#ffb885', '#9ec5f0', highSunWeight);
   const hemiSkyColor = lerpHex('#182640', hemiSkyDay, dayWeight);
   const hemiGroundColor = lerpHex('#141920', lerpHex('#5c4f41', '#696857', highSunWeight), dayWeight);
-  const hemiIntensity = lerp(0.5, lerp(0.32, 0.34, highSunWeight), dayWeight);
+  const hemiIntensity = lerp(0.85, lerp(0.32, 0.34, highSunWeight), dayWeight);
 
   const fogBaseDay = lerpHex('#d9b69a', '#b8cde0', highSunWeight);
   const fogTwilight = lerpHex('#2b334d', '#d88b68', smoothstep(-8, 2, el));
