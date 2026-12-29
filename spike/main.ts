@@ -428,7 +428,8 @@ async function start() {
         loadVegetation(),
         loadSite(ground, data.landcover.ok ? data.landcover.value : undefined, data.sea.ok ? data.sea.value : undefined, roadIndex),
       ]);
-      const t0=performance.now();const pl=await settleTrees(raw.tiles, raw.instances, site, { gardens: true, fillWithinM: quality.plants.fillForestM });console.log("@settle",performance.now()-t0,pl.look.length/4);const t1=performance.now();const v=buildVegetation(renderer, pl, site, quality.plants, capture);console.log("@build",performance.now()-t1);return v;
+      const planting = await settleTrees(raw.tiles, raw.instances, site, { gardens: true, fillWithinM: quality.plants.fillForestM });
+      return buildVegetation(renderer, planting, site, quality.plants, capture);
     },
     (loaded) => {
       vegetation.add(loaded.group);

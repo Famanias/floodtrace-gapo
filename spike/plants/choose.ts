@@ -24,9 +24,9 @@ const FOREST_HIGH: Mix = [[PLANT.forestPatch, 70], [PLANT.forestPatchTall, 26], 
 const GRASSLAND: Mix = [[PLANT.shrub, 42], [PLANT.canopyOpen, 22], [PLANT.canopyRound, 16], [PLANT.rainTree, 8], [PLANT.mango, 7], [PLANT.bamboo, 5]];
 const FARM: Mix = [[PLANT.coconut, 34], [PLANT.mango, 26], [PLANT.banana, 26], [PLANT.bamboo, 8], [PLANT.shrub, 6]];
 const BEACH: Mix = [[PLANT.coconut, 68], [PLANT.talisay, 24], [PLANT.shrub, 8]];
-const RIVERSIDE: Mix = [[PLANT.bamboo, 30], [PLANT.banana, 28], [PLANT.shrub, 18], [PLANT.canopyRound, 12], [PLANT.coconut, 12]];
+const RIVERSIDE: Mix = [[PLANT.bamboo, 24], [PLANT.banana, 24], [PLANT.rainTree, 20], [PLANT.shrub, 14], [PLANT.canopyRound, 9], [PLANT.coconut, 9]];
 /** Yards with room for a wide crown, and the tight gaps between houses. */
-const YARD_WIDE: Mix = [[PLANT.mango, 30], [PLANT.rainTree, 16], [PLANT.talisay, 14], [PLANT.canopyRound, 14], [PLANT.coconut, 18], [PLANT.flameTree, 5], [PLANT.banana, 3]];
+const YARD_WIDE: Mix = [[PLANT.mango, 26], [PLANT.rainTree, 22], [PLANT.talisay, 12], [PLANT.canopyRound, 14], [PLANT.coconut, 18], [PLANT.flameTree, 5], [PLANT.banana, 3]];
 const YARD_TIGHT: Mix = [[PLANT.banana, 28], [PLANT.shrub, 26], [PLANT.coconut, 22], [PLANT.bougainvillea, 14], [PLANT.canopyOpen, 10]];
 
 /**

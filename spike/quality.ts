@@ -67,7 +67,7 @@ const LIGHT: Quality = {
     treesM: 480,
     fullUntilM: 1500,
     maxFar: 32_000,
-    fillForestM: 0,
+    fillForestM: 3500,
     groundPlantsM: 0,
     pictureCell: 64,
     leafCell: 128,

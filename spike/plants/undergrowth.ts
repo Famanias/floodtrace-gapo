@@ -19,6 +19,8 @@ function chances(cover: number): Partial<Record<GroundPlant, number>> {
   }
 }
 
+const RIVERBANK: Partial<Record<GroundPlant, number>> = { [GROUND_PLANT.grass]: 0.45, [GROUND_PLANT.cogon]: 0.22, [GROUND_PLANT.taro]: 0.14 };
+
 /** Grass, cogon and undergrowth in one square of ground. */
 export function growGroundPlants(site: Site, minX: number, minZ: number, size: number): PlantList {
   const list = new PlantList();
@@ -35,7 +37,7 @@ export function growGroundPlants(site: Site, minX: number, minZ: number, size: n
       let random = placeRandom(x0, z0, 73) / (0.45 + clump * 1.1);
       const riverside = site.ground.channelAt(x, z) > 0;
       if (riverside && y < 1) continue;
-      for (const [kind, share] of Object.entries(chances(riverside ? LANDCOVER.shrub : site.cover(x, z)))) {
+      for (const [kind, share] of Object.entries(riverside ? RIVERBANK : chances(site.cover(x, z)))) {
         random -= share;
         if (random >= 0) continue;
         if (site.roadside(x, z) > 0.4 && !site.inBuilding(x, z)) {

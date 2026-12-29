@@ -206,6 +206,10 @@ float leafAlpha(sampler2D picture, vec2 uv, float alpha, float texels) {
   return alpha * (1.0 + copy * 0.1);
 }`;
 
+/** Leaves right in front of the viewer dissolve, so that flying through a crown never blocks the view. */
+const CLEAR_VIEW = /* glsl */ `
+if (length(vViewPosition) < 7.0 + 9.0 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;`;
+
 export function createModelMaterial(uniforms: PlantUniforms, band: 'near' | 'mid' | 'ground', smoothEdges: boolean): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide, vertexColors: true });
   material.name = `plants-${band}`;
@@ -219,6 +223,7 @@ export function createModelMaterial(uniforms: PlantUniforms, band: 'near' | 'mid
     shader.vertexShader = swap(vertex, '#include <fog_vertex>', FOG_VERTEX);
     let fragment = swap(shader.fragmentShader, '#include <common>', `#include <common>\nuniform sampler2D uLeaves;\nvarying vec2 vLeafUv;\nvarying float vGlow;\nvarying float vPlantHeight;\n${LEAF_ALPHA}`);
     fragment = swap(fragment, '#include <map_fragment>', /* glsl */ `
+      ${CLEAR_VIEW}
       vec4 leaf = texture2D(uLeaves, vLeafUv);
       float leafCover = leafAlpha(uLeaves, vLeafUv, leaf.a, float(textureSize(uLeaves, 0).x));
       ${smoothEdges ? 'diffuseColor.a = clamp((leafCover - 0.5) / max(fwidth(leafCover), 0.0001) + 0.5, 0.0, 1.0); if (diffuseColor.a < 0.02) discard;' : 'if (leafCover < 0.5) discard;'}
