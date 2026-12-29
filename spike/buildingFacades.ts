@@ -10,7 +10,7 @@ import { placedOpenings, planHasBalcony, wallFrame, type BuildingPlan, type Plac
 import { MALL_SIGNS, SIGN_COUNT, SIGN_ICON_U } from './buildingSigns';
 import { WALL_FINISHES, seeded } from './buildingStyle';
 
-/** Large parts are drawn to about 450 m from the camera and cast shadows. Small ones are added within about 180 m. */
+/** Large parts are drawn to about 280 m from the camera and cast shadows. Small ones are added within about 150 m. */
 export type DetailTier = 'mid' | 'near';
 
 /** Parts stop being added to a building after this many triangles, so that large ones stay affordable. */

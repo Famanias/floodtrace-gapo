@@ -4,7 +4,7 @@ import {
   MeshWriter, SURFACE, alongRidge, asQuad, direction, distance, faceNormal, inset, insideRing, lerp2, middle, move, outward,
   ridgeSpan, ringArea, spans, turn, type GroundSampler, type Quad, type Rgb, type Vec2, type Vec3,
 } from './buildingMesh';
-import { ROOF_GAP_M, planBuilding, type BuildingPlan, type Levels, type Site, type WallPlan } from './buildingPlan';
+import { BLIND_WALL, ROOF_GAP_M, WINDOW_BAY_M, planBuilding, type BuildingPlan, type Levels, type Site, type WallPlan } from './buildingPlan';
 import { NO_DOOR } from './buildingOpenings';
 import { seeded } from './buildingStyle';
 
@@ -42,9 +42,18 @@ function prism(out: MeshWriter, ring: readonly Vec2[], y0: number, y1: number, t
 
 interface RoofLook {
   metal: Rgb;
-  wall: Rgb;
   seed: number;
   finish: number;
+  plan: BuildingPlan;
+}
+
+/** The triangle of wall below a gable, with the same finish as the walls under it. */
+function gableWall(out: MeshWriter, { plan }: RoofLook, a: Vec3, b: Vec3, top: Vec3): void {
+  const { style, seed, storeys, levels } = plan;
+  const along = direction([a[0], a[2]], [b[0], b[2]]);
+  const uv = (p: Vec3): Vec2 => [((p[0] - a[0]) * along[0] + (p[2] - a[2]) * along[1]) / WINDOW_BAY_M, (p[1] - levels.floor) / levels.storeyM];
+  out.wallMaterial(style.wallColor, seed, storeys, style.finish, plan.wallStyle, 0, false, BLIND_WALL);
+  out.face([a, b, top], [uv(a), uv(b), uv(top)]);
 }
 
 /** An outside edge or a crest of a pitched roof, in the plane of the roof. */
@@ -146,10 +155,9 @@ function gable(out: MeshWriter, q: Quad, eave: number, rise: number, { sides: [s
     if (!point) add('ridge', r0, r1, NO_OUT, 0);
   }
 
-  out.material(SURFACE.plain, look.wall, look.seed);
   const under = eave - ROOF_GAP_M;
-  if (ends[0].kind === 'gable') out.face([spread(p1, under), spread(p2, under), spread(m1, ridge - ROOF_GAP_M)], []);
-  if (ends[1].kind === 'gable') out.face([spread(p3, under), spread(p0, under), spread(m0, ridge - ROOF_GAP_M)], []);
+  if (ends[0].kind === 'gable') gableWall(out, look, spread(p1, under), spread(p2, under), spread(m1, ridge - ROOF_GAP_M));
+  if (ends[1].kind === 'gable') gableWall(out, look, spread(p3, under), spread(p0, under), spread(m0, ridge - ROOF_GAP_M));
 }
 
 /** A small gable that faces the street and rises out of the eave, as over an entrance. */
@@ -182,8 +190,7 @@ function crossGable(out: MeshWriter, plan: BuildingPlan, record: RoofParts, targ
   out.material(SURFACE.metalRoof, look.metal, look.seed, 1, look.finish);
   roofPlane(out, [l, front, behind], inward, target);
   roofPlane(out, [front, r, behind], inward, target);
-  out.material(SURFACE.plain, look.wall, look.seed);
-  out.face([l, r, spread(center, top)], [[0, 0], [2 * half, 0], [half, half * slope]]);
+  gableWall(out, look, l, r, spread(center, top));
   if (!target) return;
   const add = (kind: RoofEdge['kind'], a: Vec3, b: Vec3, away: Vec2) => target.edges.push({ kind, a, b, out: away, slope, overhang: 0 });
   add('rake', l, front, eave.out);
@@ -425,7 +432,7 @@ export function addShell(out: MeshWriter, plan: BuildingPlan): void {
   else flatRoof(out, plan);
 }
 
-const roofLook = ({ style, seed }: BuildingPlan): RoofLook => ({ metal: style.roofColor, wall: style.wallColor, seed, finish: style.roofFinish });
+const roofLook = (plan: BuildingPlan): RoofLook => ({ metal: plan.style.roofColor, seed: plan.seed, finish: plan.style.roofFinish, plan });
 
 /** The planes and edges of a pitched roof, for boards, gutters, ridge caps and what stands on it. */
 export function roofParts(plan: BuildingPlan): RoofParts {

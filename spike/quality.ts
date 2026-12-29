@@ -34,7 +34,7 @@ const FULL: Quality = {
   shadowsWhileMoving: true,
   shadowMapSize: 2048,
   simpleBuildings: false,
-  buildingDetail: { midM: 450, nearM: 180, sliceMs: 3, maxTriangles: 2_500_000 },
+  buildingDetail: { midM: 280, nearM: 150, sliceMs: 3, maxTriangles: 2_500_000 },
   groundError: 1,
   // Keep visible instances GPU-safe so desktop GPUs stay cool and never stall.
   maxTrees: 80_000,
@@ -52,7 +52,7 @@ const LIGHT: Quality = {
   shadowMapSize: 1024,
   simpleBuildings: true,
   // Phones close pages that hold too much, so keep only the nearest houses.
-  buildingDetail: { midM: 150, nearM: 70, sliceMs: 2, maxTriangles: 350_000 },
+  buildingDetail: { midM: 140, nearM: 70, sliceMs: 2, maxTriangles: 350_000 },
   groundError: 3,
   maxTrees: 12_000,
   roads: { details: false },

@@ -799,8 +799,8 @@ void cutHoles(inout BuildingLook look) {
     period = 0.1;
     solid = barAt(p.x + p.y, 0.1, 0.012, px.x + px.y) || barAt(p.x - p.y, 0.1, 0.012, px.x + px.y);
   }
-  // From farther away the bars would hide what is behind them, so they go.
-  if (!solid || smoothstep(0.16, 0.34, max(px.x, px.y) / period) > ditherAt(gl_FragCoord.xy)) discard;
+  // Bars this close together on the screen would only speckle what is behind them, so they go.
+  if (!solid || max(px.x, px.y) > 0.22 * period) discard;
   look.color *= 0.85 + 0.2 * bNoise(bSpot * 3.0);
   look.roughness = 0.6;
 }
