@@ -73,6 +73,9 @@ const FRAGMENT_SHADER = `
 
     // Dark green, silty water that hides the bed within about a metre.
     float murk = 1.0 - exp(-2.2 * max(vDepth, 0.0));
+    // The lowest reaches lie just above the sea sheet, whose bright shallows would shine through at the banks.
+    float overSea = 1.0 - smoothstep(0.1, 0.4, vWorldPosition.y);
+    float cover = mix(murk, 1.0 - exp(-12.0 * max(vDepth, 0.0)), overSea);
     vec3 day = mix(vec3(0.060, 0.066, 0.042), vec3(0.010, 0.024, 0.017), smoothstep(0.0, 1.2, vDepth));
     day *= 0.92 + 0.16 * noise(p * 0.035);
     vec3 body = mix(day, vec3(0.012, 0.020, 0.026), uNightFactor);
@@ -95,7 +98,7 @@ const FRAGMENT_SHADER = `
     color = mix(color, uSkyHorizon, clamp(fog, 0.0, 0.88));
     // At the mouth the river thins out over the sea surface drawn below it.
     float plume = 1.0 - smoothstep(0.05, 1.0, vBay + 0.25 * (noise(p * 0.03) - 0.5) * step(0.001, vBay));
-    gl_FragColor = vec4(color, clamp(murk, fresnel * 0.5, 0.97) * plume);
+    gl_FragColor = vec4(color, clamp(cover, fresnel * 0.5, mix(0.97, 1.0, overSea)) * plume);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -124,7 +127,10 @@ export function buildRiverGeometries(ground: Ground, water: Float32Array): THREE
     let quads = tiles.get(key);
     if (!quads) tiles.set(key, (quads = []));
     const [nw, sw, ne, se] = corners.map((k) => slot[k]);
-    quads.push(nw, sw, ne, ne, sw, se);
+    // Split along the deeper diagonal, so a narrow ditch is not cut by a line from bank to bank.
+    const [hNw, hSw, hNe, hSe] = corners.map((k) => heights[k]);
+    if (hNw + hSe < hNe + hSw) quads.push(nw, sw, se, nw, se, ne);
+    else quads.push(nw, sw, ne, ne, sw, se);
   }
 
   return [...tiles.values()].map((triangles) => {

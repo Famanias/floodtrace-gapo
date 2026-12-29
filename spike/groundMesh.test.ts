@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGround, parseCityHeader } from '../src/geo/ground';
-import { baseTriangles, buildBaseGeometry, buildCityGeometries, triangleErrors, visitTriangles } from './groundMesh';
+import { baseTriangles, buildBaseGeometry, buildCityGeometries, openDitches, triangleErrors, visitTriangles } from './groundMesh';
 
 const size = 17;
 const bumpy = Float32Array.from({ length: size * size }, (_, i) => Math.sin(i * 0.7) * 3 + (i % 5));
@@ -46,6 +46,37 @@ describe('adaptive city mesh', () => {
     const flat = new Float32Array(size * size);
     expect(collect(flat, 0.1)).toHaveLength(2);
     expect(collect(flat, 0.1, 8).length).toBeGreaterThanOrEqual(8);
+  });
+  it('keeps narrow ditches open without tearing the mesh', () => {
+    // A ditch one sample wide, running down the diagonal through land that rises beside it.
+    const east = (i: number) => point(i)[0]! - point(i)[1]! - 1;
+    const heights = Float32Array.from({ length: size * size }, (_, i) => Math.min(3, Math.abs(east(i)) * 2));
+    const channel = Uint8Array.from(heights, (h) => (h < 3 ? 1 : 0));
+    const flat = collect(heights, 0.1).flat();
+    const before = flat.slice();
+    openDitches(flat, heights, channel, size);
+    expect(flat).not.toEqual(before);
+    const sides = new Map<string, number>();
+    let ridges = 0;
+    let area = 0;
+    for (let k = 0; k < flat.length; k += 3) {
+      const t = flat.slice(k, k + 3) as [number, number, number];
+      expect(up(t)).toBeGreaterThan(0);
+      area += up(t);
+      t.forEach((p, i) => {
+        const q = t[(i + 1) % 3]!;
+        if (heights[p]! > 1 && heights[q]! > 1 && Math.sign(east(p)) !== Math.sign(east(q))) ridges++;
+        const key = `${Math.min(p, q)}-${Math.max(p, q)}`;
+        sides.set(key, (sides.get(key) ?? 0) + 1);
+      });
+    }
+    expect(area).toBe(2 * (size - 1) ** 2);
+    expect(ridges).toBe(0);
+    const inner = [...sides].filter(([key]) => {
+      const [[ax, ay], [bx, by]] = key.split('-').map((i) => point(Number(i))) as [[number, number], [number, number]];
+      return !((ax === bx && (ax === 0 || ax === size - 1)) || (ay === by && (ay === 0 || ay === size - 1)));
+    });
+    expect(inner.every(([, count]) => count === 2)).toBe(true);
   });
   it('fills the hole in the 30 m mesh and meets its edge', () => {
     const grid = { crs: 'EPSG:32651', cellSize: 30, width: 6, height: 6, west: 0, north: 180, originE: 90, originN: 90 };

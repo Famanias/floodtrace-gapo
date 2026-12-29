@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createSea } from './water';
+import { createSea, seaMaskTexels, widenSea } from './water';
 
 const grid = {
   crs: 'EPSG:32651',
@@ -26,9 +26,21 @@ describe('sea layer raster mapping', () => {
   });
 
   it('stretches the 0/1 mask, so sea cells pass the 0.5 test in the shader', () => {
-    const sea = createSea(new Uint8Array([1, 0, 0, 1]), new Float32Array(4), grid);
-    const mask = (sea.material as THREE.ShaderMaterial).uniforms.uMask.value as THREE.DataTexture;
-    expect([...(mask.image.data as Uint8Array)]).toEqual([255, 0, 0, 255]);
+    expect([...seaMaskTexels(new Uint8Array([1, 0, 0, 1]))]).toEqual([255, 0, 0, 255]);
+  });
+
+  it('runs the sheet on under the land beside the sea, but not farther', () => {
+    const mask = new Uint8Array(7 * 5);
+    mask[2 * 7 + 1] = 255;
+    const wide = widenSea(mask, 7, 5, 1);
+    const cells = [...wide].flatMap((value, i) => (value ? [[Math.floor(i / 7), i % 7]] : []));
+    expect(cells).toEqual([[1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2], [3, 0], [3, 1], [3, 2]]);
+  });
+
+  it('gives that part a depth, so mapped basins are not drawn as foam', () => {
+    const sea = createSea(new Uint8Array([1, 0, 0, 0]), new Float32Array([-9, 3, 3, 3]), grid);
+    const depth = (sea.material as THREE.ShaderMaterial).uniforms.uHeight.value as THREE.DataTexture;
+    expect([...(depth.image.data as Uint16Array)].map((v) => THREE.DataUtils.fromHalfFloat(v))).toEqual([-9, -1.5, -1.5, -1.5]);
   });
 
   it('sizes the plane to the shared grid bounds', () => {
