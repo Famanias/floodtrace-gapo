@@ -25,7 +25,7 @@ import { createOverlays } from './overlays';
 import { LANDMARK_OSM_IDS, loadLandmarks, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
 import { LandmarkNames } from './landmarks/names';
-import { createPost, setPostAoEnabled, setPostDistance } from './post';
+import { createPost, setPostAoEnabled, setPostDistance, setPostNight } from './post';
 import { pickQuality, thisDevice } from './quality';
 import { ResolutionGovernor } from './resolution';
 import { showLoading } from './loading';
@@ -592,6 +592,7 @@ async function start() {
     renderer.info.reset();
     if (post && postEnabled) {
       setPostDistance(post, dist);
+      setPostNight(post, atmosphere.state.lighting.nightFactor);
       post.render();
     } else {
       renderer.render(scene, camera);

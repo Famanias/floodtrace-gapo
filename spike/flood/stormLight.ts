@@ -28,7 +28,7 @@ export function stormLighting(lighting: AtmosphereLighting, { overcast, rainMmPe
     sunColor: towards(lighting.sunColor, new THREE.Color(0, 0, 0), 0.95 * overcast),
     hemiSkyColor: towards(lighting.hemiSkyColor, cloud, 0.85 * overcast),
     hemiGroundColor: towards(lighting.hemiGroundColor, cloud, 0.3 * overcast),
-    hemiIntensity: lighting.hemiIntensity * (1 + (1.8 * day + 5 * lighting.nightFactor) * overcast),
+    hemiIntensity: lighting.hemiIntensity * (1 + (1.8 * day + 1.5 * lighting.nightFactor) * overcast),
     keyLightColor: towards(lighting.keyLightColor, cloud, 0.6 * overcast),
     keyLightIntensity: lighting.keyLightIntensity * (1 - (0.4 + 0.42 * day) * overcast),
     fogColor: towards(lighting.fogColor, cloud, 0.9 * overcast),

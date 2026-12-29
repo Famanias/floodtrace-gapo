@@ -26,12 +26,14 @@ interface AoPassHandle {
 }
 
 interface TunableComposer extends EffectComposer {
+  __floodtraceContrast?: BrightnessContrastEffect;
   __floodtraceAoPass?: AoPassHandle;
   __floodtraceCreateAoPass?: () => AoPassHandle;
 }
 
 // The AO pass runs directly after the RenderPass and before the EffectPass.
 const AO_PASS_INDEX = 1;
+const DAY_CONTRAST = 0.16;
 
 export function createPost(
   renderer: THREE.WebGLRenderer,
@@ -64,11 +66,13 @@ export function createPost(
     return aoPass;
   };
 
+  const contrast = new BrightnessContrastEffect({ contrast: DAY_CONTRAST, brightness: 0.03 });
+  composer.__floodtraceContrast = contrast;
   composer.addPass(
     new EffectPass(
       camera,
       new ToneMappingEffect({ mode: ToneMappingMode.AGX }),
-      new BrightnessContrastEffect({ contrast: 0.16, brightness: 0.03 }),
+      contrast,
       new HueSaturationEffect({ saturation: 0.18 }),
       new VignetteEffect({ darkness: 0.22, offset: 0.35 }),
       ...(multisample ? [] : [new SMAAEffect()]),
@@ -76,6 +80,12 @@ export function createPost(
   );
   if (enableAoByDefault) setPostAoEnabled(composer, true);
   return composer;
+}
+
+/** Strong contrast looks lively by day, but at night it would turn every shaded wall black. */
+export function setPostNight(composer: EffectComposer, nightFactor: number): void {
+  const effect = (composer as TunableComposer).__floodtraceContrast;
+  if (effect) effect.contrast = DAY_CONTRAST * (1 - nightFactor);
 }
 
 /** Keep the AO footprint tied to the active hero distance as MapControls moves. */
