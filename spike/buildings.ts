@@ -152,8 +152,10 @@ float isRoof = smoothstep(0.55, 0.75, wNorm.y);
 
 // Deterministic per-building seed from quantized location + vertex tint
 vec2 bCell = floor(vWorldPos.xz * 0.085);
-float bSeed = bHash12(bCell + vColor.rg * 17.3);
-float bSeed2 = bHash12(bCell * 1.37 + vColor.gb * 29.1);
+// Snap to the stored byte: interpolation noise would otherwise flip the hash between neighbouring pixels
+vec3 bTint = floor(vColor.rgb * 255.0 + 0.5) / 255.0;
+float bSeed = bHash12(bCell + bTint.rg * 17.3);
+float bSeed2 = bHash12(bCell * 1.37 + bTint.gb * 29.1);
 
 // Olongapo corrugated metal (yero) & concrete slab fallback roof palette
 vec3 roofColor;
