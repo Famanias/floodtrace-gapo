@@ -7,14 +7,14 @@ import pytest
 import shapely
 
 from floodtrace_pipeline.fit_roads import (
-    build_network, choose_sides, fit, fitted_frame, in_spans, lateral_parts, match_details, pieces_of_equal_width, ribbons,
+    build_network, choose_sides, fit, fitted_frame, in_spans, lateral_parts, match_details, out_of_water, pieces_of_equal_width, ribbons,
     typical_half, write_browser_roads,
 )
 
 CFG = {
     "width_m": {"primary": 9.5, "tertiary": 6.5, "residential": 4.5, "service": 3.5, "alley": 2.8},
     "least_width_m": {"primary": 6.0, "tertiary": 4.2, "residential": 2.4, "service": 2.4},
-    "clearance_m": 0.3, "max_move_m": 3.0, "taper": 0.12, "settle_m": 6.0,
+    "clearance_m": 0.3, "max_move_m": 3.0, "taper": 0.12, "settle_m": 6.0, "max_bank_move_m": 12.0, "behind_house_m": 30.0,
 }
 NOTHING = np.zeros(0, dtype=object)
 
@@ -104,6 +104,58 @@ def test_a_dead_end_stops_before_the_building_it_runs_into():
     assert 72 < end[0] < 80 - 2.0
 
 
+def test_a_lane_that_stops_soon_behind_a_house_ends_in_front_of_it():
+    house = shapely.box(60, -6, 70, 6)
+    result = fit_lines([[(0, 0), (90, 0)], [(0, 0), (0, 50)], [(0, 0), (0, -50)]], [house])
+    assert 52 < result.net.xy[result.net.nodes[result.net.starts[1] - 1]][0] < 60 - 2.0
+    # A long road goes on behind the house, since the house is more likely to be the mistake.
+    result = fit_lines([[(0, 0), (160, 0)], [(0, 0), (0, 50)], [(0, 0), (0, -50)]], [house])
+    assert result.net.xy[result.net.nodes[result.net.starts[1] - 1]][0] > 155
+
+
+RIVER = shapely.box(-50, 0, 450, 40)
+
+
+def leave_river(*lines, bridge=""):
+    lines = np.array([shapely.LineString(line) for line in lines])
+    details = gpd.GeoDataFrame({"highway": "residential", "subclass": "", "width_m": np.nan, "bridge": bridge, "covered": "", "tunnel": ""},
+                               index=np.arange(len(lines)), geometry=lines, crs="EPSG:32651")
+    net, found, source = out_of_water(build_network(lines), np.array(["local"] * len(lines)), details, np.array([RIVER]), CFG)
+    assert len(found) == len(net.edges)
+    return net, source
+
+
+def test_a_road_drawn_along_in_a_river_moves_to_the_near_bank_with_its_side_street():
+    net, source = leave_river([(0, -40), (30, 5), (200, 5), (370, 5), (400, -40)], [(200, 5), (200, -60)])
+    assert source.tolist() == [0, 1]
+    assert net.xy[:, 1].max() < -2.0
+    assert net.xy[net.nodes[net.starts[1]]].tolist() == pytest.approx([200, -2.6], abs=0.6)
+
+
+def test_a_road_far_out_in_a_river_is_cut_and_crossings_stay():
+    net, source = leave_river([(0, -40), (30, 20), (370, 20), (400, -40)], [(150, -40), (150, 80)])
+    assert source.tolist() == [0, 0, 1]
+    ends = [net.xy[net.nodes[net.starts[r]:net.starts[r + 1]]] for r in range(3)]
+    assert ends[0][:, 1].max() < -4 and ends[1][:, 1].max() < -4
+    assert ends[2][:, 1].max() == 80
+    assert leave_river([(0, 20), (400, 20)], bridge="0-1")[1].tolist() == [0]
+
+
+def test_a_deck_has_one_width_that_its_approaches_grow_into():
+    lines = [[(0, 0), (100, 0)], [(100, 0), (160, 0)], [(160, 0), (260, 0)]]
+    net = build_network(np.array([shapely.LineString(line) for line in lines]))
+    on_deck = net.road[net.edges] == 1
+    details = details_for(net, bridge=on_deck, width_m=np.where(on_deck, 9.0, np.nan))
+    half = lambda houses: (lambda r: [r.half[r.net.starts[k]:r.net.starts[k + 1]] for k in range(3)])(fit(net, details, np.array(houses, dtype=object), NOTHING, NOTHING, CFG))
+    before, deck, after = half([])
+    assert deck == pytest.approx(4.5) and before[0] == after[-1] == 2.25
+    assert before[-1] == after[0] == pytest.approx(4.5) and np.abs(np.diff(before)).max() < 0.4
+    # Houses at one end leave no room for that, so the whole deck is narrower and so are both approaches.
+    before, deck, after = half([shapely.box(80, 3.5, 98, 9), shapely.box(80, -9, 98, -3.5)])
+    assert np.ptp(deck) < 1e-6 and deck[0] < 4.0
+    assert after.max() <= deck[0] + 1e-6
+
+
 def test_types_and_bridges_come_from_the_line_at_the_same_place():
     details = gpd.GeoDataFrame({
         "highway": ["service", "tertiary"], "subclass": ["alley", ""], "width_m": [np.nan, 8.0], "bridge": ["", "0.5-1"], "covered": ["", ""], "tunnel": ["", ""],
@@ -135,6 +187,13 @@ def test_outputs_carry_the_widths(tmp_path):
     assert first["properties"]["width"] == 4.5 and min(first["properties"]["widths"]) == pytest.approx(2.8, abs=0.1)
     assert len(first["properties"]["widths"]) == len(first["geometry"]["coordinates"]) < 20
     assert second["properties"] == {"name": "", "road_class": "local", "width": 4.5}
+    result.details.loc[(result.net.road[result.net.edges] == 0) & (np.arange(len(result.details)) >= 40), "bridge"] = True
+    write_browser_roads(result, roads, tmp_path / "bridge.geojson", 0.15)
+    crossing = json.loads((tmp_path / "bridge.geojson").read_text())["features"][0]
+    (start, end), = crossing["properties"]["bridges"]
+    assert end == len(crossing["geometry"]["coordinates"]) - 1
+    assert crossing["geometry"]["coordinates"][start] == pytest.approx(first["geometry"]["coordinates"][0], abs=2e-3) and 0 < start < end
+    result.details["bridge"] = False
     assert first["geometry"]["coordinates"][0] == second["geometry"]["coordinates"][0]
     pieces = fitted_frame(result, roads, 0.15)
     assert pieces["road"].tolist() == [0] * (len(pieces) - 1) + [1]

@@ -107,6 +107,10 @@ least_width_m = { motorway = 7.0, trunk = 6.5, primary = 6.0, secondary = 5.0, t
 # Left free between a carriageway and a building.
 clearance_m = 0.3
 max_move_m = 3.0
+# A road drawn along inside a river is taken to the bank if that is at most this far away. Otherwise that stretch is left out.
+max_bank_move_m = 12.0
+# A lane that runs through a house and stops within this distance ends in front of the house.
+behind_house_m = 30.0
 # Half the width changes by at most this much per metre along the road.
 taper = 0.12
 # Around a junction the width stays the same this far beyond the other road, so that the corners fit.

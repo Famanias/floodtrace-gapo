@@ -26,6 +26,10 @@ STEP_M = 2.5
 SLAB_OVERLAP_M = 0.3
 OPEN_KINDS = {"roof", "carport", "canopy", "gate", "gateway", "grandstand"}
 """Buildings that roads may pass under."""
+SEA_KINDS = {"ocean", "dock"}
+"""Water in which a road without a bridge is a pier and stays."""
+END_ON_BANK_M = 6.0
+"""A road that is cut off at a river ends this far from the water."""
 STRAIGHT = np.cos(np.radians(150))
 LIKELY_TYPE = {"major": "primary", "minor": "tertiary", "local": "residential"}
 """For a road whose type is not known."""
@@ -239,6 +243,126 @@ def false_detections(net: Network, half: np.ndarray, least: np.ndarray, osm: pd.
     return out
 
 
+# --- roads in the water -----------------------------------------------------------------------------
+
+def wet_runs(net: Network, water: np.ndarray, bridge: np.ndarray) -> list[tuple[np.ndarray, float]]:
+    """Stretches of road that lie along inside the water: the numbers of their edges, and their deepest point's distance to the bank.
+
+    A stretch much longer than the water is wide there cannot be a crossing. Mapped bridges are never counted.
+    """
+    a, b = net.ends()
+    middle = shapely.points((a + b) / 2)
+    length = np.hypot(*(b - a).T)
+    wet = np.zeros(len(middle), dtype=bool)
+    wet[shapely.STRtree(water).query(middle, predicate="intersects")[0]] = True
+    wet &= ~bridge
+    road = net.road[net.edges]
+    first = np.append(True, (wet[1:] != wet[:-1]) | (road[1:] != road[:-1]))
+    out = []
+    for run in np.split(np.arange(len(wet)), np.nonzero(first)[0][1:]):
+        if not wet[run[0]] or length[run].sum() <= 15.0:
+            continue
+        shape = shapely.union_all(water[shapely.intersects(water, shapely.multipoints(middle[run]))])
+        depth = float(shapely.distance(middle[run], shape.boundary).max())
+        if length[run].sum() > 4.0 * depth + 8.0:
+            out.append((run, depth))
+    return out
+
+
+def cut_out(net: Network, gone: np.ndarray, shortest: float) -> tuple[Network, np.ndarray]:
+    """The network without the edges marked in *gone*, and the old road number of each road that is left.
+
+    A stub that joins only one other road and is shorter than *shortest* goes too.
+    """
+    a, b = net.ends()
+    length = np.hypot(*(b - a).T)
+    road = net.road[net.edges]
+    degree = np.bincount(np.append(net.nodes[net.edges[~gone]], net.nodes[net.edges[~gone] + 1]), minlength=len(net.xy))
+    first = np.append(True, (gone[1:] != gone[:-1]) | (road[1:] != road[:-1]))
+    rows, source = [], []
+    for run in np.split(np.arange(len(gone)), np.nonzero(first)[0][1:]):
+        r = road[run[0]]
+        whole = len(run) == net.starts[r + 1] - net.starts[r] - 1
+        ends = degree[net.nodes[[net.edges[run[0]], net.edges[run[-1]] + 1]]]
+        if gone[run[0]] or (not whole and length[run].sum() < shortest and ends.min() < 2):
+            continue
+        rows.append(net.nodes[net.edges[run[0]]:net.edges[run[-1]] + 2])
+        source.append(r)
+    return Network(net.xy, np.concatenate(rows), np.append(0, np.cumsum([len(row) for row in rows]))), np.array(source)
+
+
+def leave_water(net: Network, runs: list[np.ndarray], water: np.ndarray, half: np.ndarray, clearance: float, bridge: np.ndarray, furthest: float) -> Network:
+    """Move whole stretches of road out of the water, to the side where the bank is nearer."""
+    if not runs:
+        return net
+    tiles = in_tiles(water)
+    pairs = straight_pairs(net)
+    fixed = np.zeros(len(net.xy))
+    on_bridge = net.edges[bridge]
+    fixed[net.nodes[np.append(on_bridge, on_bridge + 1)]] = 1
+    moves = np.zeros_like(net.xy)
+    need = half + clearance
+    i, j = net.nodes[net.edges], net.nodes[net.edges + 1]
+    # How far each edge has to go in all. It only ever grows, or a road would slide back as soon as it is dry.
+    low, high = np.full(len(half), -np.inf), np.full(len(half), np.inf)
+    to_left = np.zeros(len(half), dtype=bool)
+    for step in range(4):
+        current = Network(net.xy + moves, net.nodes, net.starts)
+        parts = lateral_parts(current, tiles, furthest + float(half.max()) + clearance)
+        edge = parts["edge"].to_numpy()
+        # Only water that the road stands in, or almost touches, has to be left behind.
+        close = (parts["lo"] < need[edge]) & (parts["hi"] > -need[edge])
+        left, right = np.zeros(len(half)), np.zeros(len(half))
+        np.maximum.at(left, edge[close], (parts["hi"] + need[edge])[close])
+        np.maximum.at(right, edge[close], (need[edge] - parts["lo"])[close])
+        a, b = current.ends()
+        normal = np.column_stack([(a - b)[:, 1], (b - a)[:, 0]]) / np.maximum(np.hypot(*(b - a).T), 1e-6)[:, None]
+        done = ((moves[i] + moves[j]) / 2 * normal).sum(axis=1)
+        for run in runs:
+            if step == 0:
+                to_left[run] = np.median(left[run]) < np.median(right[run])
+            if to_left[run[0]]:
+                low[run] = np.maximum(low[run], done[run] + left[run])
+            else:
+                high[run] = np.minimum(high[run], done[run] - right[run])
+        moves = solve_moves(current, [Wish(low - done, high - done, 20.0)], moves, pairs, fixed, furthest, 1e-4)
+    return Network(net.xy + moves, net.nodes, net.starts)
+
+
+def out_of_water(net: Network, road_class: np.ndarray, details: gpd.GeoDataFrame, water: np.ndarray, cfg: Mapping) -> tuple[Network, pd.DataFrame, np.ndarray]:
+    """Take roads that are drawn along inside a river to its bank, or cut them out where the bank is too far away.
+
+    This is an estimate: the line or the water may be off, or the road may be a track on the river bed at low water.
+    Returns the network, the type of each edge and the old road number of each road.
+    """
+    clearance, furthest = float(cfg["clearance_m"]), float(cfg["max_bank_move_m"])
+    found = match_details(net, road_class, details)
+    half = typical_half(found, cfg["width_m"])
+    gone = np.zeros(len(found), dtype=bool)
+    road = net.road[net.edges]
+    beside = np.zeros(len(found), dtype=bool)
+    a, b = net.ends()
+    beside[shapely.STRtree(water).query(shapely.points((a + b) / 2), predicate="dwithin", distance=END_ON_BANK_M)[0]] = True
+    for run, depth in wet_runs(net, water, found["bridge"].to_numpy(dtype=bool)):
+        if depth + half[run].max() + clearance > furthest:
+            # What is left ends on the bank, not at the water's edge.
+            first, last = run[0], run[-1]
+            while first > 0 and road[first - 1] == road[run[0]] and beside[first - 1]:
+                first -= 1
+            while last + 1 < len(road) and road[last + 1] == road[run[0]] and beside[last + 1]:
+                last += 1
+            gone[first:last + 1] = True
+    source = np.arange(len(road_class))
+    if gone.any():
+        net, source = cut_out(net, gone, 2 * float(cfg["settle_m"]))
+        found = match_details(net, road_class[source], details)
+        half = typical_half(found, cfg["width_m"])
+    bridge = found["bridge"].to_numpy(dtype=bool)
+    moved = [run for run, _ in wet_runs(net, water, bridge)]
+    print(f"fit-roads: {int(gone.sum())} edges cut out of the water, {len(moved)} stretches taken to the bank")
+    return leave_water(net, moved, water, half, clearance, bridge, furthest), found, source
+
+
 # --- moving the roads -------------------------------------------------------------------------------
 
 def straight_pairs(net: Network) -> np.ndarray:
@@ -290,10 +414,10 @@ def stay_dry(half: np.ndarray, water: tuple[np.ndarray, np.ndarray], clearance: 
     return Wish(-np.maximum(0.0, water[1] - need), np.maximum(0.0, water[0] - need), 20.0)
 
 
-def solve_moves(net: Network, wishes: list[Wish], before: np.ndarray, pairs: np.ndarray, fixed: np.ndarray, furthest: float) -> np.ndarray:
+def solve_moves(net: Network, wishes: list[Wish], before: np.ndarray, pairs: np.ndarray, fixed: np.ndarray, furthest: float, slack: float = 0.01) -> np.ndarray:
     """The smallest smooth moves of the points that fulfil the wishes well enough.
 
-    *before* holds the moves so far, which the wishes do not include. Junctions stay whole because roads share points.
+    *before* holds the moves so far, which the wishes do not include. Wishes missed by less than *slack* do not count. Junctions stay whole because roads share points.
     """
     e = net.edges
     a, b = net.ends()
@@ -325,7 +449,7 @@ def solve_moves(net: Network, wishes: list[Wish], before: np.ndarray, pairs: np.
         pull, aim = np.zeros(len(at)), np.zeros(len(at))
         for wish in wishes:
             target = np.clip(at, wish.low, wish.high)
-            weight = np.where(np.abs(target - at) > 0.01, wish.weight * length / STEP_M, 0.0)
+            weight = np.where(np.abs(target - at) > slack, wish.weight * length / STEP_M, 0.0)
             pull += weight
             aim += weight * target
         system = (stiff + push.T @ sp.diags(pull) @ push).tocsc()
@@ -366,11 +490,53 @@ def _stiffness(net: Network, pairs: np.ndarray, fixed: np.ndarray) -> sp.csr_mat
 
 # --- widths -----------------------------------------------------------------------------------------
 
-def smooth_widths(net: Network, half: np.ndarray, pairs: np.ndarray, taper: float, settle: float) -> np.ndarray:
+def around_junctions(net: Network, places: np.ndarray, settle: float) -> list[tuple[int, int]]:
+    """The places of each road around each junction, from the first to one past the last, that should have one width."""
+    s = net.along()
+    road = net.road
+    joints = np.nonzero(net.degree()[net.nodes] >= 3)[0]
+    widest = np.zeros(len(net.xy))
+    np.maximum.at(widest, net.nodes, places)
+    reach = widest[net.nodes[joints]] + settle
+    first = np.maximum(np.searchsorted(s, s[joints] - reach), net.starts[road[joints]])
+    last = np.minimum(np.searchsorted(s, s[joints] + reach), net.starts[road[joints] + 1])
+    return list(zip(first, last))
+
+
+def widen_to_bridges(net: Network, half: np.ndarray, bridge: np.ndarray, pairs: np.ndarray, taper: float, settle: float) -> np.ndarray:
+    """Widen the roads that lead up to a wider bridge, since often only the bridge has a mapped width."""
+    e = net.edges
+    wide = np.full(len(net.nodes), -1e3)
+    np.maximum.at(wide, e[bridge], half[bridge])
+    np.maximum.at(wide, e[bridge] + 1, half[bridge])
+    road = net.road
+    s = net.along() - road * 1e6
+    apart = road * 1e4
+    level = around_junctions(net, wide, settle)
+    for _ in range(6):
+        ahead = np.maximum.accumulate(wide + taper * s + apart) - taper * s - apart
+        back = np.maximum.accumulate((wide - taper * s + (road.max() - road) * 1e4)[::-1])[::-1] + taper * s - (road.max() - road) * 1e4
+        wide = np.maximum(ahead, back)
+        for i, j in level:
+            wide[i:j] = wide[i:j].max()
+        if len(pairs):
+            wide[pairs[:, 1]] = wide[pairs[:, 2]] = np.maximum(wide[pairs[:, 1]], wide[pairs[:, 2]])
+    return np.maximum(half, np.maximum(wide[e], wide[e + 1]))
+
+
+def runs_of(net: Network, marked: np.ndarray) -> list[tuple[int, int]]:
+    """The first place of each unbroken run of marked edges, and one past its last."""
+    on = np.zeros(len(net.nodes) + 1, dtype=bool)
+    on[net.edges[marked]] = True
+    change = np.diff(np.append(0, on.astype(int)))
+    return list(zip(np.nonzero(change > 0)[0], np.nonzero(change < 0)[0] + 1))
+
+
+def smooth_widths(net: Network, half: np.ndarray, pairs: np.ndarray, taper: float, settle: float, decks: list[tuple[int, int]] = ()) -> np.ndarray:
     """Half width at each place, from the half width that fits each edge.
 
-    It narrows and widens gently along a road, stays the same through a junction, and is equal where one road
-    carries on as another.
+    It narrows and widens gently along a road, stays the same through a junction and all along each of the *decks*,
+    and is equal where one road carries on as another.
     """
     e = net.edges
     out = np.full(len(net.nodes), np.inf)
@@ -380,18 +546,13 @@ def smooth_widths(net: Network, half: np.ndarray, pairs: np.ndarray, taper: floa
     road = net.road
     apart = road * 1e4  # makes the running minimum start afresh at each road
     s_here = s - road * 1e6
-    joints = np.nonzero(net.degree()[net.nodes] >= 3)[0]
-    widest = np.zeros(len(net.xy))
-    np.maximum.at(widest, net.nodes, out)
-    reach = widest[net.nodes[joints]] + settle
-    first = np.maximum(np.searchsorted(s, s[joints] - reach), net.starts[road[joints]])
-    last = np.minimum(np.searchsorted(s, s[joints] + reach), net.starts[road[joints] + 1])
+    level = [*around_junctions(net, out, settle), *decks]
     for _ in range(30):
         previous = out.copy()
         ahead = np.minimum.accumulate(out - taper * s_here - apart) + taper * s_here + apart
         back = np.minimum.accumulate((out + taper * s_here - (road.max() - road) * 1e4)[::-1])[::-1] - taper * s_here + (road.max() - road) * 1e4
         out = np.minimum(ahead, back)
-        for i, j in zip(first, last):
+        for i, j in level:
             out[i:j] = out[i:j].min()
         if len(pairs):
             low = np.minimum(out[pairs[:, 1]], out[pairs[:, 2]])
@@ -418,8 +579,11 @@ def limit_beside_roads(net: Network, half: np.ndarray, least: np.ndarray) -> np.
     return np.maximum(out, least)
 
 
-def trim_dead_ends(net: Network, half: np.ndarray, shapes: np.ndarray, furthest: float) -> Network:
-    """Shorten a road that ends in or right against a building, so that its rounded end stays clear of it."""
+def trim_dead_ends(net: Network, half: np.ndarray, shapes: np.ndarray, furthest: float, behind: float) -> tuple[np.ndarray, Network]:
+    """Shorten a road that ends in or right against a building, so that its rounded end stays clear of it.
+
+    Also returns the places that are left. *behind* is how far a lane may go on behind a house and still be cut there.
+    """
     degree = net.degree()
     tree = shapely.STRtree(shapes)
     angles = np.linspace(-np.pi / 2, np.pi / 2, 9)
@@ -442,11 +606,16 @@ def trim_dead_ends(net: Network, half: np.ndarray, shapes: np.ndarray, furthest:
             cap, shape = tree.query(caps, predicate="intersects")
             hit = np.bincount(cap, shapely.area(shapely.intersection(caps[cap], shapes[shape])), minlength=len(caps)) > 0.3
             far = np.hypot(*(p[:-2] - p[0]).T)
-            # Only a stretch that lies in a building may be cut back further than *furthest*.
+            # Only a stretch that lies in a building may be cut back further than *furthest*. A lane that runs through a
+            # house and stops soon behind it ends at the house instead.
             inside = np.zeros(len(caps), dtype=bool)
             inside[tree.query(shapely.points(p[:-2]), predicate="intersects")[0]] = True
             stretch = np.argmin(inside) if not inside.all() else 0
-            good = np.nonzero(~hit & (far <= far[stretch] + furthest))[0]
+            through = np.nonzero(inside & (far <= behind))[0]
+            spare = furthest
+            if len(through) > 1:
+                stretch, spare = max(stretch, through[-1]), 2 * furthest
+            good = np.nonzero(~hit & (np.arange(len(far)) >= stretch) & (far <= far[stretch] + spare))[0]
             if len(good) and good[0] > 0:
                 if step > 0:
                     first[r] = row[good[0]]
@@ -476,7 +645,12 @@ def fit(net: Network, details: pd.DataFrame, osm_shapes: np.ndarray, added_shape
     clearance, furthest = float(cfg["clearance_m"]), float(cfg["max_move_m"])
     half = typical_half(details, cfg["width_m"])
     least = np.minimum(half, details["highway"].map(cfg["least_width_m"]).to_numpy(dtype=float) / 2)
-    half = limit_beside_roads(net, half, least)
+    pairs = straight_pairs(net)
+    bridge = details["bridge"].to_numpy(dtype=bool)
+    # Bridges are as wide as *decks* says, and the roads that lead up to them widen in time.
+    usual_half = half
+    wished = lambda decks: limit_beside_roads(net, widen_to_bridges(net, np.where(bridge, decks, usual_half), bridge, pairs, float(cfg["taper"]), float(cfg["settle_m"])), least)
+    half = wished(usual_half)
     reach = float(half.max() + furthest + clearance)
     road = net.road[net.edges]
     open_edge = (details["bridge"] | details["covered"]).to_numpy(dtype=bool)
@@ -485,9 +659,8 @@ def fit(net: Network, details: pd.DataFrame, osm_shapes: np.ndarray, added_shape
     false_added = false_detections(net, half, least, beside(net, osm_shapes), beside(net, added_shapes), added_shapes, clearance)
     shapes = np.concatenate([osm_shapes, added_shapes[~false_added]])
     water = in_tiles(water)
-    pairs = straight_pairs(net)
     fixed = np.zeros(len(net.xy))
-    on_bridge = net.edges[details["bridge"].to_numpy(dtype=bool)]
+    on_bridge = net.edges[bridge]
     fixed[net.nodes[np.append(on_bridge, on_bridge + 1)]] = 1
 
     def room(current: Network) -> tuple[pd.DataFrame, tuple[np.ndarray, np.ndarray]]:
@@ -512,13 +685,17 @@ def fit(net: Network, details: pd.DataFrame, osm_shapes: np.ndarray, added_shape
     parts, wet = room(current)
     left, right = nearest(parts, len(road))
     free = np.minimum(np.minimum(left, right), np.minimum(*wet)) - clearance
-    fitted = np.clip(free, least, half)
-    # At a real junction a wide road may end and a narrow one go on. Elsewhere, and between equals, the edges must meet.
-    usual = np.zeros(len(net.nodes))
-    usual[net.edges] = usual[net.edges + 1] = half
-    equal = (np.abs(usual[pairs[:, 1]] - usual[pairs[:, 2]]) < 0.3) | (net.degree()[net.nodes[pairs[:, 1]]] == 2)
-    places = smooth_widths(current, fitted, pairs[equal], float(cfg["taper"]), float(cfg["settle_m"]))
-    keep, trimmed = trim_dead_ends(current, places, shapes, furthest)
+    decks = runs_of(net, bridge)
+    for _ in range(3):
+        fitted = np.clip(free, least, half)
+        # At a real junction a wide road may end and a narrow one go on. Elsewhere, and between equals, the edges must meet.
+        usual = np.zeros(len(net.nodes))
+        usual[net.edges] = usual[net.edges + 1] = half
+        equal = (np.abs(usual[pairs[:, 1]] - usual[pairs[:, 2]]) < 0.3) | (net.degree()[net.nodes[pairs[:, 1]]] == 2)
+        places = smooth_widths(current, fitted, pairs[equal], float(cfg["taper"]), float(cfg["settle_m"]), decks)
+        # A deck that came out narrower than its mapped width needs no wide approach.
+        half = wished(places[net.edges])
+    keep, trimmed = trim_dead_ends(current, places, shapes, furthest, float(cfg["behind_house_m"]))
     # Edges are counted by the place they start at, so look up which of them are left.
     number = np.full(len(net.nodes), -1)
     number[net.edges] = np.arange(len(net.edges))
@@ -568,6 +745,7 @@ def write_browser_roads(result: Fit, roads: gpd.GeoDataFrame, path: Path, tolera
     """One line per road, as in roads.gpkg, so that junctions, lane paint and rows of lamps are not cut up.
 
     ``width`` is its greatest width in metres, and ``widths`` has one for each point where the width varies.
+    ``bridges`` lists the mapped bridges, each as the numbers of its first and last point.
     """
     net = result.net
     shared = np.bincount(net.nodes, minlength=len(net.xy)) > 1
@@ -578,14 +756,18 @@ def write_browser_roads(result: Fit, roads: gpd.GeoDataFrame, path: Path, tolera
     for r, (name, road_class) in enumerate(zip(roads["name"], roads["road_class"])):
         own = net.nodes[net.starts[r]:net.starts[r + 1]]
         half = result.half[net.starts[r]:net.starts[r + 1]]
-        at = thin_out(net.xy[own], half, shared[own], tolerance)
-        widths = np.round(2 * half[at], 1)
         details = result.details.iloc[edge_of[r]:edge_of[r + 1]]
+        bridge = np.concatenate([[0], details["bridge"].to_numpy(dtype=int), [0]])
+        change = np.diff(bridge)
+        at = thin_out(net.xy[own], half, shared[own] | (change != 0), tolerance)
+        widths = np.round(2 * half[at], 1)
         properties = {"name": name, "road_class": road_class, "width": float(widths.max())}
         if widths.max() - widths.min() > 0.15:
             properties["widths"] = widths.tolist()
         if details["covered"].any():
             properties["covered"] = True
+        if change.any():
+            properties["bridges"] = np.searchsorted(at, np.column_stack([np.nonzero(change > 0)[0], np.nonzero(change < 0)[0]])).tolist()
         features.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": lnglat[own[at]].tolist()}, "properties": properties})
     path.write_text(json.dumps({"type": "FeatureCollection", "features": features}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
@@ -597,6 +779,7 @@ def fitted_frame(result: Fit, roads: gpd.GeoDataFrame, tolerance: float) -> gpd.
     edge_of = np.cumsum(np.append(0, np.diff(net.starts) - 1))
     flags = (result.details["bridge"].astype(int) + 2 * result.details["covered"].astype(int)).to_numpy()
     rows = []
+    number = roads["road"].to_numpy() if "road" in roads else np.arange(len(roads))
     for r in range(len(roads)):
         own = net.nodes[net.starts[r]:net.starts[r + 1]]
         half = result.half[net.starts[r]:net.starts[r + 1]]
@@ -604,7 +787,7 @@ def fitted_frame(result: Fit, roads: gpd.GeoDataFrame, tolerance: float) -> gpd.
         for i, j in pieces_of_equal_width(half, flags[edge_of[r]:edge_of[r + 1]]):
             at = i + thin_out(net.xy[own[i:j + 1]], half[i:j + 1], shared[own[i:j + 1]], tolerance)
             flag = flags[edge_of[r] + i]
-            rows.append({**roads.iloc[r].drop("geometry").to_dict(), "road": r, "highway": first["highway"], "subclass": first["subclass"],
+            rows.append({**roads.iloc[r].drop("geometry").to_dict(), "road": int(number[r]), "highway": first["highway"], "subclass": first["subclass"],
                          "half_width_m": round(float(half[i:j + 1].mean()), 2), "bridge": bool(flag & 1), "covered": bool(flag & 2),
                          "geometry": shapely.LineString(net.xy[own[at]])})
     return gpd.GeoDataFrame(rows, geometry="geometry", crs=roads.crs)
@@ -618,11 +801,15 @@ def load_fit(cfg: Mapping) -> tuple[Fit, gpd.GeoDataFrame, dict[str, gpd.GeoData
     read = lambda name: gpd.read_file(work / f"{name}.gpkg").to_crs(crs)
     roads = raw.to_crs(crs)
     net = build_network(roads.geometry.values, shapely.get_coordinates(raw.geometry.values))
-    details = match_details(net, roads["road_class"].to_numpy(), read("road_details"))
+    water = read("water_areas")
+    flowing = water.geometry.values[~water["kind"].isin(SEA_KINDS).to_numpy()]
+    net, details, source = out_of_water(net, roads["road_class"].to_numpy(), read("road_details"), np.asarray(flowing), cfg["roads"])
+    # Cutting a road leaves several, which are numbered after the row they came from.
+    roads = roads.assign(road=np.arange(len(roads))).iloc[source].reset_index(drop=True)
     buildings = {name: read(name) for name in ("buildings", "buildings_ml")}
     mapped = buildings["buildings"]
     solid = mapped.geometry.values[~mapped["kind"].isin(OPEN_KINDS).to_numpy()]
-    result = fit(net, details, np.asarray(solid), np.asarray(buildings["buildings_ml"].geometry.values), np.asarray(read("water_areas").geometry.values), cfg["roads"])
+    result = fit(net, details, np.asarray(solid), np.asarray(buildings["buildings_ml"].geometry.values), np.asarray(water.geometry.values), cfg["roads"])
     return result, roads, buildings
 
 
