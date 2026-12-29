@@ -379,6 +379,8 @@ export function buildVegetation(
     reach.z = complete;
     // Let go of squares that are far behind.
     for (const [key, cell] of treeCells) {
+      // From high up only patches show.
+      if (cell.mesh) cell.mesh.visible = flat > 0;
       const cx = Math.floor(key / 10_000) - 5000;
       const cz = (key % 10_000) - 5000;
       if (squareDistance(eye.x, eye.z, cx * CELL_M, cz * CELL_M, CELL_M) <= quality.treesM + CELL_M * 2) continue;
