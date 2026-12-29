@@ -54,8 +54,18 @@ The model has the right order of events and is close when the rivers spill. It r
 ### Which barangays flood
 
 - **Santa Rita floods worst in every storm**, as residents and reports say. In the larger storms 58 to 65 % of its mapped buildings stand in at least 30 cm of water.
-- **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 14 and leaves New Cabalan dry. It misses Asinan and Pag-asa. Santa Rita was reported under more than 10 feet of water in places, and the model reaches 4.6 m there.
+- **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 14 and leaves New Cabalan dry apart from 4 buildings. It misses Asinan and Pag-asa.
 - **Typhoon Pedring, September 2011.** This storm was not used to choose any setting. The city plan names seven flooded barangays: Banicain, East Bajac-bajac, New Kalalake, Kalaklan, Mabayuan, New Ilalim and Santa Rita. The model puts water in all seven, but only a little in Banicain and Kalaklan. It also floods places the plan does not name, above all West Bajac-bajac and East Tapinac.
+
+### How deep it gets
+
+Depths are at mapped buildings that stand in at least 30 cm of water, at their deepest moment.
+
+| Storm | Place | Reported | Model |
+|---|---|---|---|
+| September 2013 | Santa Rita | More than 10 feet (3 m) in places | Half above 1.1 m, deepest 4.5 m |
+| September 2013 | Public market, East Bajac-bajac | More than 5 feet (1.5 m) | Deepest 1.2 m in the barangay |
+| 28 August 2026 | Santa Rita | Waist-deep, and neck-deep in one home | Half above 0.7 m, deepest 4.0 m |
 
 ## Known gaps
 

@@ -131,7 +131,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   };
   showSpeed();
   setPlaying(false);
-  setExpanded(matchMedia('(min-width: 900px) and (min-height: 700px)').matches);
+  setExpanded(matchMedia('(min-width: 900px) and (min-height: 900px)').matches);
 
   play.addEventListener('click', handlers.onPlay);
   storm.addEventListener('change', () => handlers.onStorm(storm.value));
