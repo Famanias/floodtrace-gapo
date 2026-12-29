@@ -25,6 +25,12 @@ describe('sea layer raster mapping', () => {
     expect(material.fragmentShader).toContain('if (mask < 0.5) discard');
   });
 
+  it('stretches the 0/1 mask, so sea cells pass the 0.5 test in the shader', () => {
+    const sea = createSea(new Uint8Array([1, 0, 0, 1]), new Float32Array(4), grid);
+    const mask = (sea.material as THREE.ShaderMaterial).uniforms.uMask.value as THREE.DataTexture;
+    expect([...(mask.image.data as Uint8Array)]).toEqual([255, 0, 0, 255]);
+  });
+
   it('sizes the plane to the shared grid bounds', () => {
     const sea = createSea(undefined, new Float32Array(4), grid);
     const bounds = new THREE.Box3().setFromObject(sea);

@@ -3,7 +3,6 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createHeightSampler } from '../src/geo/heightSampler';
 import type { GridInfo } from '../src/geo/grid';
-import type { LoadedOrtho } from './terrain';
 
 export interface BuildingTile {
   file: string;
@@ -258,28 +257,6 @@ if (uNightFactor > 0.01) {
 export function setBuildingsNightFactor(buildingsGroup: THREE.Group, nightFactor: number): void {
   const uniforms = buildingsGroup.userData.buildingUniforms as BuildingShaderUniforms | undefined;
   if (uniforms) uniforms.uNightFactor.value = THREE.MathUtils.clamp(nightFactor, 0, 1);
-}
-
-export function applyBuildingsOrtho(buildingsGroup: THREE.Group, ortho: LoadedOrtho): void {
-  const uniforms = buildingsGroup.userData.buildingUniforms as BuildingShaderUniforms | undefined;
-  if (!uniforms) return;
-  const w = ortho.manifest.wide;
-  uniforms.uWideMap.value = ortho.wideTexture;
-  uniforms.uWideBounds.value.set(w.minX, w.maxX, w.minZ, w.maxZ);
-  uniforms.uHasWide.value = 1;
-  if (ortho.coreTexture && ortho.manifest.core) {
-    const c = ortho.manifest.core;
-    uniforms.uCoreMap.value = ortho.coreTexture;
-    uniforms.uCoreBounds.value.set(c.minX, c.maxX, c.minZ, c.maxZ);
-    uniforms.uHasCore.value = 1;
-  }
-  uniforms.uUseOrthoRoof.value = 1;
-}
-
-export function setBuildingsOrthoEnabled(buildingsGroup: THREE.Group, enabled: boolean): void {
-  const uniforms = buildingsGroup.userData.buildingUniforms as BuildingShaderUniforms | undefined;
-  if (!uniforms) return;
-  uniforms.uUseOrthoRoof.value = enabled && uniforms.uHasWide.value > 0.5 ? 1 : 0;
 }
 
 export async function buildBuildings(tiles: BuildingTile[]): Promise<THREE.Group> {

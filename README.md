@@ -73,9 +73,9 @@ uv run --project pipeline pytest pipeline/tests -q
 
 The [setup guide](SETUP_GUIDE.md) covers the pipeline and other tools.
 
-## Satellite images
+## The ground
 
-Satellite images are not included, and the demo works without them. The panel shows `ortho: missing` in red, which is expected. See the [data sources](public/data/SOURCES.md) for how to fetch them for local use.
+There are no satellite photos in this project. Land cover data says where forest, grass, farmland, buildings and shore are, and code in `spike/ground.ts` draws each surface. The patterns are generated in `spike/groundTextures.ts` when the demo starts.
 
 ## Data credits
 

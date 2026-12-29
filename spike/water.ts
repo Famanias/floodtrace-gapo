@@ -26,6 +26,30 @@ const SEA_FRAGMENT_SHADER = `
   varying vec2 vUv;
   varying vec3 vWorldPosition;
 
+  float waveHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+
+  // Slope of smooth value noise, from its exact derivative.
+  vec2 waveSlope(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = waveHash(i);
+    float b = waveHash(i + vec2(1.0, 0.0));
+    float c = waveHash(i + vec2(0.0, 1.0));
+    float d = waveHash(i + vec2(1.0, 1.0));
+    float k = a - b - c + d;
+    return du * vec2(b - a + k * u.y, c - a + k * u.x);
+  }
+
+  float waveFade(float pixel, float wavelength) {
+    return 1.0 - smoothstep(0.15, 0.5, pixel / wavelength);
+  }
+
   void main() {
     // PlaneGeometry's +Y edge becomes scene -Z after the -90° X rotation.
     // The raster rows are north-to-south, so invert V to keep the grid aligned.
@@ -35,11 +59,11 @@ const SEA_FRAGMENT_SHADER = `
 
     float bathymetry = texture2D(uHeight, gridUv).r;
     float waterDepth = max(0.0, -bathymetry);
-    float depthT = smoothstep(1.2, 34.0, waterDepth);
+    float depthT = smoothstep(0.5, 12.0, waterDepth);
 
-    // Tropical Subic Bay water absorption: turquoise coastal shallows to rich deep-bay sapphire
-    vec3 shallowDay = vec3(0.11, 0.44, 0.46);
-    vec3 deepDay = vec3(0.03, 0.14, 0.26);
+    // Subic Bay from above: a thin green-blue edge over the shallows, then dark navy
+    vec3 shallowDay = vec3(0.06, 0.24, 0.23);
+    vec3 deepDay = vec3(0.012, 0.062, 0.105);
     vec3 shallowNight = vec3(0.02, 0.06, 0.10);
     vec3 deepNight = vec3(0.01, 0.03, 0.07);
     vec3 waterBody = mix(
@@ -48,17 +72,16 @@ const SEA_FRAGMENT_SHADER = `
       uNightFactor
     );
 
-    // Multi-octave animated tropical bay swell + wind chop normals
+    // Swell and wind chop from moving noise, so the waves never line up into a grid.
+    // Each size fades out once it is smaller than a pixel.
     vec2 p = vWorldPosition.xz;
-    float w1 = sin(p.x * 0.022 + p.y * 0.015 + uTime * 2.2);
-    float w2 = cos(p.x * 0.048 - p.y * 0.039 + uTime * 3.1);
-    float w3 = sin(p.x * 0.13 + p.y * 0.11 - uTime * 4.4);
-    float w4 = cos(p.x * 0.27 - p.y * 0.21 + uTime * 5.2);
-    vec3 n = normalize(vec3(
-      w1 * 0.038 + w2 * 0.026 + w3 * 0.016 + w4 * 0.010,
-      1.0,
-      w2 * 0.036 - w1 * 0.024 + w4 * 0.015 - w3 * 0.011
-    ));
+    float pixel = max(length(dFdx(p)), length(dFdy(p)));
+    vec2 slope = vec2(0.0);
+    slope += waveSlope(p * 0.006 + vec2(uTime * 0.10, uTime * 0.06)) * 0.045 * waveFade(pixel, 166.0);
+    slope += waveSlope(p * 0.027 + vec2(-uTime * 0.22, uTime * 0.17)) * 0.055 * waveFade(pixel, 37.0);
+    slope += waveSlope(p * 0.11 + vec2(uTime * 0.45, -uTime * 0.38)) * 0.060 * waveFade(pixel, 9.0);
+    slope += waveSlope(p * 0.47 + vec2(-uTime * 0.9, -uTime * 0.7)) * 0.050 * waveFade(pixel, 2.1);
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 
     vec3 viewDir = normalize(cameraPosition - vWorldPosition);
     float ndotv = max(dot(n, viewDir), 0.0);
@@ -80,7 +103,7 @@ const SEA_FRAGMENT_SHADER = `
     col += uSunColor * (specBroad + specTight) * sunAbove;
 
     // Gentle coastal shoreline foam near beaches & piers
-    float shoreFoam = (1.0 - smoothstep(0.0, 2.8, waterDepth)) * (0.55 + 0.45 * sin(p.x * 0.09 + p.y * 0.07 + uTime * 2.5));
+    float shoreFoam = (1.0 - smoothstep(0.0, 2.8, waterDepth)) * smoothstep(-0.02, 0.05, slope.x + slope.y);
     col = mix(col, mix(vec3(0.88, 0.93, 0.95), uSkyHorizon * 0.6, uNightFactor), shoreFoam * 0.42);
 
     // Match scene exponential aerial perspective
@@ -92,6 +115,11 @@ const SEA_FRAGMENT_SHADER = `
     gl_FragColor = vec4(col, alpha);
   }
 `;
+
+/** The sea raster stores 0 and 1, but a byte texture reads 255 as 1.0, so stretch it before it is sampled. */
+export function seaMaskTexels(seaBytes: Uint8Array): Uint8Array {
+  return seaBytes.map((value) => (value > 0 ? 255 : 0));
+}
 
 function textureSettings(texture: THREE.DataTexture): THREE.DataTexture {
   texture.needsUpdate = true;
@@ -116,7 +144,7 @@ export function createSea(
   const width = hasGrid ? Math.max(1, Math.floor((gridOrHeight as GridInfo).width)) : Math.max(1, Math.floor(bathymetryOrWidth as number));
   const height = hasGrid ? Math.max(1, Math.floor((gridOrHeight as GridInfo).height)) : Math.max(1, Math.floor(gridOrHeight as number));
   const count = width * height;
-  const maskData = seaBytes && seaBytes.length >= count ? seaBytes.subarray(0, count) : new Uint8Array(count);
+  const maskData = seaBytes && seaBytes.length >= count ? seaMaskTexels(seaBytes.subarray(0, count)) : new Uint8Array(count);
   const heightData =
     hasGrid && (bathymetryOrWidth as Float32Array).length >= count
       ? (bathymetryOrWidth as Float32Array).subarray(0, count)
@@ -182,7 +210,7 @@ export function createFloodPlane(level = 0, seaBytes?: Uint8Array, grid?: GridIn
   // Mask out Subic Bay sea cells so flood level never paints brown mud over the ocean
   if (seaBytes && grid && seaBytes.length >= grid.width * grid.height) {
     const seaTex = textureSettings(
-      new THREE.DataTexture(seaBytes.subarray(0, grid.width * grid.height), grid.width, grid.height, THREE.RedFormat, THREE.UnsignedByteType),
+      new THREE.DataTexture(seaMaskTexels(seaBytes.subarray(0, grid.width * grid.height)), grid.width, grid.height, THREE.RedFormat, THREE.UnsignedByteType),
     );
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uSeaMask = { value: seaTex };

@@ -3,6 +3,7 @@ dist/
 pipeline/cache/
 pipeline/work/
 pipeline/.venv/
+# Satellite photos from older versions. Never commit them.
 public/data/ortho/
 .superpowers/
 test-results/
