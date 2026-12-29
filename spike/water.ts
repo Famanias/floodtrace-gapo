@@ -56,7 +56,7 @@ const SEA_FRAGMENT_SHADER = `
     // The raster rows are north-to-south, so invert V to keep the grid aligned.
     vec2 gridUv = vec2(clamp(vUv.x, 0.0, 1.0), clamp(1.0 - vUv.y, 0.0, 1.0));
     float mask = texture2D(uMask, gridUv).r;
-    // Run on under the land for one cell: the ground, which is above sea level there, draws the shoreline.
+    // The mask runs on under the land: the ground, which is above sea level there, draws the shoreline.
     if (mask < 0.004) discard;
 
     float bathymetry = texture2D(uHeight, gridUv).r;
@@ -125,6 +125,31 @@ export function seaMaskTexels(seaBytes: Uint8Array): Uint8Array {
   return seaBytes.map((value) => (value > 0 ? 255 : 0));
 }
 
+/**
+ * How many 30 m cells the sheet runs on under the land. The fine ground follows the mapped shore, and narrow basins
+ * there reach this far into cells that the 30 m raster calls land. Everywhere else the ground hides the sheet.
+ */
+const UNDER_LAND_CELLS = 6;
+/** Depth to draw where that happens. The raster has land heights there, which would cover those basins with foam. */
+const UNDER_LAND_DEPTH_M = 1.5;
+
+/** Spread the sea over the cells around it, sideways and then up and down. */
+export function widenSea(mask: Uint8Array, width: number, height: number, cells = UNDER_LAND_CELLS): Uint8Array {
+  const spread = (from: Uint8Array, lines: number, length: number, lineStep: number, step: number) => {
+    const out = new Uint8Array(from.length);
+    for (let line = 0; line < lines; line++) {
+      let last = -Infinity;
+      for (let i = 0; i < length + cells; i++) {
+        if (i < length && from[line * lineStep + i * step]! > 0) last = i;
+        const at = i - cells;
+        if (at >= 0 && last >= at - cells) out[line * lineStep + at * step] = 255;
+      }
+    }
+    return out;
+  };
+  return spread(spread(mask, height, width, width, 1), width, height, 1, width);
+}
+
 function textureSettings(texture: THREE.DataTexture): THREE.DataTexture {
   texture.needsUpdate = true;
   texture.magFilter = THREE.LinearFilter;
@@ -148,14 +173,15 @@ export function createSea(
   const width = hasGrid ? Math.max(1, Math.floor((gridOrHeight as GridInfo).width)) : Math.max(1, Math.floor(bathymetryOrWidth as number));
   const height = hasGrid ? Math.max(1, Math.floor((gridOrHeight as GridInfo).height)) : Math.max(1, Math.floor(gridOrHeight as number));
   const count = width * height;
-  const maskData = seaBytes && seaBytes.length >= count ? seaMaskTexels(seaBytes.subarray(0, count)) : new Uint8Array(count);
+  const maskData = seaBytes && seaBytes.length >= count ? widenSea(seaMaskTexels(seaBytes.subarray(0, count)), width, height) : new Uint8Array(count);
   const heightData =
     hasGrid && (bathymetryOrWidth as Float32Array).length >= count
       ? (bathymetryOrWidth as Float32Array).subarray(0, count)
       : new Float32Array(count);
   const maskTexture = textureSettings(new THREE.DataTexture(maskData, width, height, THREE.RedFormat, THREE.UnsignedByteType));
   // Half floats, because many phones cannot smooth between full-float texels and would read the sea as 0 m deep.
-  const halfHeights = Uint16Array.from(heightData, (value) => THREE.DataUtils.toHalfFloat(value));
+  const halfHeights = Uint16Array.from(heightData, (value, i) =>
+    THREE.DataUtils.toHalfFloat(maskData[i]! > 0 ? Math.min(value, -UNDER_LAND_DEPTH_M) : value));
   const heightTexture = textureSettings(new THREE.DataTexture(halfHeights, width, height, THREE.RedFormat, THREE.HalfFloatType));
 
   const material = new THREE.ShaderMaterial({

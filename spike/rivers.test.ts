@@ -29,6 +29,16 @@ describe('river surface', () => {
     expect(ny).toBeGreaterThan(0);
     expect(Math.max(...geometry.getAttribute('aDepth').array)).toBe(1);
   });
+  it('does not cut a diagonal ditch from bank to bank', () => {
+    const low = heights.map((_, i) => (Math.floor(i / size) === i % size ? 0 : 4));
+    const all = Array.from({ length: size * size }, (_, i) => [i % size, Math.floor(i / size), 1, 1, 0, 1, 0]).flat();
+    const [geometry] = buildRiverGeometries(createGround(grid, new Float32Array(25).fill(4), { header, heights: low, channel }), new Float32Array(all));
+    const depth = geometry.getAttribute('aDepth');
+    const index = geometry.index!;
+    let along = 0;
+    for (let k = 0; k < index.count; k += 3) if ([0, 1, 2].filter((i) => depth.getX(index.getX(k + i)) > 0).length === 2) along++;
+    expect(along).toBe(2 * (size - 1));
+  });
   it('is an empty group when the water file is missing', () => {
     expect(createRivers(ground).children).toHaveLength(0);
   });

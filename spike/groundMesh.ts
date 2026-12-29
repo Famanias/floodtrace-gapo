@@ -191,6 +191,31 @@ export function visitTriangles(errors: Float32Array, size: number, maxError: num
   visit(last, last, 0, 0, last, 0);
 }
 
+/**
+ * Turn the diagonal of smallest squares where the two other corners lie lower. Without this, every other square on a
+ * narrow ditch would join its two banks with a ridge straight through the water. Changes `triangles`, a flat list of
+ * corners with the two ends of the longest side first. Only squares made of two smallest triangles can turn.
+ */
+export function openDitches(triangles: number[], heights: Float32Array, channel: Uint8Array, size: number): void {
+  const across = (k: number) => triangles[k]! + triangles[k + 1]! - triangles[k + 2]!;
+  const candidates: number[] = [];
+  const present = new Set<number>();
+  // A triangle is known by its longest side and the corner opposite to it. The square's own side tells which it is.
+  const key = (corner: number, opposite: number) => corner * 4 + (opposite > corner ? 2 : 0) + (Math.abs(opposite - corner) === size + 1 ? 1 : 0);
+  for (let k = 0; k < triangles.length; k += 3) {
+    const [a, b, c] = [triangles[k]!, triangles[k + 1]!, triangles[k + 2]!];
+    const smallest = Math.abs(Math.floor(a / size) - Math.floor(b / size)) === 1 && Math.abs((a % size) - (b % size)) === 1;
+    if (!smallest || !(channel[a]! || channel[b]! || channel[c]!)) continue;
+    candidates.push(k);
+    present.add(key(c, across(k)));
+  }
+  for (const k of candidates) {
+    const [a, b, c] = [triangles[k]!, triangles[k + 1]!, triangles[k + 2]!];
+    const d = across(k);
+    if (present.has(key(d, c)) && heights[c]! + heights[d]! < heights[a]! + heights[b]!) triangles[k + 1] = d;
+  }
+}
+
 function sampleNormal(heights: Float32Array, width: number, height: number, step: number, i: number, out: THREE.Vector3): void {
   const row = Math.floor(i / width);
   const col = i - row * width;
@@ -217,11 +242,15 @@ export function buildCityGeometries(ground: Ground, roads: RoadLine[] = [], erro
   });
   const chunkSpan = (size - 1) / CITY_CHUNKS;
   const chunks = Array.from({ length: CITY_CHUNKS * CITY_CHUNKS }, () => [] as number[]);
-  visitTriangles(errors, size, 1, (a, b, c) => {
+  const triangles: number[] = [];
+  visitTriangles(errors, size, 1, (a, b, c) => triangles.push(a, b, c));
+  openDitches(triangles, heights, channel, size);
+  for (let k = 0; k < triangles.length; k += 3) {
+    const [a, b, c] = [triangles[k], triangles[k + 1], triangles[k + 2]];
     const row = (Math.floor(a / size) + Math.floor(b / size) + Math.floor(c / size)) / 3;
     const col = ((a % size) + (b % size) + (c % size)) / 3;
     chunks[Math.floor(row / chunkSpan) * CITY_CHUNKS + Math.floor(col / chunkSpan)].push(a, b, c);
-  });
+  }
 
   const [x0, z0] = citySampleScene(ground.grid, header, 0, 0);
   const normal = new THREE.Vector3();
