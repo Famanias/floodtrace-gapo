@@ -32,7 +32,8 @@ export function stormLighting(lighting: AtmosphereLighting, { overcast, rainMmPe
     keyLightColor: towards(lighting.keyLightColor, cloud, 0.6 * overcast),
     keyLightIntensity: lighting.keyLightIntensity * (1 - (0.4 + 0.42 * day) * overcast),
     fogColor: towards(lighting.fogColor, cloud, 0.9 * overcast),
-    fogDensity: lighting.fogDensity + 2.5e-5 * overcast + 9e-5 * rain ** 0.7,
+    // Real downpours hide more than this, but from high up the flood has to stay in sight.
+    fogDensity: lighting.fogDensity + 1.5e-5 * overcast + 5.5e-5 * rain ** 0.7,
     exposure: lighting.exposure * (1 + 0.4 * overcast),
     starOpacity: lighting.starOpacity * (1 - overcast),
     skyGain: lighting.skyGain * (1 - 0.45 * overcast),

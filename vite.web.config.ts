@@ -12,5 +12,12 @@ export default defineConfig({
     'import.meta.env.VITE_DATA_BASE': JSON.stringify('./data/'),
     'import.meta.env.VITE_DATA_PACKED': JSON.stringify('1'),
   },
-  build: { outDir: '../dist/web', emptyOutDir: true, assetsDir: 'code', chunkSizeWarningLimit: 2000 },
+  build: {
+    outDir: '../dist/web',
+    emptyOutDir: true,
+    assetsDir: 'code',
+    chunkSizeWarningLimit: 2000,
+    // The same names in every build, so that an update replaces the files of the copy before it.
+    rolldownOptions: { output: { entryFileNames: 'code/[name].js', assetFileNames: 'code/[name][extname]' } },
+  },
 });
