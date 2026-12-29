@@ -192,7 +192,7 @@ class Bench {
     return this.plan.ground(px, pz) - this.frame.y;
   }
 
-  /** Whether a part may reach this far from the wall without touching a building, or a road that needs the space. */
+  /** Whether a part may reach this far from the wall without touching a building, or a road that needs the space. Low parts also stay off river banks. */
   fits(x0: number, x1: number, reach: number, low: boolean): boolean {
     if (this.wall.inner) return reach <= 0.3;
     const clear = low ? ROAD_CLEAR_M : OVERHEAD_CLEAR_M;
@@ -201,7 +201,7 @@ class Bench {
     for (let k = 0; k <= steps; k++) {
       const x = x0 + ((x1 - x0) * k) / steps;
       const [ex, , ez] = this.at([x, 0, reach]);
-      if (site.roadDistance(ex, ez) < clear) return false;
+      if (site.roadDistance(ex, ez) < clear || (low && site.water(ex, ez) >= 1)) return false;
       if (reach <= 0.3) continue;
       for (const d of [reach * 0.5, Math.max(1.5, reach + 0.35)]) {
         const [px, , pz] = this.at([x, 0, d]);

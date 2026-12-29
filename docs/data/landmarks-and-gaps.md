@@ -37,6 +37,19 @@ Nobody has checked these buildings on the ground, so some will be wrong. The res
 
 The stage `vegetation-clear` then removes trees that stand in a building, a road or a landmark. It works on the committed tree files and needs no network.
 
+## Buildings on roads and in rivers
+
+Footprints, roads and rivers were drawn by different people from different pictures, and most road and river widths are estimates. So some buildings overlapped a road or a river. The stage `placement` corrects them by fixed rules, after the roads and rivers are final:
+
+1. Real cases stay: roofs over a road, gates and halls that a road runs through, buildings on piers, and buildings mapped inside mapped water.
+2. Other buildings move by the shortest way that frees them, at most 2.5 m, without touching a neighbour.
+3. Where there is no room, the part in the way is cut off along a straight line, at most a quarter of the footprint.
+4. A machine-detected footprint is removed if it stands mostly on a road, in the water or in another building. A mapped building is removed only if it is mapped twice, or if it is the outline of a compound whose buildings are mapped as well.
+
+The corrected positions are estimates, not a survey. `pipeline/reports/placement.json` lists every building that was changed, kept on purpose or left in conflict. The mapped files are not changed: the corrections are in `pipeline/work/osm/placement.gpkg`.
+
+The machine-detected footprints were compared with Google's building-presence map to see if they are shifted. They do lie up to 10 m off the mapped buildings, but the direction differs between parts of the city, and moving them that way would put more of them on roads and on their neighbours. So they get no general shift.
+
 ## Screenshots
 
 Taken at 16:30 scene time in `docs/visual-checks/landmarks/`: `city.jpg`, `landmarks-1.jpg`, `landmarks-2.jpg`, `missing-buildings.jpg`.

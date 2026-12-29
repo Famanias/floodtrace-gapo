@@ -1,4 +1,4 @@
-/** Answers what stands around a building: how far the road is and whether a neighbor covers a point. */
+/** Answers what stands around a building: how far the road is, whether a neighbor covers a point and where water is. */
 import type { Footprint } from './buildingData';
 import { OPEN_SITE, type Site } from './buildingPlan';
 
@@ -21,7 +21,9 @@ function insideFlatRing(x: number, z: number, ring: Float32Array): boolean {
   return inside;
 }
 
-export function createSite(footprints: readonly Footprint[], roads?: { edgeDistance(x: number, z: number): number }): Site {
+export function createSite(
+  footprints: readonly Footprint[], roads?: { edgeDistance(x: number, z: number): number }, water: Site['water'] = OPEN_SITE.water,
+): Site {
   // Smallest and largest x and z of each footprint.
   const boxes = new Float32Array(footprints.length * 4);
   footprints.forEach(({ outer }, i) => {
@@ -58,6 +60,7 @@ export function createSite(footprints: readonly Footprint[], roads?: { edgeDista
   eachList((list, footprint) => { members[filled[list]!++] = footprint; });
 
   return {
+    water,
     roadDistance: roads ? (x, z) => roads.edgeDistance(x, z) : OPEN_SITE.roadDistance,
     occupied(x, z, id) {
       const list = listOf(square(x), square(z));

@@ -461,6 +461,7 @@ async function start() {
   );
   loadLayer('buildings', () => loadBuildings({
     ground: sample, hiddenIds: LANDMARK_OSM_IDS, simple: quality.simpleBuildings, roads: roadIndex,
+    water: (x, z) => (sample(x, z) < 0 ? 255 : ground.channelAt(x, z)),
     detail: quality.buildingDetail && { range: quality.buildingDetail, onMesh: dropMeshCopies },
   }), (loaded) => {
     if (quality.dropMeshCopies) dropMeshCopies(loaded);

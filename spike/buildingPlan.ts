@@ -24,11 +24,21 @@ export interface Site {
   roadDistance(x: number, z: number): number;
   /** Whether another building than this one covers the point. */
   occupied(x: number, z: number, id: number): boolean;
+  /** 0 on dry land, from 1 on a river bank, from IN_WATER in a river or the bay. */
+  water(x: number, z: number): number;
 }
-export const OPEN_SITE: Site = { roadDistance: () => Infinity, occupied: () => false };
+export const OPEN_SITE: Site = { roadDistance: () => Infinity, occupied: () => false, water: () => 0 };
+/** Bed mask of the city ground, see src/geo/ground.ts. */
+export const IN_WATER = 200;
+/** Lowest floor over water, above mean sea level. */
+const PIER_FLOOR_M = 1.6;
+/** Larger buildings over water get walls down to the bed instead of stilts. */
+const STILTS_AREA_M2 = 450;
+/** Depth of the floor beams of a house on stilts. */
+const FLOOR_DEPTH_M = 0.35;
 
 export interface Levels {
-  /** Bottom of the foundation. */
+  /** Bottom of the foundation, or of the floor of a house on stilts. */
   base: number;
   /** Ground floor level. */
   floor: number;
@@ -82,6 +92,8 @@ export interface BuildingPlan {
   rise: number;
   /** A shed roof falls toward its corners 0-1. */
   shed: Quad | undefined;
+  /** Stands over water on posts that reach down to this height. */
+  stilts: number | undefined;
   /** Has a low wall around a flat deck. */
   parapet: boolean;
   /** Left out: parapets, tanks, stair huts and cooling units. */
@@ -90,16 +102,50 @@ export interface BuildingPlan {
   site: Site;
 }
 
-/** The middle value ignores the odd sample that falls into a river channel or a ditch. */
-function sampleGround(ring: readonly Vec2[], ground: GroundSampler): { low: number; high: number; middle: number } {
-  const heights = [ground(...middle(ring))];
+interface Footing {
+  low: number;
+  high: number;
+  /** Height of the ground floor. */
+  floor: number;
+  /** Most of the building stands over water. */
+  afloat: boolean;
+}
+
+const median = (sorted: readonly number[]): number => sorted[sorted.length >> 1]!;
+const ascending = (a: number, b: number): number => a - b;
+
+/** Ground under the walls. The floor follows the dry part, so that a house on a bank does not sink toward the bed. */
+function sampleGround(ring: readonly Vec2[], ground: GroundSampler, site: Site): Footing {
+  const center = middle(ring);
+  // A bank falls several metres within a few steps, so look closer there.
+  const nearWater = [center, ...ring].some((p) => site.water(...p) >= 1);
+  const points = [center];
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
-    const steps = Math.max(1, Math.ceil(distance(a, b) / 15));
-    for (let k = 0; k < steps; k++) heights.push(ground(...lerp2(a, b, k / steps)));
+    const steps = Math.max(1, Math.ceil(distance(a, b) / (nearWater ? 3 : 15)));
+    for (let k = 0; k < steps; k++) points.push(lerp2(a, b, k / steps));
   });
-  heights.sort((a, b) => a - b);
-  return { low: heights[0]!, high: heights[heights.length - 1]!, middle: heights[heights.length >> 1]! };
+  const heights = points.map((p) => ground(...p)).sort(ascending);
+  const [low, high] = [heights[0]!, heights[heights.length - 1]!];
+  if (!nearWater) return { low, high, floor: median(heights), afloat: false };
+  const afloat = points.filter((p) => site.water(...p) >= IN_WATER).length > points.length / 2;
+  const dry = points.filter((p) => site.water(...p) < 1).map((p) => ground(...p)).sort(ascending);
+  const floor = dry.length ? median(dry) : (shoreHeight(center, ground, site) ?? high);
+  return { low, high, floor: afloat ? Math.max(floor, PIER_FLOOR_M) : floor, afloat };
+}
+
+/** Height of the nearest dry ground around a building that has none under it. */
+function shoreHeight(center: Vec2, ground: GroundSampler, site: Site): number | undefined {
+  for (let reach = 6; reach <= 48; reach += 6) {
+    const dry: number[] = [];
+    for (let k = 0; k < 12; k++) {
+      const angle = (k * Math.PI) / 6;
+      const p = move(center, [Math.cos(angle), Math.sin(angle)], reach);
+      if (site.water(...p) < 1) dry.push(ground(...p));
+    }
+    if (dry.length) return median(dry.sort(ascending));
+  }
+  return undefined;
 }
 
 const toRing = (flat: Float32Array): Vec2[] => {
@@ -116,11 +162,14 @@ export function planBuilding(footprint: Footprint, ground: GroundSampler, site: 
   const areaM2 = ringArea(ring);
   // Shapes that do not divide into plain wings get a flat roof.
   const wings = holes.length === 0 ? splitIntoQuads(ring) : undefined;
-  const style = chooseStyle(id, kind, areaM2, heightM, wings !== undefined);
+  const chosen = chooseStyle(id, kind, areaM2, heightM, wings !== undefined);
+  // A roof beside the road ends short of the carriageway.
+  const style = { ...chosen, overhangM: Math.min(chosen.overhangM, Math.max(0.08, roadGap(ring, site) - 0.05)) };
 
-  const { low, high, middle: floor } = sampleGround(ring, ground);
+  const { low, high, floor, afloat } = sampleGround(ring, ground, site);
+  const onStilts = afloat && areaM2 < STILTS_AREA_M2 && kind !== 'tank' && kind !== 'canopy';
   const top = Math.max(floor + heightM, high + MIN_EAVE_M);
-  const levels: Levels = { base: low - FOUNDATION_DEPTH_M, floor, eave: top, storeyM: STOREY_M };
+  const levels: Levels = { base: onStilts ? floor - FLOOR_DEPTH_M : low - FOUNDATION_DEPTH_M, floor, eave: top, storeyM: STOREY_M };
   const pieces = style.roof === 'flat' || kind === 'tank' || kind === 'canopy' ? undefined : wings;
   let rise = 0;
   if (pieces) {
@@ -138,6 +187,7 @@ export function planBuilding(footprint: Footprint, ground: GroundSampler, site: 
     wallStyle: WALL_STYLES.indexOf(style.wall),
     seed: Math.floor(seeded(id, 20) * 256),
     shed: undefined,
+    stilts: onStilts ? low - FOUNDATION_DEPTH_M : undefined,
     parapet: !pieces && !simple && kind !== 'tank' && kind !== 'canopy' && inset(ring, 0.2) !== undefined,
     walls: [],
   };
@@ -157,6 +207,17 @@ export function planBuilding(footprint: Footprint, ground: GroundSampler, site: 
   chooseFront(plan, street);
   for (const hole of holes) hole.forEach((a, i) => addWall(plan, a, hole[(i + 1) % hole.length]!, levels.eave, levels.eave, true));
   return plan;
+}
+
+/** Distance from the outline to the nearest carriageway. */
+function roadGap(ring: readonly Vec2[], site: Site): number {
+  let least = Infinity;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    const steps = Math.max(1, Math.ceil(distance(a, b) / 5));
+    for (let k = 0; k < steps; k++) least = Math.min(least, site.roadDistance(...lerp2(a, b, k / steps)));
+  });
+  return least;
 }
 
 function addWall(plan: BuildingPlan, a: Vec2, b: Vec2, topA: number, topB: number, inner: boolean): void {
@@ -179,7 +240,9 @@ function chooseFront(plan: BuildingPlan, street: readonly number[]): void {
   const longest = Math.max(...open.map((wall) => wall.length));
   const score = (wall: WallPlan) => {
     const road = street[wall.index]!;
-    return (road === Infinity ? 14 + 3 * seeded(plan.id, 60 + wall.index) : road) - (5 * wall.length) / longest;
+    // Nobody steps out into the river.
+    const wet = plan.site.water(...move(lerp2(wall.a, wall.b, 0.5), wall.out, 1)) >= 1 ? 40 : 0;
+    return wet + (road === Infinity ? 14 + 3 * seeded(plan.id, 60 + wall.index) : road) - (5 * wall.length) / longest;
   };
   const main = open.reduce((best, wall) => (score(wall) < score(best) ? wall : best));
   main.front = true;

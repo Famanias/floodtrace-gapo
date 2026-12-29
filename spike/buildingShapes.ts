@@ -393,6 +393,7 @@ function coolingUnits(id: number, ring: readonly Vec2[]): DeckBox[] {
 
 /** A roof on posts, such as a covered court or a filling station. */
 function canopy(out: MeshWriter, ring: readonly Vec2[], quad: Quad | undefined, levels: Levels, slope: number, look: RoofLook): void {
+  const { site } = look.plan;
   let postTop = levels.eave - ROOF_GAP_M;
   if (quad) {
     const q = alongRidge(quad);
@@ -411,7 +412,22 @@ function canopy(out: MeshWriter, ring: readonly Vec2[], quad: Quad | undefined, 
     const length = distance(a, b);
     const steps = Math.max(1, Math.round(length / 8));
     for (let k = 0; k < steps && posts < 24; k++, posts++) {
-      box(out, move(lerp2(a, b, k / steps), outward(a, b), -0.2), direction(a, b), 0.14, 0.14, levels.base, postTop);
+      const foot = move(lerp2(a, b, k / steps), outward(a, b), -0.2);
+      // The road runs on under the roof.
+      if (site.roadDistance(...foot) > 0.2) box(out, foot, direction(a, b), 0.14, 0.14, levels.base, postTop);
+    }
+  });
+}
+
+/** Posts from the floor of a house over water down into the bed. */
+function stilts(out: MeshWriter, { ring, levels, seed }: BuildingPlan, foot: number): void {
+  out.material(SURFACE.concrete, [96, 90, 80], seed);
+  let left = 40;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    const steps = Math.max(1, Math.round(distance(a, b) / 3.2));
+    for (let k = 0; k < steps && left > 0; k++, left--) {
+      box(out, move(lerp2(a, b, k / steps), outward(a, b), -0.25), direction(a, b), 0.13, 0.13, foot, levels.base + 0.05);
     }
   });
 }
@@ -427,6 +443,7 @@ export function addShell(out: MeshWriter, plan: BuildingPlan): void {
     return;
   }
   for (const w of plan.walls) wall(out, plan, w);
+  if (plan.stilts !== undefined) stilts(out, plan, plan.stilts);
   if (kind === 'tank') cone(out, ring, levels.eave, style.slope, look);
   else if (plan.pieces) pitchedRoof(out, plan);
   else flatRoof(out, plan);
