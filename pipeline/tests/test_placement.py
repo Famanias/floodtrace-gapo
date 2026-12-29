@@ -25,7 +25,7 @@ def frame(items, first_id=1, **columns):
 
 
 def city(**parts):
-    names = ("roads", "rivers", "bay", "covered", "service", "piers", "mapped_water", "landmarks")
+    names = ("roads", "rivers", "bay", "covered", "service", "piers", "mapped_water", "open_sea", "landmarks")
     return p.City(**{name: parts.get(name, NONE) for name in names}, replaced=parts.get("replaced", set()))
 
 
@@ -153,3 +153,27 @@ def test_report_counts_every_action(tmp_path):
     assert data["counts"]["osm"]["moved"] == 1 and data["counts"]["osm"]["conflict"] == 1
     p.write_report(data, tmp_path / "placement.json")
     assert '"action": "moved", "movedM": 1.3' in (tmp_path / "placement.json").read_text()
+
+
+def test_a_house_drawn_inside_another_goes_and_one_that_overlaps_steps_aside():
+    found = run([box(0, 0, 16, 16), box(5, 5, 10, 10), box(15, 0, 25, 9)])
+    assert found[2]["action"] == "removed" and "inside another" in found[2]["reason"]
+    assert found[3]["action"] == "moved" and 1 not in found
+
+
+def test_a_gate_is_drawn_as_an_open_roof():
+    found = run([box(-8, -8, 8, 8)], roads=shapes(ROAD))
+    assert found[1]["action"] == "kept" and found[1]["kind"] == "roof"
+
+
+def test_an_added_house_stuck_in_the_road_goes_but_a_mapped_one_stays():
+    walls = [box(-30, 4, 30, 30), box(-30, -30, 30, -4)]
+    house = box(0, -4, 6, 4)
+    assert run([*walls], [house], roads=shapes(ROAD))[100]["action"] in ("removed", "trimmed")
+
+
+def test_what_floats_in_the_open_sea_is_left_out_unless_a_pier_carries_it():
+    sea = shapes(box(-50, -50, 50, 50))
+    parts = {"bay": sea, "mapped_water": sea, "open_sea": sea}
+    assert run([box(0, 0, 9, 9)], **parts)[1]["action"] == "removed"
+    assert run([box(0, 0, 9, 9)], **parts, piers=sea)[1]["action"] == "kept"

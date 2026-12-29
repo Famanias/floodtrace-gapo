@@ -150,17 +150,28 @@ def read_placement(work: Path) -> dict[int, Polygon | None]:
     if not path.is_file():
         return {}
     frame = gpd.read_file(path)
+    frame = frame[frame["action"] != "kept"]
     return {int(i): None if shape is None or shape.is_empty else shape for i, shape in zip(frame["osm_id"], frame.geometry)}
 
 
+def read_gates(work: Path) -> set[int]:
+    """Ids of the buildings that a road runs through, which are drawn as open roofs."""
+    path = work / "osm" / "placement.gpkg"
+    if not path.is_file():
+        return set()
+    frame = gpd.read_file(path)
+    return {int(i) for i in frame["osm_id"][frame["kind"] == "roof"]}
+
+
 def write_footprints(frame: gpd.GeoDataFrame, out_dir: Path, name: str, grid: Grid, estimates: dict[int, float],
-                     placed: dict[int, Polygon | None] | None = None) -> dict:
+                     placed: dict[int, Polygon | None] | None = None, gates: set[int] = frozenset()) -> dict:
     """Write {name}.bin and {name}.json and return the metadata.
 
     The binary holds little-endian columns one after another. The JSON lists the offset,
     type and length of each. A building with separate parts becomes one record per part.
     Points are scene meters: x to the east, z to the south.
     *placed* holds corrected shapes. A corrected building keeps the height of its mapped shape.
+    *gates* are the buildings to draw as open roofs, because a road runs through them.
     """
     frame = frame.to_crs(grid.crs) if frame.crs else frame.set_crs(grid.crs)
     heights, sources = resolve_heights(frame, estimates)
@@ -176,7 +187,7 @@ def write_footprints(frame: gpd.GeoDataFrame, out_dir: Path, name: str, grid: Gr
         for part in parts:
             rings = [part.exterior, *part.interiors]
             ids.append(int(osm_id))
-            kinds.append(KINDS.index(_KIND_OF_TAG.get(str(kind).lower(), "other")))
+            kinds.append(KINDS.index("canopy" if int(osm_id) in gates else _KIND_OF_TAG.get(str(kind).lower(), "other")))
             record_heights.append(height)
             record_sources.append(source)
             ring_counts.append(len(rings))
@@ -274,8 +285,8 @@ def buildings(cfg: dict | None = None) -> None:
     landcover = np.fromfile(public / "terrain" / "landcover.u8", dtype=np.uint8).reshape((grid.height, grid.width))
     frame = gpd.read_file(repo_path(cfg["paths"]["work"]) / "osm" / "buildings.gpkg").to_crs(grid.crs)
 
-    meta = write_footprints(frame, public / "buildings", "osm", grid, read_heights("buildings"),
-                            read_placement(repo_path(cfg["paths"]["work"])))
+    work = repo_path(cfg["paths"]["work"])
+    meta = write_footprints(frame, public / "buildings", "osm", grid, read_heights("buildings"), read_placement(work), read_gates(work))
 
     reports = repo_path(cfg["paths"]["reports"])
     reports.mkdir(parents=True, exist_ok=True)

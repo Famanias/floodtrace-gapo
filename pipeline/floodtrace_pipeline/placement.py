@@ -43,6 +43,8 @@ MAX_CUT = 0.25
 TOLERANCE_M2 = 0.3
 # Neighbours often share a wall, so shapes may touch or overlap by this much.
 WALL_M = 0.1
+# Two mapped buildings that overlap by more than this are set apart.
+CLASH_M2 = 1.0
 MIN_AREA_M2 = 6.0
 MIN_WIDTH_M = 1.6
 # A mapped building that lies this far inside mapped water stands there on purpose.
@@ -258,6 +260,10 @@ def mapped_twice(shapes: np.ndarray, kinds: np.ndarray, ids: np.ndarray) -> dict
         # Three or more buildings on a quarter of the plot: this is the outline of a compound, not a roof.
         if len(inner) >= 3 and area[inner].sum() > 0.25 * area[outer]:
             drop[int(outer)] = f"outline of a compound with {len(inner)} mapped buildings in it"
+    for outer, inner in zip(a[inside], b[inside]):
+        # A house has no second house inside its walls. A hall or a church can carry a tower.
+        if outer not in drop and area[outer] < HALL_AREA_M2:
+            drop.setdefault(int(inner), "drawn inside another mapped house")
     for one, two in zip(*(side[shared > 0.5 * (area[a] + area[b] - shared)] for side in (a, b))):
         if one in drop or two in drop:
             continue
@@ -281,6 +287,7 @@ class City:
     service: np.ndarray
     piers: np.ndarray
     mapped_water: np.ndarray
+    open_sea: np.ndarray
     landmarks: np.ndarray
     # Mapped buildings that a landmark model stands in for.
     replaced: set[int] = field(default_factory=set)
@@ -322,9 +329,9 @@ def place(mapped: gpd.GeoDataFrame, added: gpd.GeoDataFrame, city: City) -> list
     gone = np.isin(ids, list(city.replaced)) & (np.arange(len(ids)) < count)
     hidden = gone.copy()
     area = shapely.area(first)
-    roads, water, bay, covered, service, piers, mapped_water, landmarks = (Nearby(part) for part in (
+    roads, water, bay, covered, service, piers, mapped_water, open_sea, landmarks = (Nearby(part) for part in (
         city.roads, np.concatenate((city.rivers, city.bay)), city.bay, city.covered,
-        city.service, city.piers, city.mapped_water, city.landmarks))
+        city.service, city.piers, city.mapped_water, city.open_sea, city.landmarks))
     entries: dict[int, dict] = {}
 
     def note(i: int, action: str, reason: str, **facts) -> None:
@@ -346,16 +353,16 @@ def place(mapped: gpd.GeoDataFrame, added: gpd.GeoDataFrame, city: City) -> list
         ring = first[i].buffer(3.0).difference(first[i])
         return mapped_water.overlap(first[i]) > IN_WATER * area[i] or mapped_water.overlap(ring) > IN_WATER * ring.area
 
-    # Mapped buildings first, then the added ones, large before small, which give way to both.
-    order = np.concatenate((np.arange(count), count + np.lexsort((ids[count:], -area[count:]))))
+    # Mapped buildings first, then the added ones. In both the small give way to the large.
+    order = np.concatenate((np.lexsort((ids[:count], -area[:count])), count + np.lexsort((ids[count:], -area[count:]))))
     rank = np.empty(len(ids), dtype=np.int64)
     rank[order] = np.arange(len(ids))
 
     def obstacles(i: int, skip_water: bool) -> dict[str, np.ndarray]:
         found = {"the road": roads.around(first[i]), "the water": water.around(first[i])[:0 if skip_water else None]}
-        if i >= count:
+        if i >= count or doubled[i]:
             near = neighbours(i)
-            found["another building"] = np.concatenate((shapes[near[rank[near] < rank[i]]], landmarks.around(first[i])))
+            found["another building"] = np.concatenate((shapes[near[rank[near] < rank[i]]], landmarks.around(first[i])[:0 if i < count else None]))
         return found
 
     on_road, in_water, at_covered = roads.touched(first), water.touched(first), covered.touched(first)
@@ -363,23 +370,36 @@ def place(mapped: gpd.GeoDataFrame, added: gpd.GeoDataFrame, city: City) -> list
     pairs = tree.query(first, predicate="intersects")
     beside = np.zeros(len(ids), dtype=bool)
     beside[pairs[0][pairs[0] != pairs[1]]] = True
+    # Mapped neighbours often share a wall that is drawn twice, so only a clear overlap between them counts.
+    a, b = pairs[:, (pairs[0] < pairs[1]) & (pairs[1] < count)]
+    a, b = (side[~gone[a] & ~gone[b]] for side in (a, b))
+    shared = shapely.area(shapely.intersection(first[a], first[b]))
+    clash = (shared > CLASH_M2) & (shared < 0.9 * np.minimum(area[a], area[b]))
+    doubled = np.zeros(len(ids), dtype=bool)
+    doubled[np.where(rank[a] > rank[b], a, b)[clash]] = True
 
     todo = []
     for i in order:
-        if gone[i] or not (on_road[i] or in_water[i] or (i >= count and (beside[i] or by_landmark[i]))):
+        if gone[i] or not (on_road[i] or in_water[i] or doubled[i] or (i >= count and (beside[i] or by_landmark[i]))):
             continue
         road, wet = roads.overlap(first[i]) if on_road[i] else 0.0, water.overlap(first[i]) if in_water[i] else 0.0
         skip_water = False
         if i < count:
             if road > TOLERANCE_M2 and (_KIND_OF_TAG.get(str(kinds[i]).lower()) == "canopy" or at_covered[i]):
-                note(i, "kept", "the road passes under it")
+                solid = _KIND_OF_TAG.get(str(kinds[i]).lower()) != "canopy" and area[i] < HALL_AREA_M2
+                note(i, "kept", "the road passes under it", **({"kind": "roof"} if solid else {}))
                 continue
             if road > TOLERANCE_M2 and is_passage(first[i], shapely.union_all(roads.around(first[i], 0)), shapely.union_all(service.around(first[i], 0))):
-                note(i, "kept", "the road runs through it")
+                # Drawn with walls, a gate would block its own road.
+                note(i, "kept", "the road runs through it", **({"kind": "roof"} if area[i] < HALL_AREA_M2 else {}))
                 continue
             if wet > TOLERANCE_M2 and at_pier[i]:
                 skip_water = True
                 note(i, "kept", "stands on a pier or quay")
+            elif wet > TOLERANCE_M2 and open_sea.overlap(first[i]) > IN_WATER * area[i]:
+                gone[i] = True
+                note(i, "removed", "floats in the open sea, so it is probably a vessel or a floating dock")
+                continue
             elif wet > TOLERANCE_M2 and over_water(i):
                 skip_water = True
                 note(i, "kept", "mapped as standing over water")
@@ -407,10 +427,10 @@ def place(mapped: gpd.GeoDataFrame, added: gpd.GeoDataFrame, city: City) -> list
                 stuck.append((i, skip_water))
             else:
                 share = float(shapes[i].intersection(obstacle).area) / area[i]
-                doubled = blocked.get("another building", 0.0) / area[i]
-                if i >= count and (share > 0.5 or doubled > MAX_CUT):
+                again = blocked.get("another building", 0.0) / area[i]
+                if i >= count and share > MAX_CUT:
                     gone[i] = True
-                    note(i, "removed", f"detected mostly inside {why}" if share > 0.5 else "detected twice", share=round(share, 3))
+                    note(i, "removed", "detected twice" if share <= 0.5 and again > MAX_CUT else f"detected largely inside {why}", share=round(share, 3))
                 else:
                     note(i, "conflict", f"still overlaps {why}", share=round(share, 3))
         todo = stuck
@@ -445,6 +465,7 @@ def load_city(work: Path, public: Path, grid: Grid, half_widths: dict) -> City:
     covered = covered_areas(details)
     fitted = (work / "roads_fitted.gpkg").is_file()
     structures = layer("structures")
+    areas = layer("water_areas")
     piers = structures.geometry[structures["kind"].isin(["pier", "quay"])].to_numpy()
     sites = json.loads((public / "landmarks.json").read_text(encoding="utf-8"))
     rivers, bay = drawn_water(public, grid)
@@ -452,7 +473,8 @@ def load_city(work: Path, public: Path, grid: Grid, half_widths: dict) -> City:
         roads=road_ribbons(layer("roads_fitted" if fitted else "roads"), covered, half_widths),
         rivers=rivers, bay=bay, covered=covered,
         service=details.geometry[details["highway"] == "service"].to_numpy(), piers=shapely.buffer(piers, PIER_MARGIN_M),
-        mapped_water=in_squares(shapely.make_valid(layer("water_areas").geometry.to_numpy())), landmarks=landmark_shapes(sites, grid),
+        mapped_water=in_squares(shapely.make_valid(areas.geometry.to_numpy())),
+        open_sea=in_squares(shapely.make_valid(areas.geometry[areas["kind"] == "ocean"].to_numpy())), landmarks=landmark_shapes(sites, grid),
         replaced={int(i) for site in sites for i in site["replacesOsmIds"]},
     )
 
@@ -489,9 +511,10 @@ def placement(cfg: dict | None = None) -> None:
     mapped, added = (gpd.read_file(work / f"{name}.gpkg").to_crs(grid.crs) for name in ("buildings", "buildings_ml"))
     city = load_city(work, public, grid, cfg.get("ground", {}).get("road_half_width_m", DEFAULT_HALF_WIDTH_M))
     entries = place(mapped, added, city)
-    changed = [entry for entry in entries if entry["shape"] is not None or entry["action"] == "removed"]
+    changed = [entry for entry in entries if entry["shape"] is not None or entry["action"] == "removed" or "kind" in entry]
     # In metres, so that a shape is not rounded on its way to the browser.
-    gpd.GeoDataFrame({"osm_id": [entry["id"] for entry in changed], "action": [entry["action"] for entry in changed]},
+    gpd.GeoDataFrame({"osm_id": [entry["id"] for entry in changed], "action": [entry["action"] for entry in changed],
+                      "kind": [entry.get("kind", "") for entry in changed]},
                      geometry=[entry["shape"] for entry in changed], crs=grid.crs).to_file(work / FILE, driver="GPKG", layer="placement", index=False)
     data = report(entries, {"osm": len(mapped), "ml": len(added)})
     write_report(data, repo_path(cfg["paths"]["reports"]) / "placement.json")
