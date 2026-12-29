@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { sceneToGrid } from '../src/geo/grid';
 import type { Ground } from '../src/geo/ground';
-import type { LineJunctions } from './roadJunctions';
+import type { LineJunctions, Occupied } from './roadJunctions';
 import { edgeOpen, findJunctions, placeAt } from './roadJunctions';
 import type { RoadClass, RoadIndex, RoadLine, RoadStation } from './roadNetwork';
-import { HALF_WIDTH, roadStations } from './roadNetwork';
+import { roadStations } from './roadNetwork';
 import type { FurnitureKind, NightUniform } from './roadsideModels';
 import {
   buildFurnitureGeometry, createFurnitureMaterial, createHaloGeometry, createHaloMaterial, createWireGeometry,
@@ -12,6 +12,7 @@ import {
 } from './roadsideModels';
 import { KERB_M, LIFT_M } from './roads';
 import type { VehicleKind } from './roadVehicles';
+import { FOUR_LANES_M } from './roadMaterial';
 import { buildVehicleGeometry, createVehicleMaterial, VEHICLES } from './roadVehicles';
 
 export interface RoadsideOptions {
@@ -21,6 +22,8 @@ export interface RoadsideOptions {
   vehicles?: boolean;
   /** How far lamps are drawn, in metres; every other distance scales with it. Default 1200. */
   radius?: number;
+  /** Whether a building stands at a point, so that nothing is put inside one. */
+  occupied?: Occupied;
 }
 
 export interface Roadside {
@@ -92,8 +95,23 @@ const LOCAL_WITH_POLES = 1 / 3;
 const TRANSFORMER_SHARE = 1 / 6;
 const LONGEST_SPAN_M = 62;
 const JOIN_M = 45;
+/** In a tight street poles and lamps stand right at the edge, between the wheels and the wall. */
+const TIGHT_OFFSET_M = 0.15;
+/** Half the thickness of a pole, with a little to spare. */
+const POST_ROOM_M = 0.14;
+/** A service cable ends at the first wall within this distance behind its pole. */
+const SERVICE_REACH_M = 14;
 const LAMP = { first: 18, step: 36, offset: 0.45 };
 const ROAD_GAP_M = 0.6;
+/** Below this half width two vehicles cannot pass each other, so all traffic goes one way. */
+const TWO_WAY_M = 2.6;
+/** Both ways are kept apart this far beyond a narrow stretch. */
+const YIELD_M = 8;
+/** What a parked vehicle must leave free for others to squeeze past. */
+const PASSING_ROOM_M = 1.2;
+
+/** From small roads to big ones. */
+const CLASSES: readonly RoadClass[] = ['local', 'minor', 'major'];
 
 type Mix = ReadonlyArray<[VehicleKind, number]>;
 const TRAFFIC: Record<'major' | 'minor' | 'parkedMinor' | 'local', Mix> = {
@@ -158,20 +176,27 @@ class Track {
     const a = stations[low];
     const b = stations[high];
     const t = Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s || 1)));
-    const mix = (key: 'x' | 'z' | 'nx' | 'nz' | 'left' | 'center' | 'right') => a[key] + (b[key] - a[key]) * t;
+    const mix = (key: 'x' | 'z' | 'nx' | 'nz' | 'w' | 'left' | 'center' | 'right') => a[key] + (b[key] - a[key]) * t;
     const run = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     return {
-      x: mix('x'), z: mix('z'), nx: mix('nx'), nz: mix('nz'), left: mix('left'), center: mix('center'), right: mix('right'),
+      x: mix('x'), z: mix('z'), nx: mix('nx'), nz: mix('nz'), w: mix('w'), left: mix('left'), center: mix('center'), right: mix('right'),
       bridge: a.bridge || b.bridge,
       forward: [(b.x - a.x) / run, (b.z - a.z) / run] as [number, number],
     };
+  }
+
+  /** The least half width within `reach` metres of a place. */
+  narrowest(s: number, reach: number): number {
+    let least = Math.min(this.at(s - reach).w, this.at(s + reach).w);
+    for (const p of this.stations) if (Math.abs(p.s - s) < reach && p.w < least) least = p.w;
+    return least;
   }
 
   /** A point on the carriageway surface; beyond its edge the height stays that of the edge. */
   point(s: number, across: number): Vec3 {
     const p = this.at(s);
     const edge = across > 0 ? p.left : p.right;
-    const share = Math.min(1, Math.abs(across) / this.line.halfWidth);
+    const share = Math.min(1, Math.abs(across) / p.w);
     return [p.x + p.nx * across, p.center + (edge - p.center) * share + LIFT_M[this.line.roadClass], p.z + p.nz * across];
   }
 }
@@ -196,8 +221,9 @@ export class RoadsidePlanner {
     private readonly ground: Ground,
     private readonly landcover?: Uint8Array,
     private readonly withVehicles = true,
+    private readonly occupied?: Occupied,
   ) {
-    this.junctions = findJunctions(lines).lines;
+    this.junctions = findJunctions(lines, occupied).lines;
   }
 
   plan(id: number): LineItems {
@@ -224,6 +250,12 @@ export class RoadsidePlanner {
     return this.ground.sample(x, z) < 0 || this.ground.channelAt(x, z) > 0;
   }
 
+  /** Whether a post fits here without touching a building. */
+  private clearOfWalls(x: number, z: number): boolean {
+    const { occupied } = this;
+    return !occupied || ![[0, 0], [POST_ROOM_M, 0], [-POST_ROOM_M, 0], [0, POST_ROOM_M], [0, -POST_ROOM_M]].some(([dx, dz]) => occupied(x + dx, z + dz));
+  }
+
   private gapToOthers(x: number, z: number, id: number): number {
     return this.index.edgeDistance(x, z, (segment) => segment.line !== id);
   }
@@ -248,24 +280,27 @@ export class RoadsidePlanner {
     const p = track.at(s);
     if (p.bridge || !this.builtUp(p.x, p.z) || !edgeOpen(this.junctions[id], Math.sign(across), s)) return false;
     const [x, , z] = track.point(s, across);
-    return !this.inWater(x, z) && this.gapToOthers(x, z, id) > ROAD_GAP_M;
+    return !this.inWater(x, z) && this.gapToOthers(x, z, id) > ROAD_GAP_M && this.clearOfWalls(x, z);
   }
 
   private addPoles(items: LineItems, track: Track, id: number, random: () => number): void {
-    const { roadClass, halfWidth } = track.line;
+    const { roadClass } = track.line;
     const chosen = random();
     if (roadClass === 'local' && chosen > LOCAL_WITH_POLES) return;
     // Mapped roads are cut into short pieces. Short ones get a pole by chance, so the average stays right.
     const share = track.length / POLE_SPACING_M;
     const count = share >= 2 ? Math.round(share) : Math.floor(share + random());
-    const across = -(halfWidth + POLE_OFFSET_M[roadClass]);
+    const offsets = [POLE_OFFSET_M[roadClass], TIGHT_OFFSET_M];
     const lampBetween = (s: number) =>
       roadClass !== 'local' && lampPositions(track.length).some((lamp) => lamp.side < 0 && Math.abs(lamp.s - s) < 1.5);
     for (let i = 0; i < count; i++) {
       const wanted = ((i + 0.5) * track.length) / count;
       const [variant, tone, drop] = [random(), random(), random()];
-      const s = [0, 3, -3, 6, -6, 9, -9].map((shift) => wanted + shift).find((at) => this.free(track, at, across, id) && !lampBetween(at));
-      if (s === undefined) continue;
+      const shifts = [0, 3, -3, 6, -6, 9, -9];
+      const spots = offsets.flatMap((offset) => shifts.map((shift) => ({ s: wanted + shift, across: -(track.at(wanted + shift).w + offset) })));
+      const spot = spots.find(({ s, across }) => this.free(track, s, across, id) && !lampBetween(s));
+      if (!spot) continue;
+      const { s, across } = spot;
       const light = 0.82 + 0.3 * tone;
       const pole: Pole = this.stand(track, s, across, variant < TRANSFORMER_SHARE ? 'transformer' : 'pole', [light, light * 0.99, light * 0.96], tone);
       const last = items.poles[items.poles.length - 1];
@@ -275,22 +310,36 @@ export class RoadsidePlanner {
         // A service cable to the house behind the pole.
         const reach = 5 + 4 * tone;
         const along = (variant - 0.5) * 8;
-        const x = pole.at[0] - pole.toRoad[0] * reach + pole.forward[0] * along;
-        const z = pole.at[2] - pole.toRoad[1] * reach + pole.forward[1] * along;
-        if (this.gapToOthers(x, z, id) > 1) items.spans.push({ from: pole, to: [x, this.ground.sample(x, z) + 3.6 + tone, z], seed: drop });
+        const [dx, dz] = [pole.forward[0] * along - pole.toRoad[0] * reach, pole.forward[1] * along - pole.toRoad[1] * reach];
+        const share = this.wallShare(pole.at, dx, dz);
+        const [x, z] = [pole.at[0] + dx * share, pole.at[2] + dz * share];
+        if (share > 0 && this.gapToOthers(x, z, id) > (this.occupied ? 0.1 : 1)) items.spans.push({ from: pole, to: [x, this.ground.sample(x, z) + 3.6 + tone, z], seed: drop });
       }
     }
+  }
+
+  /** How far a service cable runs from a pole before it meets a wall, as a share of `dx, dz`; 0 when no wall is near. */
+  private wallShare([x, , z]: Vec3, dx: number, dz: number): number {
+    const { occupied } = this;
+    if (!occupied) return 1;
+    const length = Math.hypot(dx, dz);
+    for (let d = 0.2; d < SERVICE_REACH_M; d += 0.2) {
+      if (occupied(x + (dx * d) / length, z + (dz * d) / length)) return Math.max(0, d - 0.2) / length;
+    }
+    return 0;
   }
 
   private addLamps(items: LineItems, track: Track, id: number, random: () => number): void {
     for (const { s, side } of lampPositions(track.length)) {
       const tone = random();
-      const across = side * (track.line.halfWidth + LAMP.offset);
       const p = track.at(s);
       // Lit wherever the centre line is in built-up land and not on a bridge.
       if (p.bridge || !this.builtUp(p.x, p.z) || !edgeOpen(this.junctions[id], side, s)) continue;
-      const [x, , z] = track.point(s, across);
-      if (this.inWater(x, z) || this.gapToOthers(x, z, id) <= 0.1) continue;
+      const across = [LAMP.offset, TIGHT_OFFSET_M].map((offset) => side * (p.w + offset)).find((at) => {
+        const [x, , z] = track.point(s, at);
+        return !this.inWater(x, z) && this.gapToOthers(x, z, id) > 0.1 && this.clearOfWalls(x, z);
+      });
+      if (across === undefined) continue;
       const light = 0.85 + 0.25 * tone;
       items.lamps.push(this.stand(track, s, across, 'lamp', [light, light, light], tone));
     }
@@ -298,18 +347,19 @@ export class RoadsidePlanner {
 
   /** Signs and bollards where a road runs into a wider one. */
   private addSmall(items: LineItems, track: Track, id: number, random: () => number): void {
-    const { roadClass, halfWidth, points } = track.line;
+    const { roadClass, points } = track.line;
     if (this.junctions[id].unmarked) return;
     for (const [end, inward] of [[0, 1], [track.length, -1]] as const) {
       const [chance, tone] = [random(), random()];
       const [x, z] = points[inward > 0 ? 0 : points.length - 1];
-      const meets = (wider: boolean) => this.index.edgeDistance(x, z, (segment) => segment.line !== id && (wider ? segment.halfWidth > halfWidth : segment.halfWidth > HALF_WIDTH.local)) < 0;
-      // The right-hand side as seen by a driver who comes towards this end.
-      const across = halfWidth * inward + 0.5 * inward;
+      const rank = CLASSES.indexOf(roadClass);
+      const meets = (wider: boolean) => this.index.edgeDistance(x, z, (segment) => segment.line !== id && CLASSES.indexOf(segment.roadClass) > (wider ? rank : 0)) < 0;
       const place = (kind: 'stopSign' | 'crossingSign' | 'bollard', s: number, offset: number) => {
         const at = end + inward * s;
-        if (!this.free(track, at, across + inward * offset, id)) return;
-        const item = this.stand(track, at, across + inward * offset, kind, NO_TINT, tone + s);
+        // The right-hand side as seen by a driver who comes towards this end.
+        const across = inward * (track.at(at).w + 0.5 + offset);
+        if (!this.free(track, at, across, id)) return;
+        const item = this.stand(track, at, across, kind, NO_TINT, tone + s);
         items.small.push(item);
       };
       if (roadClass !== 'major' && chance < 0.6 && meets(true)) place('stopSign', 7.5, 0);
@@ -320,7 +370,7 @@ export class RoadsidePlanner {
   }
 
   private addVehicles(items: LineItems, track: Track, id: number, random: () => number): void {
-    const { roadClass, halfWidth } = track.line;
+    const { roadClass } = track.line;
     // Both sides of a narrow street share one stream, so that parked vehicles never block it.
     const streams: Array<1 | -1 | 0> = roadClass === 'local' ? [0] : [1, -1];
     const free = HEADWAY_M[roadClass] - 4.2;
@@ -337,12 +387,18 @@ export class RoadsidePlanner {
         const [sway, turn, paint, keep, seed] = [random() - 0.5, random() - 0.5, random(), random(), random()];
         const { length, width, paints } = VEHICLES[kind];
         const small = kind === 'motorbike' || kind === 'tricycle';
-        const edge = halfWidth - 0.2 - width / 2;
-        const lane = Math.min(edge, halfWidth / 2 + (small ? 0.55 : 0) + sway * 0.4);
-        const across = side * (parked ? edge - 0.08 * (sway + 0.5) : lane);
         const middle = s + length / 2;
+        const w = track.narrowest(middle, length / 2);
+        const oneWay = roadClass !== 'local' && track.narrowest(middle, length / 2 + YIELD_M) < TWO_WAY_M;
+        const edge = w - 0.2 - width / 2;
+        // Of two lanes each way, slow vehicles keep to the outer one.
+        const middleOfLane = w < FOUR_LANES_M ? w / 2 + (small ? 0.55 : 0) : w * (small || turn > 0 ? 0.75 : 0.25);
+        const lane = Math.min(edge, middleOfLane + sway * 0.4);
+        const across = side * (parked ? edge - 0.08 * (sway + 0.5) : lane);
+        // Parked vehicles leave room to pass, and moving ones stay on their own side unless the street is one-way there.
+        const fits = parked ? 2 * w > width + 0.2 + PASSING_ROOM_M : lane > (oneWay ? 0 : width / 2);
         s += length + gap();
-        if (!this.vehicleFits(track, middle, across, length, width, parked, keep, id)) continue;
+        if (!fits || (oneWay && stream < 0) || !this.vehicleFits(track, middle, across, length, width, parked, keep, id)) continue;
         items.vehicles.push({ ...this.vehicle(track, middle, across, -side, kind, turn * (parked ? 0.06 : 0.04)), tint: colorOf(paints[Math.floor(paint * paints.length)]), seed, parked });
       }
     }
@@ -358,6 +414,7 @@ export class RoadsidePlanner {
       for (const aside of [-0.5, 0.5]) {
         const [x, , z] = track.point(s + along * length, across + aside * (width + 0.15));
         if (!p.bridge && this.inWater(x, z)) return false;
+        if (this.occupied?.(x, z)) return false;
         // Staying off every other carriageway also keeps vehicles of different roads apart.
         if (this.gapToOthers(x, z, id) < 0.1) return false;
       }
@@ -667,7 +724,7 @@ export function createRoadside(
   index: RoadIndex,
   ground: Ground,
   landcover?: Uint8Array,
-  { enabled = true, vehicles = true, radius = FULL_RADIUS_M }: RoadsideOptions = {},
+  { enabled = true, vehicles = true, radius = FULL_RADIUS_M, occupied }: RoadsideOptions = {},
 ): Roadside {
   const group = new THREE.Group();
   group.name = 'roadside';
@@ -676,7 +733,7 @@ export function createRoadside(
   const scale = radius / FULL_RADIUS_M;
   const night: NightUniform = { value: 0 };
   const meshes = new RoadsideMeshes(group, night, vehicles, scale);
-  const map = new RoadsideCells(lines, new RoadsidePlanner(lines, index, ground, landcover, vehicles));
+  const map = new RoadsideCells(lines, new RoadsidePlanner(lines, index, ground, landcover, vehicles, occupied));
   const halfCell = CELL_M * Math.SQRT1_2;
   const position = new THREE.Vector3();
   const last = new THREE.Vector3(Infinity, 0, 0);

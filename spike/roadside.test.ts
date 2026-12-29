@@ -112,6 +112,47 @@ describe('roadside planning', () => {
   });
 });
 
+describe('beside buildings', () => {
+  const street = (halfWidth: number, roadClass: RoadLine['roadClass'] = 'minor'): RoadLine[] => [{ roadClass, halfWidth, points: [[-200, -400], [-200, 400]] }];
+  const plan = (halfWidth: number, wallGap: number, roadClass?: RoadLine['roadClass']) => {
+    const occupied = (x: number, z: number) => Math.abs(x + 200) > halfWidth + wallGap && Math.abs(x + 200) < 20 && Math.abs(z) < 390;
+    const line = street(halfWidth, roadClass);
+    return { occupied, ...new RoadsidePlanner(line, new RoadIndex(line), ground, builtUp, true, occupied).plan(0) };
+  };
+
+  it('stands poles and lamps at the edge of a tight street, and none where there is no room', () => {
+    const tight = plan(3.25, 0.35);
+    expect(tight.poles.length).toBeGreaterThan(18);
+    expect(tight.lamps.length).toBeGreaterThan(15);
+    for (const { at } of [...tight.poles, ...tight.lamps, ...tight.small]) expect(tight.occupied(at[0], at[2])).toBe(false);
+    expect(plan(3.25, 0).poles.filter((pole) => Math.abs(pole.at[2]) < 389)).toHaveLength(0);
+  });
+
+  it('ties service cables to the wall of a house, and to nothing where no house is near', () => {
+    const cables = plan(3.25, 3).spans.filter((span) => Array.isArray(span.to)).map((span) => span.to as number[]);
+    expect(cables.length).toBeGreaterThan(3);
+    for (const [x] of cables) expect(Math.abs(Math.abs(x + 200) - 6.25)).toBeLessThan(0.3);
+    expect(plan(3.25, 30).spans.filter((span) => Array.isArray(span.to))).toHaveLength(0);
+  });
+
+  it('lets traffic go one way where two vehicles cannot pass, and keeps alleys free of cars', () => {
+    const narrow = plan(2.2, 3).vehicles.filter((vehicle) => !vehicle.parked);
+    expect(narrow.length).toBeGreaterThan(3);
+    expect(new Set(narrow.map((vehicle) => Math.sign(vehicle.matrix[10]))).size).toBe(1);
+    const alley = plan(1.2, 3, 'local').vehicles;
+    expect(alley.length).toBeGreaterThan(0);
+    expect(new Set(alley.map((vehicle) => vehicle.kind))).toEqual(new Set(['motorbike']));
+  });
+
+  it('drives nothing through a building', () => {
+    const line = street(3.25);
+    const inHouse = (x: number, z: number) => Math.abs(x + 200) < 4 && Math.abs(z) < 60;
+    const found = new RoadsidePlanner(line, new RoadIndex(line), ground, builtUp, true, inHouse).plan(0).vehicles;
+    expect(found.length).toBeGreaterThan(5);
+    expect(found.flatMap(corners).some(([x, z]) => inHouse(x, z))).toBe(false);
+  });
+});
+
 describe('vehicles', () => {
   it('keep right and point the way they are going', () => {
     expect(vehicles.length).toBeGreaterThan(60);

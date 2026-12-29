@@ -30,7 +30,11 @@ vJunction = aJunction;
 vLit = aLit;
 vRoadWorld = (modelMatrix * vec4(position, 1.0)).xyz;`;
 
+/** From this half width on, a road has two lanes each way. */
+export const FOUR_LANES_M = 6.2;
+
 const HELPERS = `
+const float FOUR_LANES = ${FOUR_LANES_M.toFixed(1)};
 uniform float uWet;
 uniform float uNight;
 varying vec4 vRoad;
@@ -135,17 +139,19 @@ const ASPHALT = `
 void roadAsphalt(inout RoadLook look, vec2 p, float across, float along, float halfWidth, bool major) {
   float lane = halfWidth * 0.5;
   float side = across < 0.0 ? 0.0 : 1.0;
+  float group = major ? 4.0 : 3.0; // chance must not depend on the width, which changes along a road
   vec3 base = major ? vec3(0.158, 0.150, 0.138) : vec3(0.172, 0.163, 0.148);
 
   // Broad tone: sun and weather over tens of metres, and stretches resurfaced one lane at a time.
   float tone = 1.0 + 0.20 * roadGrain(p, 0.045) + 0.22 * roadGrain(p, 0.21) + 0.13 * roadGrain(p, 1.1);
   float stretch = along / 67.0 + side * 0.43;
-  float resurfaced = roadHash(vec2(floor(stretch), side + floor(halfWidth) * 7.0)) - 0.5;
+  float resurfaced = roadHash(vec2(floor(stretch), side + group * 7.0)) - 0.5;
   tone *= 1.0 + 0.20 * resurfaced * rInLane;
   tone *= 1.0 + 0.24 * (roadNoise(vec2(across * 1.6, along * 0.07)) - 0.5) * rInLane;
 
   // Wheels polish two tracks per lane, and engines drip between them.
   float off = abs(abs(across) - lane);
+  if (halfWidth > FOUR_LANES) off = abs(off - halfWidth * 0.25);
   float track = exp(-pow((off - 0.80) / 0.30, 2.0)) * rInLane;
   float drip = exp(-pow(off / 0.34, 2.0)) * rInLane * (0.35 + 0.9 * roadNoise(vec2(across * 2.0, along * 0.21)));
   tone *= (1.0 - 0.12 * track) * (1.0 - 0.17 * drip);
@@ -158,9 +164,9 @@ void roadAsphalt(inout RoadLook look, vec2 p, float across, float along, float h
 
   // Saw-cut repairs: ragged boxes of newer or older asphalt with a tar edge, and trenches across the road.
   float cellAlong = floor(along / 12.0);
-  vec2 cell = vec2(cellAlong + floor(halfWidth) * 53.0, side);
+  vec2 cell = vec2(cellAlong + group * 53.0, side);
   float seed = roadHash(cell + 0.37);
-  float trenchSeed = roadHash(vec2(floor(along / 71.0), 5.0 + halfWidth));
+  float trenchSeed = roadHash(vec2(floor(along / 71.0), 5.0 + group));
   float shape = 1e3;
   if (seed > 0.72) {
     vec2 size = vec2(0.45 + 0.75 * roadHash(cell + 4.1), 0.6 + 2.3 * pow(roadHash(cell + 8.3), 2.0));
@@ -197,7 +203,7 @@ void roadAsphalt(inout RoadLook look, vec2 p, float across, float along, float h
     if (failed > 0.0 && rPixel < 0.12) crack = max(crack, roadLine(roadCrack(p + 5.0, 2.1), 0.004, rPixel) * failed);
     // A crack straight across every so often, and the seam the paver leaves along the road.
     float athwart = along - (floor(along / 19.0) + 0.5) * 19.0 + 0.7 * (roadNoise(vec2(across * 0.7, along * 0.02)) - 0.5) + 0.12 * roadNoise(p * 6.0);
-    float athwartSeed = roadHash(vec2(floor(along / 19.0), halfWidth));
+    float athwartSeed = roadHash(vec2(floor(along / 19.0), group));
     tar = max(tar, roadLine(athwart, 0.024, rPixel) * step(0.45, athwartSeed) * rInLane * 0.8);
     float seam = abs(across) - halfWidth + 1.15 + 0.05 * roadNoise(vec2(along * 0.8, side)) + 0.35 * roadNoise(vec2(along * 0.09, side + 3.0));
     crack = max(crack, 0.7 * roadLine(seam, 0.005, rPixelAcross) * smoothstep(0.45, 0.65, roadNoise(vec2(along * 0.11, side + 7.0))) * rInLane);
@@ -212,7 +218,7 @@ void roadAsphalt(inout RoadLook look, vec2 p, float across, float along, float h
 
   // Manhole lids, each with a cast frame set in a collar of patching.
   float lidCell = floor(along / 47.0);
-  float lidSeed = roadHash(vec2(lidCell, 21.0 + halfWidth));
+  float lidSeed = roadHash(vec2(lidCell, 21.0 + group));
   if (lidSeed > 0.42 && rPixel < 0.5) {
     vec2 q = vec2(across - (lidSeed > 0.7 ? lane : -lane) * (0.82 + 0.3 * fract(lidSeed * 17.0)), along - (lidCell + 0.3 + 0.4 * fract(lidSeed * 53.0)) * 47.0);
     float d = length(q);
@@ -255,8 +261,10 @@ void roadGutter(inout RoadLook look, vec2 p, float across, float along) {
 const CONCRETE = `
 // Neighbourhood streets are poured concrete, one slab per lane, many cracked and some replaced.
 void roadConcrete(inout RoadLook look, vec2 p, float across, float along, float halfWidth) {
-  float side = across < 0.0 ? 0.0 : 1.0;
-  vec2 cell = vec2(floor(along / 4.5), side + floor(halfWidth) * 3.0);
+  // An alley is one slab wide and has no joint down its middle.
+  float lanes = step(1.7, halfWidth);
+  float side = across < 0.0 ? 0.0 : lanes;
+  vec2 cell = vec2(floor(along / 4.5), side + 6.0);
   vec2 q = vec2(abs(across), along - (cell.x + 0.5) * 4.5);
   float seed = roadHash(cell + 0.7);
   float seed2 = roadHash(cell + 13.9);
@@ -269,14 +277,14 @@ void roadConcrete(inout RoadLook look, vec2 p, float across, float along, float 
   // Broom marks across the slab.
   if (rPixel < 0.04) tone *= 1.0 + 0.10 * (roadNoise(vec2(across * 3.0, along * 60.0)) - 0.5) * roadDetail(60.0);
   // Tyres darken two tracks, with rubber smeared unevenly along them.
-  float track = exp(-pow((abs(across) - 0.95) / 0.30, 2.0)) * rInLane;
+  float track = exp(-pow((abs(across) - min(0.95, 0.55 * halfWidth)) / 0.30, 2.0)) * rInLane;
   tone *= 1.0 - (0.10 + 0.17 * roadNoise(vec2(across * 2.2, along * 0.30))) * track;
   tone *= 1.0 - 0.22 * smoothstep(0.66, 0.90, roadNoise(p * 0.8 + 23.0)) * roadDetail(0.8);
   look.color *= tone * (1.0 + 0.34 * roadStones(look, p, 0.45));
   look.low = 0.05 * track;
 
   float ragged = 0.05 * (roadNoise(p * 7.0) - 0.5);
-  float joint = max(roadLine(abs(q.y) - 2.25, 0.014, rPixelAlong), roadLine(across, 0.012, rPixelAcross)) * rInLane;
+  float joint = max(roadLine(abs(q.y) - 2.25, 0.014, rPixelAlong), roadLine(across, 0.012, rPixelAcross) * lanes) * rInLane;
   if (rPixel < 0.5) {
     // Some slabs were cut out and filled with asphalt.
     float fill = step(0.93, seed2) * roadInside(roadBox(q - vec2(halfWidth * 0.5, 0.6), vec2(0.8, 1.0)) + 4.0 * ragged, rPixel) * rInLane;
@@ -314,7 +322,7 @@ void roadConcrete(inout RoadLook look, vec2 p, float across, float along, float 
 void roadSidewalk(inout RoadLook look, vec2 p, float across, float along, float halfWidth) {
   float inward = abs(across) - halfWidth;
   float stretch = floor(along / 74.0 + (across < 0.0 ? 0.5 : 0.0));
-  float seed = roadHash(vec2(stretch, floor(halfWidth) + 31.0));
+  float seed = roadHash(vec2(stretch, 34.0));
   float kerb = roadInside(inward - 0.18, rPixelAcross);
   look.roughness = 0.90;
 
@@ -406,8 +414,11 @@ void roadPaint(inout RoadLook look, vec2 p, float across, float along, float hal
   if (major) {
     yellow = max(roadLine(across - 0.15, 0.06, rPixelAcross), roadLine(across + 0.15, 0.06, rPixelAcross)) * lines;
     white = roadLine(rEdge - 0.45, 0.065, rPixelAcross) * edges;
+    // Room for four lanes.
+    white = max(white, roadLine(abs(across) - halfWidth * 0.5, 0.06, rPixelAcross) * roadBars(along, 7.5, 3.0, rPixelAlong) * lines * step(FOUR_LANES, halfWidth));
   } else {
-    white = roadLine(across, 0.065, rPixelAcross) * roadBars(along, 7.5, 3.0, rPixelAlong) * lines;
+    // Two lines of traffic do not fit where a street is this narrow, so nobody paints a line there.
+    white = roadLine(across, 0.065, rPixelAcross) * roadBars(along, 7.5, 3.0, rPixelAlong) * lines * smoothstep(2.35, 2.55, halfWidth);
   }
   float traffic = 0.0; // tyres wear marks that lie across their path much faster
   if (crossing && stop < 16.0) {
@@ -418,8 +429,8 @@ void roadPaint(inout RoadLook look, vec2 p, float across, float along, float hal
     white = max(white, traffic);
     if (major) {
       // The junction's mouth is one fixed spot, so its whole arrow agrees on the same shape.
-      bool turns = roadHash(vec2(floor((along + ahead * stop) / 7.0 + 0.37), halfWidth)) > 0.45;
-      vec2 q = vec2(-across * ahead - halfWidth * 0.49, 13.0 - stop);
+      bool turns = roadHash(vec2(floor((along + ahead * stop) / 7.0 + 0.37), 4.75)) > 0.45;
+      vec2 q = vec2(-across * ahead - halfWidth * (halfWidth > FOUR_LANES ? 0.25 : 0.49), 13.0 - stop);
       float arrow = q.y > -0.5 && q.y < 4.5 ? roadArrow(q, turns, rPixel) : 0.0;
       white = max(white, arrow);
       traffic = max(traffic, arrow);

@@ -16,6 +16,7 @@ import type { BuildingDetails } from './buildingDetails';
 import { describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { createRoads, setRoadsWeather } from './roads';
 import { createRoadside, type Roadside } from './roadside';
+import { loadOccupied } from './roadObstacles';
 import { loadRoadLines, RoadIndex } from './roadNetwork';
 import { createRivers, riverSurface } from './rivers';
 import { settleTrees } from './settleTrees';
@@ -481,9 +482,10 @@ async function start() {
     async () => {
       if (roadLines.error) throw roadLines.error;
       const landcover = data.landcover.ok ? data.landcover.value : undefined;
+      const occupied = await loadOccupied();
       return {
-        surface: createRoads(roadLines.lines, roadIndex, ground, landcover, quality.roads),
-        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, quality.roadside),
+        surface: createRoads(roadLines.lines, roadIndex, ground, landcover, { ...quality.roads, occupied }),
+        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, { ...quality.roadside, occupied }),
       };
     },
     ({ surface, furniture }) => {

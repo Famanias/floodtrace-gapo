@@ -79,4 +79,18 @@ describe('road junctions', () => {
     expect(placeAt(lines[0], 20).stop).toBeLessThan(0);
     expect(placeAt(lines[1], 50)).toMatchObject({ cross: 1, ahead: -1 });
   });
+
+  it('draws a corner tighter, or not at all, where a building stands on it', () => {
+    const radii = (from: number) => findJunctions(tee, (x, z) => x > 3.25 + from && z > 4.75 + from).corners.map((c) => c.radius);
+    const [free] = findJunctions(tee).corners.map((c) => c.radius);
+    expect(Math.min(...radii(1))).toBeLessThan(free);
+    expect(radii(1)).toHaveLength(2);
+    expect(radii(0)).toHaveLength(1);
+  });
+
+  it('measures each arm by its width at the junction', () => {
+    const narrowing: RoadLine = { roadClass: 'minor', halfWidth: 3.25, points: [[0, 0], [0, 40], [0, 90]], halfWidths: [2, 2, 3.25] };
+    const { corners } = findJunctions([tee[0], narrowing]);
+    for (const { tip } of corners) expect(Math.abs(tip[0])).toBeCloseTo(2);
+  });
 });

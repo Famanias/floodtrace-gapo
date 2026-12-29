@@ -21,6 +21,16 @@ describe('road asset validation', () => {
     expect(line.points).toHaveLength(2);
     expect(line.roadClass).toBe('local');
   });
+  it('takes the width from the data, and the usual one where it is missing or broken', () => {
+    const coordinates = [[120.28, 14.83], [120.28, 14.83], [120.281, 14.83], [120.282, 14.83]];
+    const read = (properties: object) => toRoadLines([{ geometry: { type: 'LineString', coordinates }, properties: { road_class: 'minor', ...properties } }])[0];
+    expect(read({}).halfWidth).toBe(HALF_WIDTH.minor);
+    expect(read({ width: 5 })).toMatchObject({ halfWidth: 2.5 });
+    // The repeated point goes, and so does its width.
+    expect(read({ width: 6, widths: [6, 6, 4, 5] })).toMatchObject({ halfWidth: 3, halfWidths: [3, 2, 2.5] });
+    expect(read({ width: 6, widths: [6, 4] }).halfWidths).toBeUndefined();
+    expect(read({ width: 'wide' }).halfWidth).toBe(HALF_WIDTH.minor);
+  });
 });
 
 const grid = { crs: 'EPSG:32651', cellSize: 30, width: 14, height: 14, west: 0, north: 420, originE: 210, originN: 210 };
@@ -109,5 +119,41 @@ describe('road mesh', () => {
     expect(index.crossingDistance(100, 0, 0, 1, 0)).toBe(Infinity);
     expect(index.crossingDistance(58, 0, 0, 1, 0)).toBeCloseTo(8 - HALF_WIDTH.minor);
     expect(index.edgeDistance(150, 1)).toBeCloseTo(1 - HALF_WIDTH.local);
+  });
+
+  it('narrows along a road without a break, and measures from the real edge', () => {
+    const street: RoadLine = { roadClass: 'minor', halfWidth: 3, points: [[-100, 0], [0, 0], [100, 0]], halfWidths: [3, 1.5, 3] };
+    const flat = createGround(grid, new Float32Array(14 * 14).fill(5));
+    const stations = roadStations(street, flat);
+    expect(Math.min(...stations.map((p) => p.w))).toBeCloseTo(1.5, 1);
+    for (const p of stations) expect(p.w).toBeCloseTo(1.5 + Math.abs(p.x) * 0.015, 1);
+    const index = new RoadIndex([street]);
+    expect(index.edgeDistance(0, 4)).toBeCloseTo(2.5);
+    expect(index.edgeDistance(-50, 4)).toBeCloseTo(4 - 2.25);
+  });
+
+  describe('beside buildings', () => {
+    const flat = createGround(grid, new Float32Array(14 * 14).fill(5));
+    const landcover = new Uint8Array(14 * 14).fill(50);
+    const street = [road('minor', [-100, 0], [100, 0])];
+    /** How deep the pavement on one side is at a place along the road, 0 where there is none. */
+    const depthAt = (x: number, occupied?: (x: number, z: number) => boolean) => Math.max(0, ...buildRoadGeometries(street, new RoadIndex(street), flat, landcover, { occupied }).flatMap((g) => {
+      const [p, kind, index] = [g.getAttribute('position'), g.getAttribute('aRoad'), g.index!.array];
+      return Array.from({ length: index.length / 3 }, (_, i) => [index[3 * i], index[3 * i + 1], index[3 * i + 2]])
+        .filter((t) => kind.getW(t[0]) === SURFACE.sidewalk && Math.min(...t.map((v) => p.getX(v))) <= x && Math.max(...t.map((v) => p.getX(v))) >= x)
+        .map((t) => Math.max(...t.map((v) => p.getZ(v))) - HALF_WIDTH.minor);
+    }));
+    const wall = (from: number) => (x: number, z: number) => Math.abs(x) < 10 && z > HALF_WIDTH.minor + from;
+
+    it('narrows the pavement to the room there is', () => {
+      expect(depthAt(0)).toBeCloseTo(1.5);
+      expect(depthAt(0, wall(1))).toBeCloseTo(0.75);
+      expect(depthAt(50, wall(1))).toBeCloseTo(1.5);
+    });
+
+    it('leaves the pavement out where a wall stands at the kerb', () => {
+      expect(depthAt(0, wall(0.3))).toBe(0);
+      expect(depthAt(50, wall(0.3))).toBeCloseTo(1.5);
+    });
   });
 });

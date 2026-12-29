@@ -3,10 +3,10 @@ import { sceneToGrid } from '../src/geo/grid';
 import type { Ground } from '../src/geo/ground';
 import type { RoadWeather } from './roadMaterial';
 import { createRoadMaterial, setRoadWeather, SURFACE } from './roadMaterial';
-import type { Corner, CornerFoot, LineJunctions } from './roadJunctions';
+import type { Corner, CornerFoot, LineJunctions, Occupied } from './roadJunctions';
 import { breaksAlong, edgeOpen, findJunctions, placeAt } from './roadJunctions';
 import type { RoadClass, RoadLine, RoadStation } from './roadNetwork';
-import { RoadIndex, roadStations, stationAt } from './roadNetwork';
+import { between, RoadIndex, roadStations, stationAt } from './roadNetwork';
 
 export { validateRoadGeoJson } from './roadNetwork';
 
@@ -15,7 +15,14 @@ type Point = [x: number, y: number, z: number];
 const TILE_M = 2000;
 /** Height over the ground. Wider roads sit on top where roads overlap. */
 export const LIFT_M: Record<RoadClass, number> = { local: 0.16, minor: 0.2, major: 0.24 };
+/** Pavements are this wide where there is room. Beside buildings they get narrower, and stop where less than the least is left. */
 const SIDEWALK_WIDTH_M = 1.5;
+const NARROWEST_SIDEWALK_M = 0.5;
+const SIDEWALK_STEP_M = 0.25;
+/** Kept free between a pavement and a wall. */
+const WALL_GAP_M = 0.1;
+/** How often the room beside a road is measured. */
+const ROOM_STEP_M = 1.5;
 const SHORTEST_PAVEMENT_M = 8;
 export const KERB_M = 0.15;
 /** Kerb faces are too thin to light on their own: seen from afar they would glint as bright lines. */
@@ -107,10 +114,10 @@ interface Road {
 }
 
 function lookAt(road: Road, i: number, kind: number, side = 0): Surface {
-  const { junctions, stations, line, lit } = road;
-  const s = stations[i].s;
+  const { junctions, stations, lit } = road;
+  const { s, w } = stations[i];
   const open = side ? edgeOpen(junctions, side, s) : (edgeOpen(junctions, 1, s) + edgeOpen(junctions, -1, s)) / 2;
-  return { kind, halfWidth: line.halfWidth, ...placeAt(junctions, s), open, lit: lit[i] };
+  return { kind, halfWidth: w, ...placeAt(junctions, s), open, lit: lit[i] };
 }
 
 /** A point beside the road: `side` 1 is left, -1 is right. */
@@ -124,7 +131,6 @@ function edgeHeight(p: RoadStation, side: number): number {
 
 function addCarriageway(mesh: RoadMesh, road: Road): void {
   const { line, stations } = road;
-  const w = line.halfWidth;
   const lift = LIFT_M[line.roadClass];
   const kind = SURFACE[line.roadClass];
   // Most narrow streets are flat enough from side to side to do without a middle row.
@@ -134,6 +140,7 @@ function addCarriageway(mesh: RoadMesh, road: Road): void {
     const q = stations[i + 1] ?? p;
     const o = stations[i + 1] ? p : stations[i - 1];
     const run = Math.hypot(q.x - o.x, q.z - o.z) || 1;
+    const { w } = p;
     const grade = (q.center - o.center) / run;
     const tilt = (p.right - p.left) / (2 * w);
     const up = new THREE.Vector3(-grade * ((q.x - o.x) / run) + tilt * p.nx, 1, -grade * ((q.z - o.z) / run) + tilt * p.nz).normalize();
@@ -156,6 +163,7 @@ function addCarriageway(mesh: RoadMesh, road: Road): void {
   for (const [i, outward, { cap, dead }] of [[0, -1, start], [stations.length - 1, 1, end]] as const) {
     if (!cap) continue;
     const p = stations[i];
+    const { w } = p;
     const y = p.center + lift;
     const scale = Math.hypot(p.nx, p.nz) || 1;
     const [nx, nz] = [p.nx / scale, p.nz / scale];
@@ -181,15 +189,15 @@ function aboveGround(ground: Ground, [x, y, z]: Point): Point {
 }
 
 /** One stretch of kerb and pavement. `inner` runs along the kerb and `outer` along the back; `left` when the back is to the left of that run. */
-function addPavement(mesh: RoadMesh, inner: [Point, Point], outer: [Point, Point], left: boolean, along: [number, number], looks: [Surface, Surface], w: number, ends: [boolean, boolean]): void {
+function addPavement(mesh: RoadMesh, inner: [Point, Point], outer: [Point, Point], left: boolean, along: [number, number], looks: [Surface, Surface], depths: [number, number], ends: [boolean, boolean]): void {
   const down = (p: Point, d: number): Point => [p[0], p[1] - d, p[2]];
   const sign = left ? 1 : -1;
-  const at = (k: 0 | 1, inward: number): Place => ({ across: sign * (w + inward), along: along[k], look: looks[k] });
+  const at = (k: 0 | 1, inward: number): Place => ({ across: sign * (looks[k].halfWidth + inward), along: along[k], look: looks[k] });
   const face = (p: [Point, Point, Point, Point], q: [Place, Place, Place, Place], shade?: Point) => {
     if (left) mesh.quad(p, q, shade);
     else mesh.quad([p[3], p[2], p[1], p[0]], [q[3], q[2], q[1], q[0]], shade);
   };
-  const [near0, near1, far0, far1] = [at(0, 0), at(1, 0), at(0, SIDEWALK_WIDTH_M), at(1, SIDEWALK_WIDTH_M)];
+  const [near0, near1, far0, far1] = [at(0, 0), at(1, 0), at(0, depths[0]), at(1, depths[1])];
   face([inner[0], inner[1], outer[1], outer[0]], [near0, near1, far1, far0]);
   face([down(inner[0], KERB_M), down(inner[1], KERB_M), inner[1], inner[0]], [near0, near1, near1, near0], KERB_SHADE);
   face([outer[0], outer[1], down(outer[1], 0.7), down(outer[0], 0.7)], [far0, far1, far1, far0]);
@@ -198,57 +206,100 @@ function addPavement(mesh: RoadMesh, inner: [Point, Point], outer: [Point, Point
   if (ends[1]) face([down(inner[1], 0.5), down(outer[1], 0.5), outer[1], inner[1]], [near1, far1, far1, near1]);
 }
 
-/** Kerb and pavement along both sides, leaving gaps where another road joins. */
-function addSidewalks(mesh: RoadMesh, road: Road, ground: Ground, allowed: (p: RoadStation, side: number) => boolean): void {
+/** The widest pavement that fits between the kerb and the nearest wall, 0 where that is too little. `at` gives the point some metres in from the kerb. */
+function sidewalkRoom(at: (inward: number) => [x: number, z: number], occupied?: Occupied): number {
+  if (!occupied) return SIDEWALK_WIDTH_M;
+  if (occupied(...at(WALL_GAP_M))) return 0;
+  let depth = 0;
+  while (depth < SIDEWALK_WIDTH_M && !occupied(...at(depth + SIDEWALK_STEP_M + WALL_GAP_M))) depth += SIDEWALK_STEP_M;
+  return depth < NARROWEST_SIDEWALK_M ? 0 : depth;
+}
+
+/** One side's pavement: the road again, with a station wherever the pavement's depth changes, and that depth. */
+interface Sidewalk {
+  road: Road;
+  depths: number[];
+}
+
+/** Measure the room beside a road every few steps and keep the stations that matter. `allowed` rules out bridges, water and other roads. */
+function planSidewalk(road: Road, side: 1 | -1, allowed: (p: RoadStation, side: number) => boolean, occupied?: Occupied): Sidewalk {
+  const { stations, lit } = road;
+  const spots: Array<{ p: RoadStation; lit: number; own: boolean; room: number; usable: boolean }> = [];
+  stations.forEach((a, i) => {
+    const b = stations[i + 1];
+    const parts = b && occupied ? Math.max(1, Math.ceil((b.s - a.s) / ROOM_STEP_M)) : 1;
+    for (let k = 0; k < parts; k++) {
+      const p = k === 0 ? a : between(a, b, k / parts);
+      const usable = allowed(p, side);
+      const room = usable ? sidewalkRoom((inward) => [p.x + p.nx * (p.w + inward) * side, p.z + p.nz * (p.w + inward) * side], occupied) : SIDEWALK_WIDTH_M;
+      spots.push({ p, lit: k === 0 ? lit[i] : lit[i] + ((lit[i + 1] - lit[i]) * k) / parts, own: k === 0, room, usable });
+    }
+  });
+  // A wall between two spots is seen from at least one of them, so each spot takes its neighbours' room into account.
+  const depths = spots.map(({ usable, room }, i) => (usable ? Math.min(room, spots[i - 1]?.room ?? room, spots[i + 1]?.room ?? room) : 0));
+  const kept = [0];
+  for (let to = 2; to < spots.length; to++) {
+    const from = kept[kept.length - 1];
+    let fits = !spots[to - 1].own;
+    for (let k = from + 1; k < to && fits; k++) {
+      const t = (spots[k].p.s - spots[from].p.s) / (spots[to].p.s - spots[from].p.s);
+      fits = Math.min(depths[from], depths[to], depths[k]) > 0 ? Math.abs(depths[from] + (depths[to] - depths[from]) * t - depths[k]) < WALL_GAP_M
+        : Math.max(depths[from], depths[to], depths[k]) === 0;
+    }
+    if (!fits) kept.push(to - 1);
+  }
+  if (spots.length > 1) kept.push(spots.length - 1);
+  return { road: { ...road, stations: kept.map((i) => spots[i].p), lit: kept.map((i) => spots[i].lit) }, depths: kept.map((i) => depths[i]) };
+}
+
+/** Kerb and pavement along one side, leaving gaps where another road joins or a building stands at the kerb. */
+function addSidewalk(mesh: RoadMesh, { road, depths }: Sidewalk, side: 1 | -1, ground: Ground): void {
   const { line, stations } = road;
-  const w = line.halfWidth;
   const top = LIFT_M[line.roadClass] + KERB_M;
-  for (const side of [1, -1]) {
-    const usable = stations.map((p) => allowed(p, side));
-    const isOpen = (i: number) => edgeOpen(road.junctions, side, (stations[i].s + stations[i + 1].s) / 2) > 0;
-    const paved = stations.map((_, i) => i + 1 < stations.length && usable[i] && usable[i + 1] && isOpen(i));
-    // Leave out stubs that join nothing.
-    for (let from = 0; from < paved.length; from++) {
-      if (!paved[from]) continue;
-      let to = from;
-      while (paved[to]) to++;
-      const joined = (from > 0 && !isOpen(from - 1)) || (to + 1 < stations.length && !isOpen(to));
-      if (!joined && stations[to].s - stations[from].s < SHORTEST_PAVEMENT_M) paved.fill(false, from, to);
-      from = to;
-    }
-    const runs = (i: number) => paved[i];
-    for (let i = 0; i + 1 < stations.length; i++) {
-      if (!runs(i)) continue;
-      const a = stations[i];
-      const b = stations[i + 1];
-      const ya = edgeHeight(a, side) + top;
-      const yb = edgeHeight(b, side) + top;
-      const looks: [Surface, Surface] = [lookAt(road, i, SURFACE.sidewalk, side), lookAt(road, i + 1, SURFACE.sidewalk, side)];
-      addPavement(
-        mesh,
-        [beside(a, w, side, ya), beside(b, w, side, yb)],
-        [aboveGround(ground, beside(a, w + SIDEWALK_WIDTH_M, side, ya)), aboveGround(ground, beside(b, w + SIDEWALK_WIDTH_M, side, yb))],
-        side > 0, [a.s, b.s], looks, w,
-        [i === 0 || !runs(i - 1), i + 2 >= stations.length || !runs(i + 1)],
-      );
-    }
+  const isOpen = (i: number) => edgeOpen(road.junctions, side, (stations[i].s + stations[i + 1].s) / 2) > 0;
+  const paved = stations.map((_, i) => i + 1 < stations.length && depths[i] > 0 && depths[i + 1] > 0 && isOpen(i));
+  // Leave out stubs that join nothing.
+  for (let from = 0; from < paved.length; from++) {
+    if (!paved[from]) continue;
+    let to = from;
+    while (paved[to]) to++;
+    const joined = (from > 0 && !isOpen(from - 1)) || (to + 1 < stations.length && !isOpen(to));
+    if (!joined && stations[to].s - stations[from].s < SHORTEST_PAVEMENT_M) paved.fill(false, from, to);
+    from = to;
+  }
+  for (let i = 0; i + 1 < stations.length; i++) {
+    if (!paved[i]) continue;
+    const a = stations[i];
+    const b = stations[i + 1];
+    const ya = edgeHeight(a, side) + top;
+    const yb = edgeHeight(b, side) + top;
+    addPavement(
+      mesh,
+      [beside(a, a.w, side, ya), beside(b, b.w, side, yb)],
+      [aboveGround(ground, beside(a, a.w + depths[i], side, ya)), aboveGround(ground, beside(b, b.w + depths[i + 1], side, yb))],
+      side > 0, [a.s, b.s],
+      [lookAt(road, i, SURFACE.sidewalk, side), lookAt(road, i + 1, SURFACE.sidewalk, side)],
+      [depths[i], depths[i + 1]],
+      [i === 0 || !paved[i - 1], i + 2 >= stations.length || !paved[i + 1]],
+    );
   }
 }
 
 /** The filled, rounded corner between two roads, with the kerb carried round it. */
-function addCorner(mesh: RoadMesh, corner: Corner, roads: Array<Road | undefined>, ground: Ground, pavementAt?: (x: number, z: number) => boolean): void {
+function addCorner(mesh: RoadMesh, corner: Corner, roads: Array<Road | undefined>, ground: Ground, pavementAt?: (x: number, z: number) => boolean, occupied?: Occupied): void {
   const a = roads[corner.from.line];
   const b = roads[corner.to.line];
   if (!a || !b) return;
   const footHeight = (road: Road, foot: CornerFoot) => {
     const p = stationAt(road.stations, foot.s);
-    return { y: edgeHeight(p, foot.side) + LIFT_M[road.line.roadClass], bridge: p.bridge };
+    return { y: edgeHeight(p, foot.side) + LIFT_M[road.line.roadClass], bridge: p.bridge, w: p.w };
   };
   const from = footHeight(a, corner.from);
   const to = footHeight(b, corner.to);
   if (from.bridge || to.bridge) return;
-  const rank = [a, b].sort((p, q) => LIFT_M[p.line.roadClass] - LIFT_M[q.line.roadClass]);
-  const { halfWidth, roadClass } = rank[0].line;
+  const smaller = LIFT_M[a.line.roadClass] <= LIFT_M[b.line.roadClass] ? { road: a, w: from.w } : { road: b, w: to.w };
+  const { roadClass } = smaller.road.line;
+  const halfWidth = smaller.w;
   const last = corner.arc.length - 1;
   const heights = corner.arc.map(([x, z], k) => {
     const level = from.y + ((to.y - from.y) * k) / last;
@@ -267,14 +318,14 @@ function addCorner(mesh: RoadMesh, corner: Corner, roads: Array<Road | undefined
   for (let k = 0; k < last; k++) mesh.index.push(middle, rim[k + 1], rim[k]);
 
   if (!pavementAt || (a.line.roadClass === 'local' && b.line.roadClass === 'local')) return;
-  const w = Math.max(a.line.halfWidth, b.line.halfWidth);
-  const depth = Math.min(SIDEWALK_WIDTH_M, corner.radius - 0.05);
+  const w = Math.max(from.w, to.w);
   const inwards = ([x, z]: [number, number], d: number): [number, number] => [
     x + ((corner.centre[0] - x) / corner.radius) * d,
     z + ((corner.centre[1] - z) / corner.radius) * d,
   ];
-  const usable = corner.arc.map((p) => pavementAt(...inwards(p, depth / 2)));
-  if (usable.includes(false)) return;
+  const rooms = corner.arc.map((p) => sidewalkRoom((inward) => inwards(p, inward), occupied));
+  const depth = Math.min(corner.radius - 0.05, ...rooms);
+  if (depth <= 0 || corner.arc.some((p) => !pavementAt(...inwards(p, depth / 2)))) return;
   // Yellow kerbs belong to junctions of bigger roads; a side street's corner keeps white ones.
   const big = a.line.roadClass !== 'local' && b.line.roadClass !== 'local';
   const kerb: Surface = { ...look, kind: SURFACE.sidewalk, halfWidth: w, stop: 1, cross: Number(big) };
@@ -288,7 +339,7 @@ function addCorner(mesh: RoadMesh, corner: Corner, roads: Array<Road | undefined
       mesh,
       [lifted(p, k), lifted(q, k + 1)],
       [backed(p, k), backed(q, k + 1)],
-      true, [along, along + step], [kerb, kerb], w,
+      true, [along, along + step], [kerb, kerb], [depth, depth],
       [k === 0 && a.line.roadClass === 'local', k === last - 1 && b.line.roadClass === 'local'],
     );
     along += step;
@@ -303,9 +354,8 @@ function litAt(road: Road, s: number): number {
 /** Side walls where a road stands above the ground, and decks, parapets and piers on bridges. */
 function addStructures(mesh: RoadMesh, road: Road, ground: Ground, details: boolean): void {
   const { line, stations } = road;
-  const w = line.halfWidth;
   const lift = LIFT_M[line.roadClass];
-  const plain: Surface = { kind: SURFACE.structure, halfWidth: w, stop: 1000, cross: 0, ahead: 1, open: 1, lit: 0 };
+  const plain: Surface = { kind: SURFACE.structure, halfWidth: line.halfWidth, stop: 1000, cross: 0, ahead: 1, open: 1, lit: 0 };
   let sincePier = PIER_GAP_M / 2;
   for (let i = 0; i + 1 < stations.length; i++) {
     const a = stations[i];
@@ -321,28 +371,29 @@ function addStructures(mesh: RoadMesh, road: Road, ground: Ground, details: bool
     for (const side of [1, -1]) {
       const ya = edgeHeight(a, side) + lift;
       const yb = edgeHeight(b, side) + lift;
+      /** `offset` counts from the edge of the carriageway. */
       const wall = (offset: number, topA: number, topB: number, lowA: number, lowB: number, facing: number) =>
-        face([beside(a, offset, side, topA), beside(b, offset, side, topB), beside(b, offset, side, lowB), beside(a, offset, side, lowA)], facing * side < 0);
+        face([beside(a, a.w + offset, side, topA), beside(b, b.w + offset, side, topB), beside(b, b.w + offset, side, lowB), beside(a, a.w + offset, side, lowA)], facing * side < 0);
       if (bridge) {
-        const outer = w + PARAPET_WIDTH_M;
+        const outer = PARAPET_WIDTH_M;
         wall(outer, ya + PARAPET_M, yb + PARAPET_M, ya - DECK_M, yb - DECK_M, 1);
-        wall(w, ya + PARAPET_M, yb + PARAPET_M, ya, yb, -1);
-        face([beside(a, w, side, ya + PARAPET_M), beside(b, w, side, yb + PARAPET_M), beside(b, outer, side, yb + PARAPET_M), beside(a, outer, side, ya + PARAPET_M)], side < 0);
+        wall(0, ya + PARAPET_M, yb + PARAPET_M, ya, yb, -1);
+        face([beside(a, a.w, side, ya + PARAPET_M), beside(b, b.w, side, yb + PARAPET_M), beside(b, b.w + outer, side, yb + PARAPET_M), beside(a, a.w + outer, side, ya + PARAPET_M)], side < 0);
         continue;
       }
       if (!edgeOpen(road.junctions, side, (a.s + b.s) / 2)) continue;
-      const [pa, pb] = [beside(a, w + 0.3, side, 0), beside(b, w + 0.3, side, 0)];
+      const [pa, pb] = [beside(a, a.w + 0.3, side, 0), beside(b, b.w + 0.3, side, 0)];
       const ga = ground.sample(pa[0], pa[2]);
       const gb = ground.sample(pb[0], pb[2]);
       const step = lift + (details ? 0.12 : LIGHT_STEP_M);
-      if (ya - ga > step || yb - gb > step) wall(w, ya, yb, Math.min(ya, ga) - 0.4, Math.min(yb, gb) - 0.4, 1);
+      if (ya - ga > step || yb - gb > step) wall(0, ya, yb, Math.min(ya, ga) - 0.4, Math.min(yb, gb) - 0.4, 1);
     }
     if (!bridge) continue;
-    const under = (p: RoadStation, side: number) => beside(p, w + PARAPET_WIDTH_M, side, edgeHeight(p, side) + lift - DECK_M);
+    const under = (p: RoadStation, side: number) => beside(p, p.w + PARAPET_WIDTH_M, side, edgeHeight(p, side) + lift - DECK_M);
     face([under(a, 1), under(b, 1), under(b, -1), under(a, -1)], false);
     if (!details) continue;
     const span = b.s - a.s;
-    for (let d = PIER_GAP_M - sincePier; d <= span; d += PIER_GAP_M) addPier(mesh, a, b, d / span, w, lift, ground, plain);
+    for (let d = PIER_GAP_M - sincePier; d <= span; d += PIER_GAP_M) addPier(mesh, a, b, d / span, Math.min(a.w, b.w), lift, ground, plain);
     sincePier = (sincePier + span) % PIER_GAP_M;
   }
 }
@@ -371,6 +422,8 @@ export interface RoadOptions {
   paint?: boolean;
   /** Leave out roads that start outside the fine city square. Default false. */
   cityOnly?: boolean;
+  /** Whether a building stands at a point, so that corners and pavements leave room for it. */
+  occupied?: Occupied;
 }
 
 function insideCity(ground: Ground, [x, z]: [number, number]): boolean {
@@ -388,7 +441,7 @@ export function buildRoadGeometries(
   index: RoadIndex,
   ground: Ground,
   landcover?: Uint8Array,
-  { details = true, cityOnly = false }: RoadOptions = {},
+  { details = true, cityOnly = false, occupied }: RoadOptions = {},
 ): THREE.BufferGeometry[] {
   const { grid } = ground;
   const tiles = new Map<string, RoadMesh>();
@@ -404,7 +457,7 @@ export function buildRoadGeometries(
   };
   const dryLot = (x: number, z: number) => builtUp(x, z) && ground.channelAt(x, z) < 1;
 
-  const junctions = findJunctions(lines);
+  const junctions = findJunctions(lines, occupied);
   const roads = lines.map((line, id): Road | undefined => {
     const inCity = insideCity(ground, line.points[0]);
     if (cityOnly && !inCity) return undefined;
@@ -423,19 +476,20 @@ export function buildRoadGeometries(
     addCarriageway(mesh, road);
     addStructures(mesh, road, ground, details);
     if (details && line.roadClass !== 'local') {
-      addSidewalks(mesh, road, ground, (p, side) => {
-        const [x, , z] = beside(p, line.halfWidth + SIDEWALK_WIDTH_M / 2, side, 0);
+      const allowed = (p: RoadStation, side: number) => {
+        const [x, , z] = beside(p, p.w + SIDEWALK_WIDTH_M / 2, side, 0);
         if (p.bridge || !dryLot(x, z)) return false;
         // The road that carries on from this one may touch the pavement's end; any other must stay clear of it.
         return index.edgeDistance(x, z, (segment) => segment.line !== id && !road.junctions.partners.has(segment.line)) > SIDEWALK_WIDTH_M / 2
           && index.edgeDistance(x, z, (segment) => road.junctions.partners.has(segment.line)) > SIDEWALK_WIDTH_M / 2 - 0.4;
-      });
+      };
+      for (const side of [1, -1] as const) addSidewalk(mesh, planSidewalk(road, side, allowed, occupied), side, ground);
     }
   }
   const clear = (x: number, z: number) => dryLot(x, z) && index.edgeDistance(x, z) > 0.4;
   for (const corner of junctions.corners) {
     if (!details && !insideCity(ground, corner.tip)) continue;
-    addCorner(tileAt(...corner.tip), corner, roads, ground, details ? clear : undefined);
+    addCorner(tileAt(...corner.tip), corner, roads, ground, details ? clear : undefined, occupied);
   }
   return [...tiles.values()].map((mesh) => mesh.geometry());
 }

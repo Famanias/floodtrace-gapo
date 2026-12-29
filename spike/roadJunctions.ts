@@ -1,4 +1,5 @@
 import type { RoadClass, RoadLine } from './roadNetwork';
+import { halfWidthAt } from './roadNetwork';
 
 /**
  * Works out where roads meet: how far each road's own edges stop short of the junction, the rounded corners between
@@ -127,7 +128,8 @@ function collectNodes(lines: RoadLine[], roundabouts: boolean[]): Map<string, { 
         if (!ring && (i + away < 0 || i + away > last)) continue;
         const at = ring ? last : i;
         const [ux, uz] = heading(line, lengths[id], at, away);
-        const { halfWidth, roadClass } = line;
+        const halfWidth = halfWidthAt(line, at);
+        const { roadClass } = line;
         node.arms.push({ line: id, s: lengths[id][at], away, ux, uz, angle: Math.atan2(uz, ux), halfWidth, roadClass, reach: Infinity });
       }
     });
@@ -148,44 +150,51 @@ function collectNodes(lines: RoadLine[], roundabouts: boolean[]): Map<string, { 
   return nodes;
 }
 
-/** The arc that joins edge `a` to edge `b`, going clockwise seen from above from arm `a` to arm `b`. */
-function roundCorner(x: number, z: number, a: Arm, b: Arm, angle: number): { corner: Corner; atA: number; atB: number } | undefined {
+/** Whether a building stands at a point. */
+export type Occupied = (x: number, z: number) => boolean;
+
+/** The arc that joins edge `a` to edge `b`, going clockwise seen from above from arm `a` to arm `b`. It is tighter where a building stands. */
+function roundCorner(x: number, z: number, a: Arm, b: Arm, angle: number, occupied?: Occupied): { corner: Corner; atA: number; atB: number } | undefined {
   const sin = Math.sin(angle);
   const tipA = (b.halfWidth + a.halfWidth * Math.cos(angle)) / sin;
   const tipB = (a.halfWidth + b.halfWidth * Math.cos(angle)) / sin;
   const smaller = RANK[a.roadClass] < RANK[b.roadClass] ? a.roadClass : b.roadClass;
   const half = Math.tan(angle / 2);
   const room = Math.min(0.45 * a.reach - tipA, 0.45 * b.reach - tipB);
-  const tangent = Math.min(CORNER_RADIUS_M[smaller] / half, room, 9);
-  const radius = tangent * half;
-  if (!(radius >= MIN_RADIUS_M)) return undefined;
-  const atA = tipA + tangent;
-  const atB = tipB + tangent;
   // Unit normals of each arm that point towards the other.
   const [ax, az] = [-a.uz, a.ux];
   const [bx, bz] = [b.uz, -b.ux];
-  const centre: [number, number] = [x + a.ux * atA + ax * (a.halfWidth + radius), z + a.uz * atA + az * (a.halfWidth + radius)];
   const steps = Math.max(3, Math.ceil((Math.PI - angle) / 0.32));
   const sweep = Math.PI - angle;
-  const arc = Array.from({ length: steps + 1 }, (_, k): [number, number] => {
-    const t = k / steps;
-    // Turn from -normal(a) to -normal(b).
-    const p = Math.sin((1 - t) * sweep) / Math.sin(sweep);
-    const q = Math.sin(t * sweep) / Math.sin(sweep);
-    return [centre[0] - (ax * p + bx * q) * radius, centre[1] - (az * p + bz * q) * radius];
-  });
-  return {
-    atA,
-    atB,
-    corner: {
-      from: { line: a.line, s: a.s + a.away * atA, side: a.away > 0 ? -1 : 1 },
-      to: { line: b.line, s: b.s + b.away * atB, side: b.away },
-      tip: [x + a.ux * tipA + ax * a.halfWidth, z + a.uz * tipA + az * a.halfWidth],
-      centre,
-      radius,
-      arc,
-    },
-  };
+  for (let tangent = Math.min(CORNER_RADIUS_M[smaller] / half, room, 9); tangent * half >= MIN_RADIUS_M; tangent *= 0.75) {
+    const radius = tangent * half;
+    const atA = tipA + tangent;
+    const atB = tipB + tangent;
+    const centre: [number, number] = [x + a.ux * atA + ax * (a.halfWidth + radius), z + a.uz * atA + az * (a.halfWidth + radius)];
+    const onArc = (k: number, r: number): [number, number] => {
+      const t = k / steps;
+      // Turn from -normal(a) to -normal(b).
+      const p = Math.sin((1 - t) * sweep) / Math.sin(sweep);
+      const q = Math.sin(t * sweep) / Math.sin(sweep);
+      return [centre[0] - (ax * p + bx * q) * r, centre[1] - (az * p + bz * q) * r];
+    };
+    const marks = Array.from({ length: steps + 1 }, (_, k) => k);
+    if (occupied && marks.some((k) => occupied(...onArc(k, radius - 0.2)))) continue;
+    const arc = marks.map((k) => onArc(k, radius));
+    return {
+      atA,
+      atB,
+      corner: {
+        from: { line: a.line, s: a.s + a.away * atA, side: a.away > 0 ? -1 : 1 },
+        to: { line: b.line, s: b.s + b.away * atB, side: b.away },
+        tip: [x + a.ux * tipA + ax * a.halfWidth, z + a.uz * tipA + az * a.halfWidth],
+        centre,
+        radius,
+        arc,
+      },
+    };
+  }
+  return undefined;
 }
 
 interface Circle {
@@ -240,16 +249,21 @@ function polylineLength(points: Array<[number, number]>): number {
   return points.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - points[i][0], z - points[i][1]), 0);
 }
 
-const found = new WeakMap<RoadLine[], Junctions>();
+const found = new WeakMap<RoadLine[], { occupied?: Occupied; junctions: Junctions }>();
 
-/** Every junction of a road network. Worked out once per network, since roads and street furniture both need it. */
-export function findJunctions(lines: RoadLine[]): Junctions {
-  let junctions = found.get(lines);
-  if (!junctions) found.set(lines, (junctions = workOutJunctions(lines)));
+/**
+ * Every junction of a road network. Worked out once per network and set of buildings, since roads and street furniture
+ * both need it. Corners are drawn tighter where a building stands.
+ */
+export function findJunctions(lines: RoadLine[], occupied?: Occupied): Junctions {
+  const known = found.get(lines);
+  if (known && known.occupied === occupied) return known.junctions;
+  const junctions = workOutJunctions(lines, occupied);
+  found.set(lines, { occupied, junctions });
   return junctions;
 }
 
-function workOutJunctions(lines: RoadLine[]): Junctions {
+function workOutJunctions(lines: RoadLine[], occupied?: Occupied): Junctions {
   const roundabouts = findRoundabouts(lines);
   const onRing = new Set(lines.flatMap((line, id) => (roundabouts[id] ? line.points.map(nodeKey) : [])));
   const slips = lines.map(({ points, roadClass }) =>
@@ -269,7 +283,7 @@ function workOutJunctions(lines: RoadLine[]): Junctions {
       const b = arms[(i + 1) % arms.length];
       const turn = (b.angle - a.angle + 4 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
       if (turn < NARROWEST_CORNER || turn > WIDEST_CORNER) return;
-      const rounded = roundCorner(x, z, a, b, turn);
+      const rounded = roundCorner(x, z, a, b, turn, occupied);
       const sideA = a.away > 0 ? -1 : 1;
       const atA = rounded?.atA ?? Math.min(a.reach, Math.max(0, (b.halfWidth + a.halfWidth * Math.cos(turn)) / Math.sin(turn)));
       const atB = rounded?.atB ?? Math.min(b.reach, Math.max(0, (a.halfWidth + b.halfWidth * Math.cos(turn)) / Math.sin(turn)));

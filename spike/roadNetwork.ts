@@ -6,15 +6,27 @@ export type RoadClass = 'major' | 'minor' | 'local';
 
 export interface RoadFeature {
   geometry?: { type: string; coordinates: unknown };
-  properties?: { road_class?: string };
+  properties?: {
+    road_class?: string;
+    /** Greatest carriageway width in metres. */
+    width?: number;
+    /** Width at each point, where it varies along the road. */
+    widths?: number[];
+  };
 }
 
 export interface RoadLine {
   roadClass: RoadClass;
+  /** The greatest half width of the carriageway, in metres. */
   halfWidth: number;
   /** Scene x/z pairs. */
   points: Array<[number, number]>;
+  /** Half width at each point. Left out where it is `halfWidth` all along. */
+  halfWidths?: number[];
 }
+
+/** Half width of a road at one of its points. */
+export const halfWidthAt = ({ halfWidth, halfWidths }: RoadLine, point: number): number => halfWidths?.[point] ?? halfWidth;
 
 /** One cross-section of a road ribbon. Heights are the bare ground or bridge deck, before any lift. */
 export interface RoadStation {
@@ -25,13 +37,15 @@ export interface RoadStation {
   nz: number;
   /** Metres along the road. */
   s: number;
+  /** Half width of the carriageway here. */
+  w: number;
   left: number;
   center: number;
   right: number;
   bridge: boolean;
 }
 
-/** Half carriageway widths in metres. OpenStreetMap has no widths here, so these are typical values. */
+/** Half widths in metres for roads whose own width is not in the data. These are typical values. */
 export const HALF_WIDTH: Record<RoadClass, number> = { major: 4.75, minor: 3.25, local: 2.25 };
 const STATION_STEP_M = 3.75;
 const MAX_STATION_GAP = 10;
@@ -74,18 +88,28 @@ export function validateRoadGeoJson(raw: unknown): RoadFeature[] {
   return features as RoadFeature[];
 }
 
+const isWidth = (value: unknown): value is number => typeof value === 'number' && value > 0 && value < 100;
+
 export function toRoadLines(features: RoadFeature[]): RoadLine[] {
   const lines: RoadLine[] = [];
   for (const feature of features) {
     const raw = feature.properties?.road_class;
     const roadClass: RoadClass = raw === 'major' || raw === 'minor' ? raw : 'local';
+    const { width, widths } = feature.properties ?? {};
+    const coordinates = feature.geometry!.coordinates as Array<[number, number]>;
+    const own = isWidth(width) ? width / 2 : HALF_WIDTH[roadClass];
+    const varies = Array.isArray(widths) && widths.length === coordinates.length && widths.every(isWidth);
     const points: Array<[number, number]> = [];
-    for (const lngLat of feature.geometry!.coordinates as Array<[number, number]>) {
+    const halfWidths: number[] = [];
+    coordinates.forEach((lngLat, i) => {
       const [x, , z] = lngLatToScene([lngLat[0], lngLat[1]]);
       const last = points[points.length - 1];
-      if (!last || Math.hypot(x - last[0], z - last[1]) > 0.05) points.push([x, z]);
-    }
-    if (points.length >= 2) lines.push({ roadClass, halfWidth: HALF_WIDTH[roadClass], points });
+      if (last && Math.hypot(x - last[0], z - last[1]) <= 0.05) return;
+      points.push([x, z]);
+      halfWidths.push(varies ? widths[i] / 2 : own);
+    });
+    if (points.length < 2) continue;
+    lines.push(varies ? { roadClass, halfWidth: Math.max(...halfWidths), points, halfWidths } : { roadClass, halfWidth: own, points });
   }
   return lines;
 }
@@ -100,13 +124,19 @@ export async function loadRoadLines(): Promise<RoadLine[]> {
 
 interface Segment {
   line: number;
+  roadClass: RoadClass;
+  /** Half width at the start, and how much it grows per metre. */
   halfWidth: number;
+  growth: number;
   ax: number;
   az: number;
   dx: number;
   dz: number;
   length: number;
 }
+
+/** How far from a road's edge distances are measured. */
+const REACH_M = 12;
 
 /** Finds road segments near a point through a coarse grid of buckets. */
 export class RoadIndex {
@@ -119,9 +149,11 @@ export class RoadIndex {
         const [ax, az] = line.points[i];
         const [bx, bz] = line.points[i + 1];
         const length = Math.hypot(bx - ax, bz - az);
-        const segment = { line: index, halfWidth: line.halfWidth, ax, az, dx: (bx - ax) / length, dz: (bz - az) / length, length };
+        const halfWidth = halfWidthAt(line, i);
+        const growth = (halfWidthAt(line, i + 1) - halfWidth) / length;
+        const segment = { line: index, roadClass: line.roadClass, halfWidth, growth, ax, az, dx: (bx - ax) / length, dz: (bz - az) / length, length };
         // Register every bucket within reach of the segment's bounding box.
-        const pad = 12;
+        const pad = REACH_M + line.halfWidth;
         for (let c = this.key(Math.min(ax, bx) - pad); c <= this.key(Math.max(ax, bx) + pad); c++) {
           for (let r = this.key(Math.min(az, bz) - pad); r <= this.key(Math.max(az, bz) + pad); r++) {
             const id = c * 100_000 + r;
@@ -144,10 +176,10 @@ export class RoadIndex {
     for (const segment of this.buckets.get(this.key(x) * 100_000 + this.key(z)) ?? []) {
       if (!accept(segment)) continue;
       const t = Math.max(0, Math.min(segment.length, (x - segment.ax) * segment.dx + (z - segment.az) * segment.dz));
-      const d = Math.hypot(x - segment.ax - segment.dx * t, z - segment.az - segment.dz * t) - segment.halfWidth;
+      const d = Math.hypot(x - segment.ax - segment.dx * t, z - segment.az - segment.dz * t) - segment.halfWidth - segment.growth * t;
       if (d < best) best = d;
     }
-    return best > 12 ? Infinity : best;
+    return best > REACH_M ? Infinity : best;
   }
 
   /** Like edgeDistance, but ignores the line itself and roads that run on in the same direction. */
@@ -156,13 +188,16 @@ export class RoadIndex {
   }
 }
 
-function densify(points: Array<[number, number]>, step: number): Array<[number, number]> {
-  const out: Array<[number, number]> = [points[0]];
+/** Points at most `step` metres apart, each with the half width there. */
+function densify(line: RoadLine, step: number): Array<[x: number, z: number, w: number]> {
+  const { points } = line;
+  const out: Array<[number, number, number]> = [[...points[0], halfWidthAt(line, 0)]];
   for (let i = 0; i + 1 < points.length; i++) {
     const [ax, az] = points[i];
     const [bx, bz] = points[i + 1];
     const parts = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
-    for (let k = 1; k <= parts; k++) out.push([ax + ((bx - ax) * k) / parts, az + ((bz - az) * k) / parts]);
+    const [wa, wb] = [halfWidthAt(line, i), halfWidthAt(line, i + 1)];
+    for (let k = 1; k <= parts; k++) out.push([ax + ((bx - ax) * k) / parts, az + ((bz - az) * k) / parts, wa + ((wb - wa) * k) / parts]);
   }
   return out;
 }
@@ -224,9 +259,9 @@ function bridgeRivers(ground: Ground, stations: RoadStation[]): void {
  * and `error` is how many metres the result may stray from the ground.
  */
 export function roadStations(line: RoadLine, ground: Ground, breaks: number[] = [], error = PRUNE_ERROR_M): RoadStation[] {
-  const points = densify(line.points, STATION_STEP_M);
+  const points = densify(line, STATION_STEP_M);
   let s = 0;
-  const stations = points.map(([x, z], i): RoadStation => {
+  const stations = points.map(([x, z, w], i): RoadStation => {
     const [px, pz] = points[Math.max(0, i - 1)];
     const [qx, qz] = points[Math.min(points.length - 1, i + 1)];
     if (i > 0) s += Math.hypot(x - px, z - pz);
@@ -245,14 +280,13 @@ export function roadStations(line: RoadLine, ground: Ground, breaks: number[] = 
     const stretch = Math.min(1.6, 1 / Math.max(0.2, tx * inX + tz * inZ));
     const nx = tz * stretch;
     const nz = -tx * stretch;
-    const w = line.halfWidth;
     const ground0 = ground.sample(x, z);
     const left = ground.sample(x + nx * w, z + nz * w);
     const right = ground.sample(x - nx * w, z - nz * w);
     const center = Math.max(ground0, (left + right) / 2);
     // A road is not allowed to tilt like the hillside: hold the low edge up.
     const floor = center - MAX_CROSS_SLOPE * w;
-    return { x, z, nx, nz, s, left: Math.max(left, floor), center, right: Math.max(right, floor), bridge: false };
+    return { x, z, nx, nz, s, w, left: Math.max(left, floor), center, right: Math.max(right, floor), bridge: false };
   });
   bridgeRivers(ground, stations);
   return withBreaks(prune(stations, error), breaks);
@@ -266,10 +300,14 @@ export function stationAt(stations: RoadStation[], s: number): RoadStation {
   let k = 0;
   while (stations[k + 1].s < s) k++;
   const [a, b] = [stations[k], stations[k + 1]];
-  const t = (s - a.s) / (b.s - a.s || 1);
-  const mix = (key: 'x' | 'z' | 'nx' | 'nz' | 'left' | 'center' | 'right') => a[key] + (b[key] - a[key]) * t;
+  return between(a, b, (s - a.s) / (b.s - a.s || 1));
+}
+
+/** The cross-section a share `t` of the way from one station to the next. */
+export function between(a: RoadStation, b: RoadStation, t: number): RoadStation {
+  const mix = (key: 's' | 'x' | 'z' | 'nx' | 'nz' | 'w' | 'left' | 'center' | 'right') => a[key] + (b[key] - a[key]) * t;
   // Keep the edges straight: a mitred end is wider than the straight piece it belongs to.
-  return { x: mix('x'), z: mix('z'), nx: mix('nx'), nz: mix('nz'), s, left: mix('left'), center: mix('center'), right: mix('right'), bridge: a.bridge && b.bridge };
+  return { x: mix('x'), z: mix('z'), nx: mix('nx'), nz: mix('nz'), s: mix('s'), w: mix('w'), left: mix('left'), center: mix('center'), right: mix('right'), bridge: a.bridge && b.bridge };
 }
 
 /** Add stations at the given distances, unless one is already there. */
@@ -296,8 +334,8 @@ function prune(stations: RoadStation[], error: number): RoadStation[] {
     for (let k = from + 1; k < to && fits; k++) {
       const p = stations[k];
       const t = (p.s - a.s) / (b.s - a.s);
-      const off = (key: 'x' | 'z' | 'left' | 'center' | 'right') => Math.abs(a[key] + (b[key] - a[key]) * t - p[key]);
-      fits = p.bridge === a.bridge && off('x') < 0.05 && off('z') < 0.05 && Math.max(off('left'), off('center'), off('right')) < error;
+      const off = (key: 'x' | 'z' | 'w' | 'left' | 'center' | 'right') => Math.abs(a[key] + (b[key] - a[key]) * t - p[key]);
+      fits = p.bridge === a.bridge && off('x') < 0.05 && off('z') < 0.05 && off('w') < 0.05 && Math.max(off('left'), off('center'), off('right')) < error;
     }
     if (!fits) {
       from = to - 1;
