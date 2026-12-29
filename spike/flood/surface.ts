@@ -15,6 +15,8 @@ export interface WaterMesh {
   sea: Uint8Array;
   /** 1 on ground too steep for a thin sheet of water to count as a flood. */
   steep: Uint8Array;
+  /** Largest height step to a neighbour in metres. The drawn ground can lie this far below the 30 m heights. */
+  relief: Float32Array;
   indices: Uint32Array;
   /** Eight neighbours per vertex in NEIGHBOUR_STEPS order, -1 where there is none. */
   neighbours: Int32Array;
@@ -114,18 +116,23 @@ export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: Array
     };
     if (Math.hypot(drop(0, 1), drop(2, 3)) > RUNOFF_SLOPE) steep[vertex] = 1;
   }
-  return { count, xz, ground, strength, sea, steep, indices: Uint32Array.from(indices), neighbours };
+  const relief = new Float32Array(count);
+  neighbours.forEach((other, index) => {
+    const vertex = index >> 3;
+    if (other >= 0) relief[vertex] = Math.max(relief[vertex], Math.abs(ground[vertex] - ground[other]));
+  });
+  return { count, xz, ground, strength, sea, steep, relief, indices: Uint32Array.from(indices), neighbours };
 }
 
 /**
  * Turn one saved frame into surface heights. Water runs on, level, into its dry neighbours but stays below their
  * ground, so the shoreline falls where the drawn ground rises through the water. Vertices far from water end up
- * a metre underground.
+ * underground, deeper on steep land, where the drawn ground dips well below the 30 m heights.
  */
 export function waterLevels(
   mesh: WaterMesh, cells: FloodCells, frame: Int16Array, tideM: number, level: Float32Array = new Float32Array(mesh.count),
 ): Float32Array {
-  const { count, ground, sea, neighbours } = mesh;
+  const { count, ground, sea, relief, neighbours } = mesh;
   const wet = new Uint8Array(count);
   let edge: number[] = [];
   for (let vertex = 0; vertex < frame.length; vertex += 1) {
@@ -149,14 +156,16 @@ export function waterLevels(
         const other = neighbours[vertex * 8 + step];
         if (other >= 0 && wet[other] === 1) { sum += level[other]; wetNeighbours += 1; }
       }
-      level[vertex] = Math.min(sum / wetNeighbours, ground[vertex] - 0.04);
+      // Uphill the water ends level against the slope. Downhill it has not arrived, so it has to stay out of sight.
+      const reached = sum / wetNeighbours;
+      level[vertex] = reached < ground[vertex] ? Math.min(reached, ground[vertex] - 0.04) : ground[vertex] - 0.04 - Math.max(0, relief[vertex] - 1) / 2;
     }
     edge = [...next];
     for (const vertex of edge) wet[vertex] = 1;
   }
   for (let vertex = 0; vertex < count; vertex += 1) {
     if (sea[vertex] === 1) level[vertex] = tideM + 0.05;
-    else if (wet[vertex] === 0) level[vertex] = ground[vertex] - 1;
+    else if (wet[vertex] === 0) level[vertex] = ground[vertex] - 1 - 2 * relief[vertex];
   }
   return level;
 }
