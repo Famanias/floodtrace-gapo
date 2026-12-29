@@ -109,7 +109,7 @@ const PITCH: Partial<Record<LandmarkId, number>> = { 'st-columban-church': 50 };
 export function landmarkView(site: LandmarkSite): ViewSpec {
   const reach = Math.max(8, ...site.outline.map(([u, v]) => Math.hypot(u, v)));
   const size = Math.max(reach, MODELS[site.id].height);
-  return { target: sceneToLngLat(site.x, site.z), distance: Math.max(26, size * 2.7), pitchDeg: PITCH[site.id] ?? (size > 40 ? 62 : 74), bearingDeg: FRONT_BEARING[site.id] ?? 0 };
+  return { target: sceneToLngLat(site.x, site.z), distance: Math.max(22, size * 2.7), pitchDeg: PITCH[site.id] ?? (size > 40 ? 62 : 74), bearingDeg: FRONT_BEARING[site.id] ?? 0 };
 }
 
 /** Build every landmark. All of them together cost one draw call per surface type. */
