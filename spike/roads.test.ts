@@ -148,6 +148,20 @@ describe('road mesh', () => {
     });
   });
 
+  it('leaves the parapet open where a side road joins a bridge', () => {
+    const net = [road('minor', [-60, 0], [15, 0], [90, 0]), road('minor', [15, 0], [15, 60])];
+    const rails = buildRoadGeometries(net, new RoadIndex(net), riverGround()).flatMap((g) => {
+      const [p, kind] = [g.getAttribute('position'), g.getAttribute('aRoad')];
+      return Array.from({ length: p.count }, (_, i) => i).filter((i) => kind.getW(i) === SURFACE.structure && p.getY(i) > 5.5).map((i) => [p.getX(i), p.getZ(i)]);
+    });
+    const { minor } = HALF_WIDTH;
+    expect(rails.some(([, z]) => z < -minor + 0.01)).toBe(true);
+    // Nothing stands in the mouth of the side road or across its carriageway.
+    expect(rails.filter(([x, z]) => Math.abs(x - 15) < minor - 0.3 && z > 0)).toEqual([]);
+    // The rail goes on round the corners.
+    expect(rails.some(([x, z]) => Math.abs(x - 15) > minor + 0.5 && Math.abs(x - 15) < minor + 4 && z > minor + 0.5)).toBe(true);
+  });
+
   it('draws a mapped bridge as a deck even where the ground is not cut away', () => {
     const flat = createGround(grid, new Float32Array(14 * 14).fill(5));
     const [bridge] = stationsOf([{ ...road('minor', [-60, 0], [-20, 0], [20, 0], [60, 0]), bridges: [[1, 2]] }], flat);
