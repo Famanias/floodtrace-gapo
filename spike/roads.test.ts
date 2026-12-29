@@ -5,7 +5,7 @@ import { createGround, parseCityHeader } from '../src/geo/ground';
 import { SURFACE } from './roadMaterial';
 import { findRoadHeights } from './roadDecks';
 import type { RoadLine } from './roadNetwork';
-import { HALF_WIDTH, RoadIndex, roadStations, toRoadLines } from './roadNetwork';
+import { HALF_WIDTH, RoadIndex, roadStations, stationAt, toRoadLines } from './roadNetwork';
 import { buildRoadGeometries, validateRoadGeoJson } from './roads';
 
 describe('road asset validation', () => {
@@ -160,6 +160,26 @@ describe('road mesh', () => {
     expect(rails.filter(([x, z]) => Math.abs(x - 15) < minor - 0.3 && z > 0)).toEqual([]);
     // The rail goes on round the corners.
     expect(rails.some(([x, z]) => Math.abs(x - 15) > minor + 0.5 && Math.abs(x - 15) < minor + 4 && z > minor + 0.5)).toBe(true);
+  });
+
+  it('joins the edges of two lines that meet at an angle on a bridge', () => {
+    const [a, b] = stationsOf([road('minor', [-60, 0], [15, 0]), road('minor', [90, 30], [15, 0])]);
+    const [p, q] = [a[a.length - 1], b[b.length - 1]];
+    // The second line runs the other way, so its left is the first one's right.
+    expect([p.x + p.nx * p.w, p.z + p.nz * p.w]).toEqual([expect.closeTo(q.x - q.nx * q.w), expect.closeTo(q.z - q.nz * q.w)]);
+  });
+
+  it('keeps a side street level while it still lies on the main road, and slopes it after that', () => {
+    const uneven = riverGround();
+    const { heights, header } = uneven.city!;
+    for (let i = 0; i < heights.length; i++) if (heights[i] === 5 && i % header.size > 32) heights[i] = 1;
+    // The main road follows the lower bank, where a street comes in over the river.
+    const [main, side] = stationsOf([road('major', [36, -80], [36, 0], [36, 80]), road('minor', [36, 0], [-60, 0])], uneven);
+    const joint = main.find((p) => Math.abs(p.z) < 0.01)!;
+    const { major } = HALF_WIDTH;
+    for (const s of [0, major / 2, major * 0.75]) expect(Math.abs(stationAt(side, s).center - joint.center)).toBeLessThan(0.05);
+    expect([joint.left, joint.right].every((y) => y >= joint.center)).toBe(true);
+    expect(stationAt(side, 20).center).toBeGreaterThan(joint.center + 0.4);
   });
 
   it('draws a mapped bridge as a deck even where the ground is not cut away', () => {

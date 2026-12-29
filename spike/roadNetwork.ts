@@ -58,6 +58,8 @@ const PRUNE_ERROR_M = 0.03;
 export const MAX_CROSS_SLOPE = 0.08;
 /** Less than the lift of the lowest road over the ground. */
 const BULGE_M = 0.1;
+/** Ground that falls this much from one edge of a road to the other. */
+const STEEP_M = 1;
 
 function validCoordinate(value: unknown): value is [number, number] {
   return (
@@ -253,27 +255,52 @@ export function crossSections(line: RoadLine): Array<Pick<RoadStation, 'x' | 'z'
   });
 }
 
+/** The highest that the triangles drawn between the samples of the city's ground can be here, whichever way each square is cut. */
+function meshTop(ground: Ground, x: number, z: number): number {
+  const header = ground.city?.header;
+  if (!header) return ground.sample(x, z);
+  const { cellSize } = header;
+  const [x0, z0] = [header.west - ground.grid.originE, ground.grid.originN - header.north];
+  const col = (x - x0) / cellSize;
+  const row = (z - z0) / cellSize;
+  const [fx, fz] = [col - Math.floor(col), row - Math.floor(row)];
+  const corner = (right: number, down: number) => ground.sample(x + (right - fx) * cellSize, z + (down - fz) * cellSize);
+  const [a, b, c, d] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+  const falling = fx > fz ? a + (b - a) * fx + (d - b) * fz : a + (c - a) * fz + (d - c) * fx;
+  const rising = fx + fz < 1 ? a + (b - a) * fx + (c - a) * fz : d + (c - d) * (1 - fx) + (b - d) * (1 - fz);
+  return Math.max(falling, rising);
+}
+
+/** The way to the left edge when a road's end is cut at a slant, square to `heading`. */
+function turnedTo({ nx, nz }: { nx: number; nz: number }, [tx, tz]: [number, number]): { nx: number; nz: number } {
+  const stretch = 1 / Math.max(0.5, tz * nx - tx * nz);
+  return { nx: tz * stretch, nz: -tx * stretch };
+}
+
 /**
  * Cross-sections along a road that lie on the drawn ground, and on the heights that findRoadHeights gives for joints,
  * bridges and ramps. `breaks` are places that must get one, and `error` is how many metres the result may stray from the ground.
  */
 export function roadStations(line: RoadLine, ground: Ground, heights?: RoadHeights, breaks: number[] = [], error = PRUNE_ERROR_M): RoadStation[] {
-  const stations = crossSections(line).map((p, i): RoadStation => {
-    const { x, z, nx, nz, w } = p;
+  const stations = crossSections(line).map((section, i): RoadStation => {
     const fixed = heights?.get(i);
+    const p = fixed?.heading ? { ...section, ...turnedTo(section, fixed.heading) } : section;
+    const { x, z, nx, nz, w } = p;
     const across = (offset: number) => ground.sample(x + nx * offset, z + nz * offset);
     const left = across(w);
     const right = across(-w);
     // Where a bank rises beside a deck, the edge of the deck goes up with it.
     if (fixed?.bridge) return { ...p, left: Math.max(left, fixed.y), center: fixed.y, right: Math.max(right, fixed.y), bridge: true };
-    const natural = Math.max(across(0), (left + right) / 2);
+    const steep = Math.abs(left - right) > STEEP_M;
+    const top = (offset: number) => (steep ? meshTop(ground, x + nx * offset, z + nz * offset) : across(offset));
+    const natural = Math.max(top(0), (left + right) / 2);
     const center = fixed?.y ?? natural;
     // The edges of a ramp rise with its middle.
     const raised = Math.max(0, center - natural);
     // A road is not allowed to tilt like the hillside: hold the low edge up.
-    const floor = center - MAX_CROSS_SLOPE * w;
+    const floor = center - (fixed?.level ? 0 : MAX_CROSS_SLOPE * w);
     // On a steep bank the ground may bulge between the middle and an edge. The edge goes up until the road covers it.
-    const cover = (offset: number) => 2 * (across(offset) - BULGE_M) - center;
+    const cover = (offset: number) => 2 * (top(offset) - BULGE_M) - center;
     return { ...p, left: Math.max(left + raised, floor, cover(w / 2)), center, right: Math.max(right + raised, floor, cover(-w / 2)), bridge: false };
   });
   return withBreaks(prune(stations, error), breaks);

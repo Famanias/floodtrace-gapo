@@ -1,6 +1,6 @@
 import type { Ground } from '../src/geo/ground';
 import type { RoadLine } from './roadNetwork';
-import { crossSections, densify, MAX_CROSS_SLOPE, STATION_STEP_M } from './roadNetwork';
+import { crossSections, densify, halfWidthAt, MAX_CROSS_SLOPE, STATION_STEP_M } from './roadNetwork';
 
 /**
  * Gives the roads one height wherever they share a point, and carries them over water. A bridge is often mapped as
@@ -11,6 +11,10 @@ import { crossSections, densify, MAX_CROSS_SLOPE, STATION_STEP_M } from './roadN
 export interface FixedHeight {
   y: number;
   bridge: boolean;
+  /** Whether the road may not tilt here, because another one leaves for a bridge. */
+  level: boolean;
+  /** Direction of the road where its line ends on a bridge and another carries on, so that their edges meet. */
+  heading?: [x: number, z: number];
 }
 
 /** The fixed heights of one road by station number. */
@@ -29,7 +33,7 @@ const ADRIFT_M = 1.5;
 interface Net {
   x: number[];
   z: number[];
-  /** Neighbouring nodes and the distance to them. */
+  /** Neighbouring nodes and the distance to them, not counting the part that lies on another road. */
   links: Array<Array<[node: number, distance: number]>>;
   /** Node of each station of each line. */
   nodes: number[][];
@@ -37,14 +41,46 @@ interface Net {
   mapped: Set<number>;
 }
 
+const cornerKey = (x: number, z: number) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
+
+/** For each point that roads share, their half widths there. */
+function sharedPoints(lines: RoadLine[]): Map<string, Array<{ line: number; w: number }>> {
+  const out = new Map<string, Array<{ line: number; w: number }>>();
+  lines.forEach((line, id) => line.points.forEach(([x, z], i) => {
+    const key = cornerKey(x, z);
+    const entry = { line: id, w: halfWidthAt(line, i) };
+    const known = out.get(key);
+    if (known) known.push(entry);
+    else out.set(key, [entry]);
+  }));
+  for (const [key, entries] of out) if (entries.length < 2) out.delete(key);
+  return out;
+}
+
+/** The stretches of a road that lie on wider roads at its junctions. It has to stay as level as they are there. */
+function onOtherRoads(line: RoadLine, id: number, shared: ReturnType<typeof sharedPoints>): Array<[from: number, to: number]> {
+  const out: Array<[number, number]> = [];
+  let s = 0;
+  line.points.forEach(([x, z], i) => {
+    if (i > 0) s += Math.hypot(x - line.points[i - 1][0], z - line.points[i - 1][1]);
+    const own = halfWidthAt(line, i);
+    const widest = Math.max(0, ...(shared.get(cornerKey(x, z)) ?? []).filter((other) => other.line !== id && other.w >= own).map((other) => other.w));
+    if (widest > 0) out.push([s - widest, s + widest]);
+  });
+  return out;
+}
+
 function buildNet(lines: RoadLine[]): Net {
+  const shared = sharedPoints(lines);
   const net: Net = { x: [], z: [], links: [], nodes: [], shared: new Set(), mapped: new Set() };
   const corners = new Map<string, number>();
-  for (const line of lines) {
+  lines.forEach((line, id) => {
     const own: number[] = [];
+    const covered = onOtherRoads(line, id, shared);
+    let s = 0;
     const last = line.points.length - 1;
     for (const { x, z, at } of densify(line, STATION_STEP_M)) {
-      const key = Number.isInteger(at) ? `${Math.round(x * 10)},${Math.round(z * 10)}` : undefined;
+      const key = Number.isInteger(at) ? cornerKey(x, z) : undefined;
       let node = key === undefined ? undefined : corners.get(key);
       if (node === undefined) {
         node = net.x.push(x) - 1;
@@ -56,7 +92,10 @@ function buildNet(lines: RoadLine[]): Net {
       }
       const before = own[own.length - 1];
       if (before !== undefined && before !== node) {
-        const distance = Math.max(0.1, Math.hypot(x - net.x[before], z - net.z[before]));
+        const length = Math.hypot(x - net.x[before], z - net.z[before]);
+        const hidden = Math.max(0, ...covered.map(([from, to]) => Math.min(to, s + length) - Math.max(from, s)));
+        const distance = Math.max(0.05, length - hidden);
+        s += length;
         net.links[before].push([node, distance]);
         net.links[node].push([before, distance]);
       }
@@ -66,7 +105,7 @@ function buildNet(lines: RoadLine[]): Net {
       if (line.bridges?.some(([from, to]) => (at > from && at < to) || (ends && at >= from && at <= to))) net.mapped.add(node);
     }
     net.nodes.push(own);
-  }
+  });
   return net;
 }
 
@@ -139,6 +178,23 @@ function withRamps(net: Net, deck: Map<number, number>, heightOf: (node: number)
   return out;
 }
 
+/** Unit vector halfway between the way a line arrives at its end and the way the next line leaves it. Undefined at junctions and sharp turns. */
+function headingAtEnd(net: Net, own: number[], i: number): [number, number] | undefined {
+  const [node, inner] = [own[i], own[i === 0 ? 1 : i - 1]];
+  const others = net.links[node].filter(([other]) => other !== inner);
+  if (others.length !== 1 || net.links[node].length !== 2) return undefined;
+  const unit = (from: number, to: number): [number, number] => {
+    const length = Math.hypot(net.x[to] - net.x[from], net.z[to] - net.z[from]) || 1;
+    return [(net.x[to] - net.x[from]) / length, (net.z[to] - net.z[from]) / length];
+  };
+  const [inX, inZ] = unit(inner, node);
+  const [outX, outZ] = unit(node, others[0][0]);
+  const size = Math.hypot(inX + outX, inZ + outZ);
+  if (size < 1.6) return undefined;
+  const turn = i === 0 ? -1 : 1;
+  return [((inX + outX) / size) * turn, ((inZ + outZ) / size) * turn];
+}
+
 function workOut(lines: RoadLine[], ground: Ground): RoadHeights[] {
   const net = buildNet(lines);
   const bed = ground.city?.header.bedMask ?? 255;
@@ -204,7 +260,9 @@ function workOut(lines: RoadLine[], ground: Ground): RoadHeights[] {
     own.forEach((node, i) => {
       if (!heights.has(node) && !net.shared.has(node)) return;
       const bridge = deck[node] === 1 || (i > 0 && deck[own[i - 1]] === 1) || (i + 1 < own.length && deck[own[i + 1]] === 1);
-      out.set(i, { y: heightOf(node), bridge });
+      const level = net.shared.has(node) || net.shared.has(own[i - 1]) || net.shared.has(own[i + 1]);
+      const heading = bridge && (i === 0 || i === own.length - 1) ? headingAtEnd(net, own, i) : undefined;
+      out.set(i, { y: heightOf(node), bridge, level: level && heights.has(node), heading });
     });
     return out;
   });

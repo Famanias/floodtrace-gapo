@@ -28,8 +28,8 @@ OPEN_KINDS = {"roof", "carport", "canopy", "gate", "gateway", "grandstand"}
 """Buildings that roads may pass under."""
 SEA_KINDS = {"ocean", "dock"}
 """Water in which a road without a bridge is a pier and stays."""
-END_ON_BANK_M = 6.0
-"""A road that is cut off at a river ends this far from the water."""
+END_ON_BANK_M = 12.0
+"""A road that is cut off at a river ends about this far from the water."""
 STRAIGHT = np.cos(np.radians(150))
 LIKELY_TYPE = {"major": "primary", "minor": "tertiary", "local": "residential"}
 """For a road whose type is not known."""
@@ -339,19 +339,21 @@ def out_of_water(net: Network, road_class: np.ndarray, details: gpd.GeoDataFrame
     found = match_details(net, road_class, details)
     half = typical_half(found, cfg["width_m"])
     gone = np.zeros(len(found), dtype=bool)
-    road = net.road[net.edges]
     beside = np.zeros(len(found), dtype=bool)
     a, b = net.ends()
     beside[shapely.STRtree(water).query(shapely.points((a + b) / 2), predicate="dwithin", distance=END_ON_BANK_M)[0]] = True
+    beside &= ~found["bridge"].to_numpy(dtype=bool)
     for run, depth in wet_runs(net, water, found["bridge"].to_numpy(dtype=bool)):
         if depth + half[run].max() + clearance > furthest:
-            # What is left ends on the bank, not at the water's edge.
-            first, last = run[0], run[-1]
-            while first > 0 and road[first - 1] == road[run[0]] and beside[first - 1]:
-                first -= 1
-            while last + 1 < len(road) and road[last + 1] == road[run[0]] and beside[last + 1]:
-                last += 1
-            gone[first:last + 1] = True
+            gone[run] = True
+    # What is left ends on the bank, not in the water or at its edge.
+    first, last = net.nodes[net.edges], net.nodes[net.edges + 1]
+    for _ in range(int(2 * END_ON_BANK_M / STEP_M)):
+        left = np.bincount(np.append(first[~gone], last[~gone]), minlength=len(net.xy))
+        loose = np.zeros(len(net.xy), dtype=bool)
+        loose[np.append(first[gone], last[gone])] = True
+        loose &= left == 1
+        gone |= beside & (loose[first] | loose[last])
     source = np.arange(len(road_class))
     if gone.any():
         net, source = cut_out(net, gone, 2 * float(cfg["settle_m"]))
