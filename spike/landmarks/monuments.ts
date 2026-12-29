@@ -163,7 +163,7 @@ function hull(m: ModelBuilder, sections: ReadonlyArray<readonly [u: number, half
     for (let i = 0; i < sides; i += 1) {
       const j = (i + 1) % sides;
       const angle = ((i + 0.5) / sides) * Math.PI * 2;
-      m.quad('paint', color((a[i]![2] + a[j]![2]) / 2, Math.sin(angle)), a[i]!, a[j]!, b[j]!, b[i]!);
+      m.quad('panel', color((a[i]![2] + a[j]![2]) / 2, Math.sin(angle)), a[i]!, a[j]!, b[j]!, b[i]!);
     }
   }
 }
@@ -184,8 +184,8 @@ function surface(m: ModelBuilder, top: string, under: string, at: (chord: number
     ];
     // Both windings are drawn, so the same code serves left and right wings.
     for (const [p, q, r, s] of faces as Array<[Vec, Vec, Vec, Vec]>) {
-      m.quad('paint', color, p, q, r, s);
-      m.quad('paint', color, s, r, q, p);
+      m.quad('panel', color, p, q, r, s);
+      m.quad('panel', color, s, r, q, p);
     }
   }
 }
@@ -210,23 +210,23 @@ function jet(m: ModelBuilder): void {
   hull(m, [[11.6, 0.02, y + 0.86, y + 0.9, 0], [10.6, 0.3, y + 0.56, y + 1.14, 0], [9.2, 0.58, y + 0.28, y + 1.42, 0], [7.4, 0.78, y + 0.12, y + 1.72, 0.1], [5, 0.86, y + 0.04, y + 1.86, 0.2], [2.4, 0.95, y, y + 1.9, 0.35], [-3, 1.05, y, y + 1.9, 0.6], [-7.5, 1, y + 0.1, y + 1.85, 0.6], [-10.6, 0.85, y + 0.35, y + 1.6, 0.5]], sides, paint);
   m.bar('paint', '#c9b44a', [11.55, 0, y + 0.88], [12.5, 0, y + 0.9], 0.035, 0.015, 5);
   for (const s of [-1, 1]) {
-    // Wedge-shaped air intake and engine on each side.
-    const box = (u: number, v0: number, v1: number, y0: number, y1: number): Vec[] => [[u, s * v0, y0], [u, s * v1, y0], [u, s * v1, y1], [u, s * v0, y1]];
-    const [lip, body, tail] = [box(3.4, 0.95, 2.02, y + 0.1, y + 1.5), box(0.6, 0.9, 2.15, y + 0.05, y + 1.72), box(-9.6, 0.7, 1.9, y + 0.2, y + 1.66)];
-    const top = box(4.6, 0.95, 2.0, y + 1.5, y + 1.58);
-    const joined = (p: Vec[], q: Vec[]) => {
+    // Engine box on each side. Its mouth is raked: the upper lip reaches further forward than the lower one.
+    type Box = [Vec, Vec, Vec, Vec];
+    const box = (low: number, high: number, v0: number, v1: number, y0: number, y1: number): Box => [[low, s * v0, y0], [low, s * v1, y0], [high, s * v1, y1], [high, s * v0, y1]];
+    const face = (surface: 'panel' | 'paint', color: string, [p, q, r, t]: Box) => (s > 0 ? m.quad(surface, color, p, q, r, t) : m.quad(surface, color, t, r, q, p));
+    const joined = (p: Box, q: Box, color?: string) => {
       for (let i = 0; i < 4; i += 1) {
         const j = (i + 1) % 4;
-        const color = i === 2 ? grey : white;
-        const face: [Vec, Vec, Vec, Vec] = [p[i]!, p[j]!, q[j]!, q[i]!];
-        if (s > 0) m.quad('paint', color, ...face);
-        else m.quad('paint', color, face[3], face[2], face[1], face[0]);
+        face(color ? 'paint' : 'panel', color ?? (i === 2 ? grey : white), [p[i]!, p[j]!, q[j]!, q[i]!]);
       }
     };
-    joined(lip, body);
-    joined(body, tail);
-    joined([top[0]!, top[1]!, top[2]!, top[3]!], [lip[3]!, lip[2]!, body[2]!, body[3]!]);
-    m.quad('paint', '#101214', ...((s > 0 ? [lip[0], lip[1], lip[2], lip[3]] : [lip[3], lip[2], lip[1], lip[0]]) as [Vec, Vec, Vec, Vec]));
+    const lip = box(2.7, 4.5, 1.02, 1.98, y + 0.12, y + 1.62);
+    const throat = box(1.5, 2.9, 1.1, 1.9, y + 0.22, y + 1.52);
+    joined(lip, box(0.6, 0.6, 0.9, 2.15, y + 0.05, y + 1.74));
+    joined(box(0.6, 0.6, 0.9, 2.15, y + 0.05, y + 1.74), box(-9.6, -9.6, 0.7, 1.9, y + 0.2, y + 1.66));
+    joined([lip[3], lip[2], lip[1], lip[0]].reverse() as Box, throat, '#3a3f43');
+    joined(throat, lip, '#24282b');
+    face('paint', '#08090a', throat);
     m.bar('paint', dark, [-9.4, s * 1.25, y + 0.92], [-11.3, s * 1.2, y + 0.92], 0.62, 0.5, m.detailed ? 16 : 8);
     m.disc(-11.28, s * 1.2, y + 0.92, 0.42, [-1, 0], '#0d0e10', 'paint', 1, 12);
     // High swept wing, tailplane and the national star.
@@ -235,8 +235,7 @@ function jet(m: ModelBuilder): void {
     const plane = (chord: number, span: number, side: number): Vec => [chord, s * (1.1 + span * 3.5), y + 1.05 - span * 0.1 + side];
     surface(m, grey, white, plane, [-7.6, -11.2], [-10.8, -12.2], 0.08);
     star(m, [-2.5, s * 5, y + 1.86], s);
-    m.pane(-3.5, s * 2.12, y + 0.62, 2.6, 0.62, [0, s], false, 'paint', white);
-    m.within(0, 0, 0, 0, () => m.sign('NAVY', -4.2, s * 2.14, y + 0.72, 0.5, [0, s], '#23282d', 'paint'));
+    m.sign('NAVY', -4.6, s * 2.1, y + 0.66, 0.62, [0, s], '#23282d', 'paint');
     m.sign('604', 8.4, s * 0.72, y + 0.72, 0.34, [0, s], '#23282d', 'paint');
     // Main wheels.
     m.bar('paint', '#dfe2e2', [-2.4, s * 1.5, y + 0.2], [-2.2, s * 1.75, 1.65], 0.1, 0.08, 6);

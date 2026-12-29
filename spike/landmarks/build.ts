@@ -41,13 +41,13 @@ export interface Landmarks {
 
 /** How to show each landmark's front: the direction to look in (degrees clockwise from north), the tilt from straight down, and how near. */
 const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near?: number }>> = {
-  'ulo-ng-apo': { bearing: 30 },
-  'kalaklan-lighthouse': { bearing: 330 },
-  'marina-lighthouse': { bearing: 25 },
+  'ulo-ng-apo': { bearing: 30, near: 0.8 },
+  'kalaklan-lighthouse': { bearing: 330, near: 0.8 },
+  'marina-lighthouse': { bearing: 25, near: 0.8 },
   'spanish-gate': { bearing: 78 },
   'st-joseph-church': { bearing: 60, near: 0.85 },
   'st-columban-church': { bearing: 5, pitch: 62, near: 0.8 },
-  'city-hall': { bearing: 325 },
+  'city-hall': { bearing: 325, near: 0.85 },
   'sm-central': { bearing: 205, pitch: 66, near: 0.75 },
   'sm-downtown': { bearing: 25, pitch: 72, near: 0.75 },
   'harbor-point-west': { bearing: 10, pitch: 66, near: 0.8 },

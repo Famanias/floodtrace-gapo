@@ -39,6 +39,12 @@ float lmNoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(lmHash(i), lmHash(i + vec2(1.0, 0.0)), f.x), mix(lmHash(i + vec2(0.0, 1.0)), lmHash(i + vec2(1.0)), f.x), f.y);
 }
+// The same in three dimensions, for shapes without a flat side.
+float lmNoise3(vec3 p) {
+  float layer = floor(p.z);
+  float f = p.z - layer;
+  return mix(lmNoise(p.xy + layer * 17.31), lmNoise(p.xy + (layer + 1.0) * 17.31), f * f * (3.0 - 2.0 * f));
+}
 float lmClouds(vec2 p) {
   return lmNoise(p) * 0.5 + lmNoise(p * 2.3 + 7.1) * 0.3 + lmNoise(p * 5.1 + 3.7) * 0.2;
 }
@@ -135,7 +141,7 @@ LandmarkLook landmarkLook(vec3 base) {
     look.color *= (0.72 + 0.4 * lmClouds(at * 0.5)) * mix(1.0, 0.8 + 0.4 * lmNoise(at * 30.0), fine);
     look.roughness = 0.95;
   } else if (kind < 10.5) { // leaves
-    float leaves = lmNoise(vPlace.xy * 9.0 + vPlace.z * 5.0) * 0.55 + lmNoise(vPlace.zy * 21.0 + vPlace.x * 9.0) * 0.45;
+    float leaves = lmNoise3(vPlace * 7.0) * 0.5 + lmNoise3(vPlace * 15.0) * 0.5;
     // The outline is ragged: towards the rim, more and more gaps between the leaves let the background through.
     float rim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
     if (medium > 0.5 && leaves < 0.82 * smoothstep(0.35, 0.95, rim)) discard;

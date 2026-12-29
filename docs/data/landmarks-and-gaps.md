@@ -2,25 +2,36 @@
 
 ## Landmarks
 
-Every landmark is drawn by our own code in `spike/landmarks`. No 3D models, textures or photos are used. `models.ts` states the source and the guesses for each one, and `kit.ts` holds the shape tools.
+Every landmark is drawn by our own code in `spike/landmarks`. No 3D models, textures or photos are used, and no photo is in this repository. Each landmark has its own file, which lists what comes from a source (`source`) and what is guessed (`guessed`).
 
-`public/data/landmarks.json` holds only map facts: position, turn, outline, and the OpenStreetMap buildings that the model replaces. The pipeline stage `landmarks` writes it. The height map mentioned below is Google Open Buildings 2.5D Temporal, 2023.
+`public/data/landmarks.json` holds only map facts: position, turn, outline, and the plain buildings that the model replaces. The pipeline stage `landmarks` writes it. Outlines come from OpenStreetMap and heights from Google Open Buildings 2.5D Temporal, 2023.
 
-| Landmark | Taken from a source | Guessed |
+| Landmark | Front matched to | Biggest guesses |
 |---|---|---|
-| Ulo ng Apo | Position and island size (roundabout in OpenStreetMap); head, headband, hair, earrings, necklace, disc, plinth, warriors, hedge and colors (photos [1](https://commons.wikimedia.org/wiki/File:Head_of_Apo_Monument,_Olongapo_City,_Aug_2025.jpg), [2](https://commons.wikimedia.org/wiki/File:Ulo_ng_Apo.JPG)) | Exact heights (estimated from a photo), direction it looks, the fourth warrior (three are visible) |
-| Kalaklan Lighthouse | Position, 15 m white concrete post, shelter, large lantern ([Lighthouse Directory](https://www.ibiblio.org/lighthouse/phlnw.htm)) | Proportions |
-| Subic Bay Marina Lighthouse | Outline (OpenStreetMap); 27 m, octagonal (Lighthouse Directory); tiers and colors (distant [photo](https://commons.wikimedia.org/wiki/File:Lighthouse_Marina,_Subic_Bay_-_panoramio.jpg)) | Door, small details |
-| Spanish Gate | Outline (OpenStreetMap); archway, guardrooms, gun ports ([marker database](https://www.hmdb.org/m.asp?m=68100)); turrets, broken rear wall, stone, cannon (side [photo](https://commons.wikimedia.org/wiki/File:Side_view_of_Spanish_Gate_1.jpg)) | Heights, arch size, middle of the front, second cannon |
-| St. Joseph Parish Church | Outline, aisles, nave, front and two 15 m bell towers (OpenStreetMap) | Doors, windows, colors, spires, crosses |
-| St. Columban Church | Fan-shaped outline (OpenStreetMap), height (height map) | Roof form, colors, windows, cross |
-| Olongapo City Hall | Outline (OpenStreetMap), heights (height map); gable, columns, balcony, sign, color ([photo](https://commons.wikimedia.org/wiki/File:Olongapo_City_Hall.jpg)) | Sides, back, and which side is the front |
-| SM City Olongapo Central | Outline (OpenStreetMap), heights of its parts (height map) | Facades, colors, which part is the car park |
-| SM City Olongapo Downtown | Outline, storeys, helipad (OpenStreetMap), heights of its parts (height map) | Facades, colors |
-| Harbor Point | Outlines (OpenStreetMap), heights of its parts (height map); entrance stone, sign and canopy ([photo](https://commons.wikimedia.org/wiki/File:Harbor_Point,Subicjf7556.JPG)) | Other facades, skylight, and which entrance the photo shows |
-| Subic Bay Exhibition and Convention Center | Outline (OpenStreetMap), two long halls and their heights (height map) | Roof curve, glazing, colors |
+| Ulo ng Apo | Photos [1](https://commons.wikimedia.org/wiki/File:Head_of_Apo_Monument,_Olongapo_City,_Aug_2025.jpg), [2](https://commons.wikimedia.org/wiki/File:Ulo_ng_Apo.JPG) | Direction it looks, the two rear warriors |
+| Spanish Gate | [Marker database](https://www.hmdb.org/m.asp?m=68100) photos, side [photo](https://commons.wikimedia.org/wiki/File:Side_view_of_Spanish_Gate_1.jpg) | Heights, guardrooms behind the front |
+| Kalaklan Lighthouse | [Lighthouse Directory](https://www.ibiblio.org/lighthouse/phlnw.htm) for place and 15 m height, visitor photo on beautyofthephilippines.com | Seaward side, length of the walk |
+| Subic Bay Marina Lighthouse | Lighthouse Directory for 27 m, distant [photo](https://commons.wikimedia.org/wiki/File:Lighthouse_Marina,_Subic_Bay_-_panoramio.jpg) | Ground floor, garden |
+| Olongapo City Hall | [Photo](https://commons.wikimedia.org/wiki/File:Olongapo_City_Hall.jpg) of the front | Sides, back, roof |
+| St. Columban Church | Dark street photo from a blog | Everything below the parapets, colors of the roof |
+| Subic Bay Exhibition and Convention Center | Photo of the entrance on juancarlo.ph | Ends of the wings, sides, back |
+| Harbor Point | Night [photo](https://commons.wikimedia.org/wiki/File:Harbor_Point,Subicjf7556.JPG) of one entrance, newspaper texts | Which entrance that is, all other facades, roof |
+| Hellships Memorial | Marker database text and photos | Exact sizes, planting |
+| Hands That Freed the Nation (Inang Laya) | Marker database text and photos | Exact sizes, back of the figure, planting |
+| SM City Olongapo Central | Newspaper description only | Where each part stands, signs, colors |
+| SM City Olongapo Downtown | Storeys, helipad, walkway and parking from texts | The whole look |
+| St. Joseph Parish Church | Only the outline and heights | The whole style |
+| Marikit Park jet | Text only, plus the published size of the aircraft | Direction, markings, platform painting |
 
-The photos were only looked at. None of them is in this repository. No photo was seen for the other six landmarks, so their guessed parts still need a look by someone who knows the city.
+The last four have not been compared with any photo, so they need a look by someone who knows the city. The advertisements and most shop names are invented.
+
+The ground data puts the shoreline on Waterfront Road, so the two seaside monuments carry their own strip of park. They are drawn 3 m closer to the sea than their published positions, to stay clear of the road.
+
+### Drawing them
+
+- `surfaces.ts` computes every surface in the shader: stained masonry, plaster, panels, glass with curtains and night lights, granite, paving, leaves, bronze.
+- `kit.ts`, `facades.ts` and `props.ts` hold the shapes that the landmarks share.
+- All landmarks together take three draw calls. The full version has about 430,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 127,000.
 
 ## Missing buildings
 

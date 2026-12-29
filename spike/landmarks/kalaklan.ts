@@ -787,7 +787,7 @@ function kalaklan(m: ModelBuilder): void {
 export const KALAKLAN: LandmarkModel = {
   name: 'Kalaklan Lighthouse',
   height: 15,
-  source: `Position, 15 m height and one-storey shelter: ${DIRECTORY}. The column, platform, round roof on four posts, beacon, caged ladder, horns, round drum, wire gate and the walk with its log fence follow a visitor's photo (search result on the web, 2010s).`,
+  source: `Position, 15 m height and one-storey shelter: ${DIRECTORY}. The column, platform, round roof on four posts, beacon, caged ladder, horns, round drum, wire gate and the walk with its log fence follow a visitor's photo from 2015 on beautyofthephilippines.com.`,
   guessed: 'The side of the tower that faces the sea, the louvred openings, the exact place of cables, stains and patches, the length of the walk, and every rock and plant.',
   build: (m) => kalaklan(m),
 };
