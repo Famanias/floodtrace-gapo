@@ -72,7 +72,7 @@ const FRAGMENT_SHADER = `
 
     // Dark green, silty water that hides the bed within about a metre.
     float murk = 1.0 - exp(-2.2 * max(vDepth, 0.0));
-    vec3 day = mix(vec3(0.115, 0.115, 0.075), vec3(0.020, 0.040, 0.029), smoothstep(0.0, 2.0, vDepth));
+    vec3 day = mix(vec3(0.060, 0.066, 0.042), vec3(0.010, 0.024, 0.017), smoothstep(0.0, 1.2, vDepth));
     day *= 0.92 + 0.16 * noise(p * 0.035);
     vec3 body = mix(day, vec3(0.012, 0.020, 0.026), uNightFactor);
 
@@ -81,6 +81,8 @@ const FRAGMENT_SHADER = `
     float fresnel = 0.03 + 0.97 * pow(1.0 - ndotv, 5.0);
     vec3 reflected = reflect(-viewDir, n);
     vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.55, max(reflected.y, 0.0)));
+    // Buildings and trees along the banks hide much of the bright sky low on the horizon.
+    sky *= mix(0.45, 1.0, smoothstep(0.0, 0.5, max(reflected.y, 0.0)));
     vec3 color = mix(body, sky, clamp(fresnel * 0.8, 0.02, 0.85));
 
     vec3 sun = normalize(uSunDir);
