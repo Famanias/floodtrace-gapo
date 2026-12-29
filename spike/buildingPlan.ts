@@ -30,7 +30,7 @@ export interface Site {
 export const OPEN_SITE: Site = { roadDistance: () => Infinity, occupied: () => false, water: () => 0 };
 /** Bed mask of the city ground, see src/geo/ground.ts. */
 export const IN_WATER = 200;
-/** Floor height over the bay, above mean sea level, where no shore is near. */
+/** Lowest floor over water, above mean sea level. */
 const PIER_FLOOR_M = 1.6;
 /** Larger buildings over water get walls down to the bed instead of stilts. */
 const STILTS_AREA_M2 = 450;
@@ -130,7 +130,8 @@ function sampleGround(ring: readonly Vec2[], ground: GroundSampler, site: Site):
   if (!nearWater) return { low, high, floor: median(heights), afloat: false };
   const afloat = points.filter((p) => site.water(...p) >= IN_WATER).length > points.length / 2;
   const dry = points.filter((p) => site.water(...p) < 1).map((p) => ground(...p)).sort(ascending);
-  return { low, high, floor: dry.length ? median(dry) : (shoreHeight(center, ground, site) ?? Math.max(high, PIER_FLOOR_M)), afloat };
+  const floor = dry.length ? median(dry) : (shoreHeight(center, ground, site) ?? high);
+  return { low, high, floor: afloat ? Math.max(floor, PIER_FLOOR_M) : floor, afloat };
 }
 
 /** Height of the nearest dry ground around a building that has none under it. */
@@ -239,7 +240,9 @@ function chooseFront(plan: BuildingPlan, street: readonly number[]): void {
   const longest = Math.max(...open.map((wall) => wall.length));
   const score = (wall: WallPlan) => {
     const road = street[wall.index]!;
-    return (road === Infinity ? 14 + 3 * seeded(plan.id, 60 + wall.index) : road) - (5 * wall.length) / longest;
+    // Nobody steps out into the river.
+    const wet = plan.site.water(...move(lerp2(wall.a, wall.b, 0.5), wall.out, 1)) >= 1 ? 40 : 0;
+    return wet + (road === Infinity ? 14 + 3 * seeded(plan.id, 60 + wall.index) : road) - (5 * wall.length) / longest;
   };
   const main = open.reduce((best, wall) => (score(wall) < score(best) ? wall : best));
   main.front = true;

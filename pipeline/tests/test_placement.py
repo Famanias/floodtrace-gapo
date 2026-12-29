@@ -36,7 +36,7 @@ def run(mapped, added=(), kind="yes", **parts):
 def test_moves_by_the_shortest_way_and_leaves_clear_buildings_alone():
     found = run([box(0, -1, 10, 9), box(20, 1, 30, 9)], roads=shapes(ROAD))
     assert list(found) == [1] and found[1]["action"] == "moved"
-    assert found[1]["movedM"] == pytest.approx(1.0, abs=0.11)
+    assert found[1]["movedM"] == pytest.approx(1.0 + p.GAP_M, abs=0.11)
     assert found[1]["shape"].intersection(ROAD).area < 0.3
     assert found[1]["shape"].area == pytest.approx(100)
 
@@ -44,7 +44,7 @@ def test_moves_by_the_shortest_way_and_leaves_clear_buildings_alone():
 def test_trims_along_the_road_when_a_neighbour_leaves_no_room():
     around = [box(-10, 9.05, 20, 20), box(-10, -1, -0.05, 9.05), box(10.05, -1, 20, 9.05)]
     found = run([box(0, -1, 10, 9), *around], roads=shapes(ROAD))
-    assert found[1]["action"] == "trimmed" and found[1]["cutShare"] == pytest.approx(0.1, abs=0.01)
+    assert found[1]["action"] == "trimmed" and found[1]["cutShare"] == pytest.approx(0.13, abs=0.01)
     # The cut is one straight line, so the building keeps four corners.
     assert len(found[1]["shape"].simplify(0.01).exterior.coords) == 5
 
@@ -149,4 +149,4 @@ def test_report_counts_every_action(tmp_path):
     data = p.report(entries, {"osm": 2, "ml": 0})
     assert data["counts"]["osm"]["moved"] == 1 and data["counts"]["osm"]["conflict"] == 1
     p.write_report(data, tmp_path / "placement.json")
-    assert '"action": "moved", "movedM": 1.0' in (tmp_path / "placement.json").read_text()
+    assert '"action": "moved", "movedM": 1.3' in (tmp_path / "placement.json").read_text()

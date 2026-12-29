@@ -72,6 +72,13 @@ describe('a house by the river', () => {
     expect(plan(40, 30, 40)).toMatchObject({ stilts: undefined, levels: { base: 0.5 } });
   });
 
+  it('has no front door over the water', () => {
+    for (const z of [1, 3, 4]) {
+      const front = plan(z).walls.find((wall) => wall.front)!;
+      expect(front.out[1]).toBeLessThan(0.5);
+    }
+  });
+
   it('stands above the sea where no shore is near', () => {
     const bay = planBuilding(rectangle(1, 0, 0, 9, 8), () => -6, createSite([], undefined, () => 255));
     expect(bay.levels.floor).toBeGreaterThan(1);

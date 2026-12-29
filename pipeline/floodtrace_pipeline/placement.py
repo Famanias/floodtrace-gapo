@@ -34,6 +34,8 @@ from .grid import Grid
 
 FILE = "placement.gpkg"
 MAX_MOVE_M = 2.5
+# A corrected wall keeps this far from the road or water where it can, which leaves room for its foot and pipes.
+GAP_M = 0.3
 STEP_M = 0.1
 # Largest share of a footprint that may be cut off.
 MAX_CUT = 0.25
@@ -174,11 +176,16 @@ def _straight_cut(shape, bad):
 def trim(shape, obstacle, limit: float = MAX_CUT):
     """The footprint without the part inside the obstacle, or None when too much or too odd a shape would go."""
     full = shapely.area(shape)
-    straight = shape
-    for bad in shapely.get_parts(shape.intersection(obstacle)):
-        if bad.area > 0.01:
-            straight = _straight_cut(straight, bad)
-    for rest in (straight, shape.difference(obstacle).simplify(0.2)):
+
+    def straight(area):
+        rest = shape
+        for bad in shapely.get_parts(shape.intersection(area)):
+            if bad.area > 0.01:
+                rest = _straight_cut(rest, bad)
+        return rest
+
+    for cut in (lambda: straight(obstacle.buffer(GAP_M)), lambda: straight(obstacle), lambda: shape.difference(obstacle).simplify(0.2)):
+        rest = cut()
         rest = _largest(rest)
         if full - rest.area <= limit * full and sensible(rest, shape) and rest.intersection(obstacle).area <= TOLERANCE_M2:
             return rest
@@ -213,9 +220,12 @@ def clear(shape, obstacle, neighbours) -> Result | None:
     crowd = shapely.union_all(shapely.buffer(neighbours, -WALL_M)).difference(shape) if len(neighbours) else shapely.Polygon()
     shapely.prepare(crowd)
     room = ~shapely.intersects(crowd, tries)
-    core = obstacle.buffer(-0.03)
-    shapely.prepare(core)
-    free = np.flatnonzero(room & ~shapely.intersects(core, tries))
+    for margin in (GAP_M, -0.03):
+        blocked = obstacle.buffer(margin)
+        shapely.prepare(blocked)
+        free = np.flatnonzero(room & ~shapely.intersects(blocked, tries))
+        if len(free):
+            break
     if len(free):
         return Result(tries[free[0]], moved_m=float(np.hypot(*offsets[free[0]])))
     rest = trim(shape, obstacle)
