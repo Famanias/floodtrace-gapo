@@ -18,6 +18,9 @@ const TALL = 34;
 /** The three open parking decks. */
 const DECKS = [10.7, 14.6, 18.5] as const;
 const DECK_DEPTH = 4.6;
+/** The river walk takes its level from the ground this far inside the wall, plus the paving. */
+const INNER = 2.4;
+const PAVING = 0.15;
 
 // --- Lines: open runs of wall, walked so that the outside is on the right. They may bend around a corner. ---
 
@@ -376,12 +379,12 @@ function parkingDecks(m: ModelBuilder, line: readonly Point[], frontEnd: number)
 
 /** Covered bridge that leaves the wall over the canopy. Its mapped continuation is cut off at a stair tower. */
 function footbridge(m: ModelBuilder): void {
-  const [floor, end, half] = [7.35, -11.7, 2.1];
+  const [floor, end, half] = [7.35, -6.6, 2.1];
   m.block(rect(-half, half, end, 0), floor - 0.4, floor, PALE, '#8f938f', 'panel');
   for (const s of [-1, 1]) {
     m.block(rect(s * half - 0.12, s * half + 0.12, end, 0), floor - 0.62, floor + 0.3, WHITE, WHITE, 'panel');
     m.block(rect(s * (half + 0.13) - 0.03, s * (half + 0.13) + 0.03, end, 0), floor - 0.2, floor - 0.02, '#4c93f0', '#4c93f0', 'lamp');
-    const bays = m.detailed ? 6 : 3;
+    const bays = 3;
     for (let i = 0; i <= bays; i += 1) {
       const v = (end * i) / bays;
       m.box(s * half, Math.max(end + 0.08, v - 0.08), floor, 0.16, 0.16, 3.25, SLATE, 'paint');
@@ -396,20 +399,17 @@ function footbridge(m: ModelBuilder): void {
   const arch = (r: number, y: number): Point[] => Array.from({ length: 9 }, (_, i): Point => [-(half + r) + ((half + r) * 2 * i) / 8, y + 0.75 * (1 - ((i - 4) / 4) ** 2)]);
   m.extrude('panel', WHITE, [...arch(0.5, floor + 3.2), ...arch(0.5, floor + 3.42).reverse()], end - 0.5, 0);
   for (const s of [-1, 1]) m.box(s * (half + 0.52), end / 2 - 0.25, floor + 3.05, 0.1, -end + 0.5, 0.42, BLUE, 'paint');
-  for (const v of [-2.6, -7.6]) {
-    m.box(0, v, floor + 3.02, 0.3, 1.8, 0.1, '#fff0cf', 'lamp');
-    m.light(0, v, floor + 2.6, 8, 0.8);
-  }
-  // End wall with a round window, piers, and a stair down along the kerb.
+  m.box(0, end / 2, floor + 3.02, 0.3, 1.8, 0.1, '#fff0cf', 'lamp');
+  m.light(0, end / 2, floor + 2.6, 8, 0.8);
+  // End wall with a round window, piers, and a stair down onto the river walk.
+  const paving = (u: number) => m.ground(u, INNER) + PAVING;
   m.block(rect(-half - 0.2, half + 0.2, end - 0.25, end), floor - 0.62, floor + 3.3, WHITE, WHITE, 'panel');
   m.pane(0, end - 0.25, floor + 0.6, 2.8, 2, [0, -1]);
-  for (const v of [-4.9, end + 1.2]) {
-    const y = m.ground(0, v) - 1;
-    for (const u of [-1.3, 1.3]) m.bar('concrete', CONCRETE, [u, v, y], [u, v, floor - 0.4], 0.34, 0.34, m.detailed ? 12 : 6);
-    m.box(0, v, floor - 0.95, 3.8, 0.9, 0.55, CONCRETE, 'concrete');
-  }
+  const pier = end + 1.2;
+  for (const u of [-1.3, 1.3]) m.bar('concrete', CONCRETE, [u, pier, paving(u) - 0.3], [u, pier, floor - 0.4], 0.34, 0.34, m.detailed ? 12 : 6);
+  m.box(0, pier, floor - 0.95, 3.8, 0.9, 0.55, CONCRETE, 'concrete');
   const [run, count] = [12.5, m.detailed ? 22 : 6];
-  const foot = m.ground(half + run, end + 1.2);
+  const foot = paving(half + run);
   const profile: Point[] = [[half, floor]];
   for (let i = 1; i <= count; i += 1) {
     const [u, y] = [half + (run * i) / count, floor - ((floor - foot) * i) / count];
@@ -543,11 +543,54 @@ function streetSide(m: ModelBuilder, line: readonly Point[], walk: number, bay: 
   }
 }
 
+/** Paved walk on a river wall, level with the ground inside the building. It leaves `clear` free, where the footbridge stands. */
+function riverWalk(m: ModelBuilder, line: readonly Point[], width: number, seed: number, clear: readonly [s0: number, s1: number] = [0, 0]): void {
+  const walk = stations(line, m.detailed ? 6 : 12);
+  const [back, edge] = [shifted(walk, -INNER), shifted(walk, width)];
+  const level = back.map((p) => m.ground(...p) + PAVING);
+  const at = (p: Point, y: number): Vec => [p[0], p[1], y];
+  const foot = (p: Point, y: number): Vec => at(p, Math.min(m.ground(...p), y) - 1);
+  for (let i = 1; i < walk.length; i += 1) {
+    const [a, b, p, q] = [back[i - 1]!, back[i]!, edge[i - 1]!, edge[i]!];
+    const [y, z] = [level[i - 1]!, level[i]!];
+    m.quad('pave', '#b9b3a8', at(p, y), at(q, z), at(b, z), at(a, y));
+    m.quad('concrete', '#a8a69d', foot(p, y), foot(q, z), at(q, z), at(p, y));
+    m.bar('concrete', '#d8d5cc', at(p, y), at(q, z), 0.24, 0.24, 4);
+    for (const up of m.detailed ? [0.4, 0.75, 1.1] : [1.1]) m.bar('paint', '#e8e8e4', at(p, y + up), at(q, z + up), 0.035, 0.035, m.detailed ? 5 : 3);
+    const posts = m.detailed ? 3 : 1;
+    for (let n = 0; n < posts; n += 1) {
+      const [u, v] = between(p, q, n / posts);
+      const base = y + ((z - y) * n) / posts;
+      m.bar('paint', '#e8e8e4', [u, v, base], [u, v, base + 1.14], 0.045, 0.045, m.detailed ? 5 : 3);
+    }
+  }
+  // The two ends of the wall.
+  const last = walk.length - 1;
+  m.quad('concrete', '#a8a69d', foot(back[0]!, level[0]!), foot(edge[0]!, level[0]!), at(edge[0]!, level[0]!), at(back[0]!, level[0]!));
+  m.quad('concrete', '#a8a69d', foot(edge[last]!, level[last]!), foot(back[last]!, level[last]!), at(back[last]!, level[last]!), at(edge[last]!, level[last]!));
+
+  const length = lengthOf(line);
+  const count = Math.round(length / 9);
+  for (let i = 0; i < count; i += 1) {
+    const s = ((i + 0.5) * length) / count;
+    if ((s > clear[0] && s < clear[1]) || !(m.detailed || i % 2)) continue;
+    onWall(m, line, s, width - 1.2, 0, () => {
+      const y = m.ground(0, width - 1.2 + INNER) + PAVING;
+      if ((i + seed) % 3 === 0) lampPost(m, 0, 0, 5.4, true, y);
+      else if ((i + seed) % 3 === 1) palm(m, 0, 0, 8.2 + hash(i, seed) * 1.4, y);
+      else {
+        m.block(rect(-1.7, 1.7, -0.5, 0.5), y - 0.3, y + 0.6, '#9b9c97', '#5b4a38', 'granite');
+        for (const du of m.detailed ? [-1.05, 0, 1.05] : [0]) clump(m, du, 0, y + 0.45, m.detailed ? 0.62 : 1, hash(du, i) > 0.6 ? '#b8406a' : undefined);
+      }
+    });
+  }
+}
+
 export const SM_DOWNTOWN: LandmarkModel = {
   name: 'SM City Olongapo Downtown',
   height: 39,
   source: `Outline, helipad, seven storeys, the drive-in openings on the west and east sides and the covered walkway towards the Freeport: ${OSM}. Heights of its parts: ${HEIGHTS}. Seven storeys, the corner of Magsaysay Drive and Gordon Avenue, and three levels of parking with more than 300 slots: SM Prime news (2012).`,
-  guessed: 'The whole look: glass corners, panels, colors, signs, canopy, shops, advertisements (invented shapes), which storeys hold the parking decks, the roof machinery and everything on the pavement. The helipad is drawn at the measured 26 m, not the 40 m in OpenStreetMap. The walkway really goes on to the south; here it ends in an invented stair.',
+  guessed: 'The whole look: glass corners, panels, colors, signs, canopy, shops, advertisements (invented shapes), which storeys hold the parking decks, the roof machinery and everything on the pavement. The helipad is drawn at the measured 26 m, not the 40 m in OpenStreetMap. The walkway really goes on to the south, over the river; here it ends in an invented stair on an invented river walk.',
   build: (m, outline) => {
     const [se, e, ne, n, nw, sw] = outline as [Point, Point, Point, Point, Point, Point];
     // The tall block, the parking decks and the rear blocks meet along this line.
@@ -731,21 +774,22 @@ export const SM_DOWNTOWN: LandmarkModel = {
       });
     }
 
-    const south = [...part(tall, westRun + bend, tallLength), front(30), ...part(decks, 0.01, 18)];
-    streetSide(m, south, 4.9, 3.2, 1);
-    streetSide(m, part(tall, 0, westRun + bend), 3.6, 0, 2);
+    // The river runs along the south front, so a walk on a wall takes the place of a street there.
+    const bridge = -18 - cornerSW[cornerSW.length - 1]![0];
+    riverWalk(m, cornerSW, 5, 0);
+    riverWalk(m, [...part(tall, westRun + bend, tallLength), ...part(decks, 0, eastRun)], 7.4, 1, [bridge - 4, bridge + 16.5]);
+    streetSide(m, part(decks, eastRun, 18), 4.9, 3.2, 1);
+    streetSide(m, part(tall, 0, westRun), 3.6, 0, 2);
     streetSide(m, [...rear, north(-27), ...part(side, 0.01, northRun)], 4.4, 3, 0);
     streetSide(m, part(side, northRun, sideLength), 3, 0, 1);
     streetSide(m, part(decks, 18, lengthOf(decks)), 2.8, 0, 9);
-    onWall(m, tall, westRun + bend + (-18 - cornerSW[cornerSW.length - 1]![0]), 0, 0, () => footbridge(m));
+    onWall(m, tall, westRun + bend + bridge, 0, 0, () => footbridge(m));
     const kerbside = (line: readonly Point[], out: number, stops: ReadonlyArray<readonly [s: number, bus: boolean]>) => {
       for (const [s, bus] of stops) {
       const [u, v, angle] = spot(line, s, out);
       (bus ? jeepney : car)(m, u, v, angle + 180);
     }
     };
-    const southLength = lengthOf(south);
-    kerbside(south, 6.6, [[4, true], [11, true], [18.6, true], [30, false], [36, false], [42.5, true], [58, false], [70, true], [77, true], [southLength - 8, false]]);
     kerbside([...rear, north(-27)], 6, [[3, true], [10.4, true], [18, false], [25.3, true], [33.6, true], [40, false]]);
     for (const s of [30, 52]) {
       const [u, v] = spot(decks, frontEnd + s, 2);
