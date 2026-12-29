@@ -1,6 +1,6 @@
 import type { Ground } from '../src/geo/ground';
 import type { RoadLine } from './roadNetwork';
-import { densify, STATION_STEP_M } from './roadNetwork';
+import { crossSections, densify, MAX_CROSS_SLOPE, STATION_STEP_M } from './roadNetwork';
 
 /**
  * Gives the roads one height wherever they share a point, and carries them over water. A bridge is often mapped as
@@ -145,7 +145,6 @@ function workOut(lines: RoadLine[], ground: Ground): RoadHeights[] {
   const count = net.x.length;
   const mask = Float32Array.from({ length: count }, (_, i) => waterMask(ground, net.x[i], net.z[i]));
   const heights = new Map<number, number>();
-  const heightOf = (node: number) => heights.get(node) ?? ground.sample(net.x[node], net.z[node]);
 
   const deck = new Uint8Array(count);
   const queue: number[] = [];
@@ -163,6 +162,20 @@ function workOut(lines: RoadLine[], ground: Ground): RoadHeights[] {
     }
   }
 
+  // A deck lies high enough for the banks on both sides of it.
+  const clear = new Map<number, number>();
+  net.nodes.forEach((own, id) => {
+    if (!own.some((node) => deck[node])) return;
+    const sections = crossSections(lines[id]);
+    own.forEach((node, i) => {
+      if (!deck[node] && !deck[own[i - 1]] && !deck[own[i + 1]]) return;
+      const { x, z, nx, nz, w } = sections[i];
+      const edge = Math.max(ground.sample(x + nx * w, z + nz * w), ground.sample(x - nx * w, z - nz * w));
+      clear.set(node, Math.max(clear.get(node) ?? ground.sample(x, z), edge - MAX_CROSS_SLOPE * w));
+    });
+  });
+
+  const heightOf = (node: number) => heights.get(node) ?? clear.get(node) ?? ground.sample(net.x[node], net.z[node]);
   const seen = new Uint8Array(count);
   for (let first = 0; first < count; first++) {
     if (!deck[first] || seen[first]) continue;
