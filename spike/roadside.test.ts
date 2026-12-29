@@ -4,7 +4,7 @@ import type { CityGround } from '../src/geo/ground';
 import { createGround, parseCityHeader } from '../src/geo/ground';
 import type { RoadLine } from './roadNetwork';
 import { HALF_WIDTH, RoadIndex } from './roadNetwork';
-import type { entersClearing, PlacedVehicle } from './roadside';
+import type { PlacedVehicle } from './roadside';
 import { entersClearing, CAPACITY, createRoadside, lampPositions, RoadsidePlanner } from './roadside';
 import type { FurnitureKind } from './roadsideModels';
 import { buildFurnitureGeometry, LAMP_HEAD_M } from './roadsideModels';
