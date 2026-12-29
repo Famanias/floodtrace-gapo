@@ -48,7 +48,7 @@ Footprints, roads and rivers were drawn by different people from different pictu
 
 The corrected positions are estimates, not a survey. `pipeline/reports/placement.json` lists every building that was changed, kept on purpose or left in conflict. The mapped files are not changed: the corrections are in `pipeline/work/osm/placement.gpkg`.
 
-The machine-detected footprints were compared with Google's building-presence map to see if they are shifted. They do lie 1 to 9 m off the mapped buildings, but the direction differs between parts of the city, and moving them that way would put more of them on roads and on their neighbours. So they get no general shift.
+The machine-detected footprints were compared with Google's building-presence map to see if they are shifted. They do lie up to 10 m off the mapped buildings, but the direction differs between parts of the city, and moving them that way would put more of them on roads and on their neighbours. So they get no general shift.
 
 ## Screenshots
 

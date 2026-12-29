@@ -8,7 +8,7 @@ shapes that stand mostly in the way. The results are estimates of where the wall
 The mapped sources stay as they are. The corrections go to ``pipeline/work/osm/placement.gpkg``. The ``buildings`` and
 ``gapfill-pack`` stages apply them when they pack the footprints for the browser, and this stage runs both at its end.
 
-The machine-detected footprints get no general shift. Compared with Google's presence raster they lie 1 to 9 m off the
+The machine-detected footprints get no general shift. Compared with Google's presence raster they lie up to 10 m off the
 mapped buildings, but the direction changes across the city, and moving them that way would push them into their
 mapped neighbours and, in most places, onto the roads. So there is no shift that the data agree on.
 """
