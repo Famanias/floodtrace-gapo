@@ -20,7 +20,6 @@ export interface HudOptions {
   overlays: THREE.Object3D;
   flood: THREE.Mesh;
   onFog: (enabled: boolean) => void;
-  onOrtho?: (enabled: boolean) => void;
   onLayerToggle?: () => void;
   onShadows?: (enabled: boolean) => void;
   onPostProcessing?: (enabled: boolean) => void;
@@ -54,7 +53,6 @@ export function installHud(options: HudOptions): void {
 
   const toggles: Array<{ name: string; checked: boolean; disabled?: boolean; label?: string }> = [
     { name: 'terrain', checked: true },
-    { name: 'ortho', checked: true, label: 'satellite ortho' },
     { name: 'buildings', checked: true },
     { name: 'vegetation', checked: true },
     { name: 'roads', checked: true },
@@ -119,7 +117,6 @@ export function installHud(options: HudOptions): void {
         options.onLayerToggle?.();
       }
       if (t.name === 'fog') options.onFog(checked);
-      if (t.name === 'ortho') options.onOrtho?.(checked);
       if (t.name === 'shadows') options.onShadows?.(checked);
       if (t.name === 'post-processing') options.onPostProcessing?.(checked);
       if (t.name === 'AO') options.onAo?.(checked);

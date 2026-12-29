@@ -38,6 +38,14 @@ describe('Olongapo solar & time-of-day lighting', () => {
     expect(night.keyLightIntensity).toBeGreaterThan(0.3); // moonlight
   });
 
+  it('scales the sky down as the sun climbs, so midday colours do not wash out', () => {
+    const at = (elevationDeg: number) => computeAtmosphereLighting({ azimuthDeg: 180, elevationDeg, direction: [0, 1, 0] }, 12);
+    expect(at(-20).skyGain).toBe(1);
+    expect(at(20).skyGain).toBeLessThan(0.5);
+    expect(at(50).skyGain).toBeLessThan(at(20).skyGain);
+    for (const elevation of [-20, 0, 20, 50, 80]) expect(at(elevation).environmentIntensity).toBeLessThanOrEqual(0.6);
+  });
+
   it('converts UTC timestamps to Olongapo Asia/Manila (UTC+8) local time', () => {
     const clock = getOlongapoLocalTime(new Date('2026-07-24T08:30:00Z'));
     expect(clock.hours).toBeCloseTo(16.5, 4);

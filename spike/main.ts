@@ -7,10 +7,10 @@ import { loadSpikeData } from './data';
 import { clampAboveTerrain, applyView } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
-import { applyTerrainOrtho, createTerrain, loadOrthoImagery, setTerrainOrthoEnabled, type LoadedOrtho } from './terrain';
+import { createTerrain } from './terrain';
 import { installHud } from './hud';
 import { buildVegetation, loadVegetation, type VegetationBuild } from './vegetation';
-import { applyBuildingsOrtho, loadBuildings, setBuildingsNightFactor, setBuildingsOrthoEnabled } from './buildings';
+import { loadBuildings, setBuildingsNightFactor } from './buildings';
 import { createRoads } from './roads';
 import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
 import { createOverlays } from './overlays';
@@ -29,7 +29,7 @@ const IDLE_FRAME_MS = 1_000 / 15;
 // Accept a display tick that lands slightly early instead of waiting for the next one.
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
-const OPTIONAL_LAYERS = ['landcover', 'ortho', 'sea', 'buildings', 'vegetation', 'roads', 'overlays'] as const;
+const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'vegetation', 'roads', 'overlays'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function errorMessage(error: unknown): string {
@@ -91,7 +91,12 @@ async function start() {
 
   const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear);
 
-  const terrain = createTerrain(data.grid, data.height, data.landcover.ok ? data.landcover.value : undefined);
+  const terrain = createTerrain(
+    data.grid,
+    data.height,
+    data.landcover.ok ? data.landcover.value : undefined,
+    data.sea.ok ? data.sea.value : undefined,
+  );
   scene.add(terrain);
 
   // Keep stable layer groups in the scene so HUD toggles remain valid while assets arrive.
@@ -120,8 +125,6 @@ async function start() {
   scene.add(flood);
 
   let fogEnabled = true;
-  let orthoEnabled = true;
-  let loadedOrtho: LoadedOrtho | undefined;
   let postEnabled = true;
   let aoEnabled = false;
 
@@ -135,7 +138,6 @@ async function start() {
   const layerStatus: Record<string, string> = {
     terrain: 'loaded',
     landcover: data.landcover.ok ? 'loaded' : `missing (${data.landcover.error})`,
-    ortho: 'loading',
     sea: data.sea.ok ? 'loaded' : `missing (${data.sea.error})`,
     buildings: 'loading',
     vegetation: 'loading',
@@ -256,11 +258,6 @@ async function start() {
       atmosphere.setFogEnabled(enabled);
       updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
     },
-    onOrtho: (enabled) => {
-      orthoEnabled = enabled;
-      setTerrainOrthoEnabled(terrain, enabled);
-      setBuildingsOrthoEnabled(buildings, enabled);
-    },
     onLayerToggle: requestShadowUpdate,
     onShadows: (enabled) => {
       renderer.shadowMap.enabled = enabled;
@@ -290,14 +287,7 @@ async function start() {
     },
   });
 
-  // Load high-res satellite ortho, vegetation, batched buildings, roads, and overlays independently
-  loadLayer('ortho', loadOrthoImagery, (loaded) => {
-    loadedOrtho = loaded;
-    applyTerrainOrtho(terrain, loaded);
-    setTerrainOrthoEnabled(terrain, orthoEnabled);
-    applyBuildingsOrtho(buildings, loaded);
-    setBuildingsOrthoEnabled(buildings, orthoEnabled);
-  });
+  // Load vegetation, batched buildings, roads, and overlays independently
   loadLayer(
     'vegetation',
     async () => {
@@ -313,10 +303,6 @@ async function start() {
     buildings.userData.buildingUniforms = loaded.userData.buildingUniforms;
     moveChildren(buildings, loaded);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
-    if (loadedOrtho) {
-      applyBuildingsOrtho(buildings, loadedOrtho);
-      setBuildingsOrthoEnabled(buildings, orthoEnabled);
-    }
   });
   loadLayer('roads', () => createRoads(sample, data.grid), (loaded) => roads.add(loaded));
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));

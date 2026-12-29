@@ -40,6 +40,10 @@ export interface AtmosphereLighting {
   skyMieCoefficient: number;
   skyMieDirectionalG: number;
   exposure: number;
+  /** Scales the sky model's raw brightness, so that the midday sky is blue instead of clipped white. */
+  skyGain: number;
+  /** Share of the sky's brightness that lights the ground. */
+  environmentIntensity: number;
   starOpacity: number;
   /** Light direction used by the primary shadow caster (sun by day, moon by night). */
   keyLightDirection: [number, number, number];
@@ -185,7 +189,7 @@ export function computeAtmosphereLighting(
   const nightFactor = 1 - smoothstep(-8, 6, el);
 
   const sunColor = lerpHex('#ff7b3b', lerpHex('#ffd7a6', '#fff8ee', highSunWeight), smoothstep(-1, 22, el));
-  const sunIntensity = lerp(0, lerp(1.6, 3.1, highSunWeight), smoothstep(-2.5, 10, el));
+  const sunIntensity = lerp(0, lerp(2.2, 3.6, highSunWeight), smoothstep(-2.5, 10, el));
 
   // Soft moonlight from an elevated southwest-to-northeast tropical angle at night
   const moonAz = 215 * DEG_TO_RAD;
@@ -195,7 +199,7 @@ export function computeAtmosphereLighting(
     Math.sin(moonEl),
     -Math.cos(moonAz) * Math.cos(moonEl),
   ];
-  const moonIntensity = 0.42 * nightFactor;
+  const moonIntensity = 0.9 * nightFactor;
   const moonColor = '#93b7e8';
 
   const useSunAsKey = sunIntensity >= 0.08;
@@ -206,7 +210,7 @@ export function computeAtmosphereLighting(
   const hemiSkyDay = lerpHex('#ffb885', '#9ec5f0', highSunWeight);
   const hemiSkyColor = lerpHex('#182640', hemiSkyDay, dayWeight);
   const hemiGroundColor = lerpHex('#141920', lerpHex('#5c4f41', '#696857', highSunWeight), dayWeight);
-  const hemiIntensity = lerp(0.24, lerp(0.55, 0.85, highSunWeight), dayWeight);
+  const hemiIntensity = lerp(0.5, lerp(0.32, 0.34, highSunWeight), dayWeight);
 
   const fogBaseDay = lerpHex('#d9b69a', '#b8cde0', highSunWeight);
   const fogTwilight = lerpHex('#2b334d', '#d88b68', smoothstep(-8, 2, el));
@@ -218,7 +222,13 @@ export function computeAtmosphereLighting(
   const skyMieCoefficient = lerp(0.002, 0.009, twilightBell);
   const skyMieDirectionalG = lerp(0.76, 0.9, twilightBell);
 
-  const exposure = lerp(0.55, lerp(0.95, 1.05, highSunWeight), dayWeight);
+  // The sky model is about 0.8 bright just after sunrise and 2.7 at noon. Hold it near one level instead;
+  // unscaled, it lit the ground three times harder than the sun and washed out every colour.
+  const rawSkyBrightness = 0.55 + 0.043 * Math.max(0, el);
+  const skyGain = lerp(1, 0.58 / rawSkyBrightness, smoothstep(-2, 10, el));
+  const environmentIntensity = lerp(0.5, 0.36, smoothstep(0, 14, el));
+
+  const exposure = lerp(1.15, lerp(1.2, 1.0, highSunWeight), dayWeight);
   const starOpacity = smoothstep(-2, -12, el);
 
   return {
@@ -236,6 +246,8 @@ export function computeAtmosphereLighting(
     skyMieCoefficient,
     skyMieDirectionalG,
     exposure,
+    skyGain,
+    environmentIntensity,
     starOpacity,
     keyLightDirection,
     keyLightColor,

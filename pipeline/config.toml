@@ -63,11 +63,3 @@ marine_lat = 14.80
 marine_lon = 120.24
 tide_fit_start = "2024-01-01"
 tide_fit_end = "2024-12-31"
-
-[ortho]
-wide_zoom = 14
-wide_size = 2048
-core_zoom = 16
-core_size = 2048
-core_bbox = [120.264, 14.816, 120.306, 14.856]
-webp_quality = 86

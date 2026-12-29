@@ -81,7 +81,7 @@ npm.cmd audit --omit=dev --audit-level=high
 
 ## Rebuild pipeline data
 
-The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, and the Carina replay. Satellite images are not included: the 3D spike runs without them, and the `ortho` stage below downloads them into the ignored `public/data/ortho` directory (see `public/data/SOURCES.md`). Rebuilding all data is optional and requires network access.
+The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, and the Carina replay. The project uses no satellite photos: the ground is drawn by code in `spike/ground.ts`. Rebuilding all data is optional and requires network access.
 
 Run individual stages in this order:
 
@@ -98,7 +98,6 @@ uv run --project pipeline python -m floodtrace_pipeline barangays
 uv run --project pipeline python -m floodtrace_pipeline overlays
 uv run --project pipeline python -m floodtrace_pipeline basemap
 uv run --project pipeline python -m floodtrace_pipeline event
-uv run --project pipeline python -m floodtrace_pipeline ortho
 ```
 
 Or run the complete sequence:
