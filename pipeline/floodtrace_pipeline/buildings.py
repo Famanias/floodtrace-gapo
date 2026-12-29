@@ -144,15 +144,30 @@ def clean_polygon(polygon: Polygon, tolerance_m: float = 0.15) -> Polygon | None
     return orient(Polygon(simple.exterior, holes), 1.0)
 
 
-def write_footprints(frame: gpd.GeoDataFrame, out_dir: Path, name: str, grid: Grid, estimates: dict[int, float]) -> dict:
+def read_placement(work: Path) -> dict[int, Polygon | None]:
+    """The corrected shape of every footprint the ``placement`` stage changed, by id. None means it is left out."""
+    path = work / "osm" / "placement.gpkg"
+    if not path.is_file():
+        return {}
+    frame = gpd.read_file(path)
+    return {int(i): None if shape is None or shape.is_empty else shape for i, shape in zip(frame["osm_id"], frame.geometry)}
+
+
+def write_footprints(frame: gpd.GeoDataFrame, out_dir: Path, name: str, grid: Grid, estimates: dict[int, float],
+                     placed: dict[int, Polygon | None] | None = None) -> dict:
     """Write {name}.bin and {name}.json and return the metadata.
 
     The binary holds little-endian columns one after another. The JSON lists the offset,
     type and length of each. A building with separate parts becomes one record per part.
     Points are scene meters: x to the east, z to the south.
+    *placed* holds corrected shapes. A corrected building keeps the height of its mapped shape.
     """
     frame = frame.to_crs(grid.crs) if frame.crs else frame.set_crs(grid.crs)
     heights, sources = resolve_heights(frame, estimates)
+    if placed:
+        stays = np.array([placed.get(int(i), shape) is not None for i, shape in zip(frame["osm_id"], frame.geometry)], dtype=bool)
+        frame, heights, sources = frame[stays], heights[stays], sources[stays]
+        frame = frame.set_geometry([placed.get(int(i), shape) for i, shape in zip(frame["osm_id"], frame.geometry)], crs=frame.crs)
     ids, kinds, record_heights, record_sources, ring_counts, ring_lengths, points = [], [], [], [], [], [], []
     written = 0
     for geometry, osm_id, kind, height, source in zip(frame.geometry, frame["osm_id"], frame["kind"], heights, sources):
@@ -259,7 +274,8 @@ def buildings(cfg: dict | None = None) -> None:
     landcover = np.fromfile(public / "terrain" / "landcover.u8", dtype=np.uint8).reshape((grid.height, grid.width))
     frame = gpd.read_file(repo_path(cfg["paths"]["work"]) / "osm" / "buildings.gpkg").to_crs(grid.crs)
 
-    meta = write_footprints(frame, public / "buildings", "osm", grid, read_heights("buildings"))
+    meta = write_footprints(frame, public / "buildings", "osm", grid, read_heights("buildings"),
+                            read_placement(repo_path(cfg["paths"]["work"])))
 
     reports = repo_path(cfg["paths"]["reports"])
     reports.mkdir(parents=True, exist_ok=True)

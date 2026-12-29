@@ -19,7 +19,7 @@ from rasterio.features import rasterize
 from rasterio.windows import Window, from_bounds
 
 from .building_heights import PRESENCE_BAND, read_heights, sample_heights, write_heights
-from .buildings import _coverage, _grid_from_json, write_footprints
+from .buildings import _coverage, _grid_from_json, read_placement, write_footprints
 from .config import load_config, repo_path
 from .fetch import fetch_cached
 
@@ -197,6 +197,7 @@ def gapfill_pack(cfg: dict | None = None) -> None:
     cfg = cfg or load_config()
     public = repo_path(cfg["paths"]["public_data"])
     grid = _grid_from_json(public / "grid.json")
-    found = gpd.read_file(repo_path(cfg["paths"]["work"]) / "osm" / f"{NAME}.gpkg").to_crs(grid.crs)
-    meta = write_footprints(found, public / "buildings", "ml", grid, read_heights(NAME))
+    work = repo_path(cfg["paths"]["work"])
+    found = gpd.read_file(work / "osm" / f"{NAME}.gpkg").to_crs(grid.crs)
+    meta = write_footprints(found, public / "buildings", "ml", grid, read_heights(NAME), read_placement(work))
     print(f"gapfill-pack: {meta['buildings']} buildings, {meta['byteLength']} bytes, heights {meta['heightSources']}")
