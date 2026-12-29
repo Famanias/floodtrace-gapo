@@ -47,6 +47,7 @@ HEIGHT_SCALE_M = 0.02
 WATER_LEVEL_MIN_M = 0.08
 STREAM_MAX_WIDTH_M = 6.0  # OpenStreetMap calls a waterway a stream when a person can jump across it
 BED_MASK = 200  # channel mask value at the water's edge
+BANK_REACH_M = 60.0  # how far from the water its bank can still be cut
 
 
 def smoothstep(lo: float, hi: float, x: np.ndarray) -> np.ndarray:
@@ -389,7 +390,7 @@ def carve(ground: np.ndarray, offset: np.ndarray, level: np.ndarray, depth: np.n
     height = np.maximum(out - level, 0.1)
     slope = np.clip(height / (1.2 * step), 0.25, bank_slope)
     bank = level + np.maximum(-offset, 0.0) * slope
-    cut = (offset > -60.0) & (offset <= 0) & (bank < out)
+    cut = (offset > -BANK_REACH_M) & (offset <= 0) & (bank < out)
     if keep is not None:
         cut &= ~keep
     out[cut] = bank[cut]
@@ -646,8 +647,8 @@ def _draw_water(cfg: Mapping, city: CitySquare, land: np.ndarray, stations: Stat
     # Where the river meets the bay its surface settles to sea level.
     level = np.where(shore > -60.0, np.minimum(level, WATER_LEVEL_MIN_M + np.maximum(-shore, 0.0) * 0.01), level)
     for p in shapes.still:
-        near, still_level = _pond_level(p, land, city)
-        level[near], depth[near] = still_level, 1.5
+        near = settle_pond(p, land, level, np.maximum(river, shore), city)
+        depth[near] = 1.5
         flow[:, near[0], near[1]] = 0.0
     at_sea = (shore > river) & (shore > pond)
     level = np.where(at_sea, 0.0, level).astype(np.float32)
@@ -678,15 +679,30 @@ def _draw_water(cfg: Mapping, city: CitySquare, land: np.ndarray, stations: Stat
     return {"height": height, "channel": channel, "water": water.astype(np.float32), "offset": offset}
 
 
-def _pond_level(pond, land: np.ndarray, city: CitySquare) -> tuple[tuple[np.ndarray, np.ndarray], float]:
-    """Samples in and right around a pond, and its level: a little below the lowest ground on its shore."""
-    x0, y0, x1, y1 = pond.buffer(8.0).bounds
+def _around(shape, city: CitySquare, reach: float) -> tuple[tuple[np.ndarray, np.ndarray], np.ndarray]:
+    """Samples in and within *reach* of *shape*, and how far outside it each one lies."""
+    x0, y0, x1, y1 = shape.buffer(reach).bounds
     c = np.arange(max(0, int((x0 - city.west) / city.step)), min(city.size, int((x1 - city.west) / city.step) + 2))
     r = np.arange(max(0, int((city.north - y1) / city.step)), min(city.size, int((city.north - y0) / city.step) + 2))
     rr, cc = (g.ravel() for g in np.meshgrid(r, c, indexing="ij"))
-    near = shapely.dwithin(pond, shapely.points(city.west + cc * city.step, city.north - rr * city.step), 8.0)
-    rr, cc = rr[near], cc[near]
-    return (rr, cc), float(land[rr, cc].min()) - 0.4 if len(rr) else 0.0
+    away = shapely.distance(shape, shapely.points(city.west + cc * city.step, city.north - rr * city.step))
+    near = away <= reach
+    return (rr[near], cc[near]), away[near]
+
+
+def settle_pond(pond, land: np.ndarray, level: np.ndarray, others: np.ndarray, city: CitySquare
+                ) -> tuple[np.ndarray, np.ndarray]:
+    """Set *level* for a pond, a little below the lowest ground on its shore; return the samples in and right beside it.
+
+    Its banks take its level too, not that of a river far below the hill it lies on. *others* is the distance to the
+    edge of any river or the sea, which keep the banks nearer to them.
+    """
+    (r, c), away = _around(pond, city, BANK_REACH_M)
+    near = away <= 8.0
+    if near.any():
+        own = near | (-away >= others[r, c])
+        level[r[own], c[own]] = land[r[near], c[near]].min() - 0.4
+    return r[near], c[near]
 
 
 def _beyond_mouth(shapes: WaterShapes, city: CitySquare, sea: np.ndarray) -> np.ndarray:

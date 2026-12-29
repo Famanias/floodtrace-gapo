@@ -8,7 +8,7 @@ from floodtrace_pipeline.channels import (
 )
 from floodtrace_pipeline.ground import (
     BED_MASK, _read_layers, bare_ground, build_stations, carve, falling_levels, flow_accumulation, grade_roads, make_city_square,
-    roads_along_water, upsample,
+    roads_along_water, settle_pond, upsample,
 )
 from floodtrace_pipeline.grid import Grid
 
@@ -260,6 +260,20 @@ def test_the_water_gives_way_to_houses_on_the_bank_but_not_to_those_on_stilts():
     left = yield_to_buildings(river, houses[~real])
     assert left.distance(houses[0]) > 0.9
     assert left.contains(houses[1]) and left.area > 0.9 * river.area
+
+
+def test_a_pond_on_a_hill_keeps_its_banks_beside_a_deep_river():
+    city = make_city_square(grid(), 0.0, 0.0, 16, 8)
+    land = np.full((city.size, city.size), 60.0, dtype=np.float32)
+    x, y = city.west + 200.0, city.north - 200.0
+    river = edge_distance(box(x + 60, y - 100, x + 70, y + 100), city)
+    pond = box(x, y, x + 8, y + 8)
+    level = np.full_like(land, 10.0)
+    settle_pond(pond, land, level, river, city)
+    still = edge_distance(pond, city)
+    carved, _ = carve(land, np.maximum(still, river), level, np.full_like(land, 1.5), np.full_like(land, 8.0), 0.5, city.step)
+    assert carved[still > -20.0].min() > 57.0
+    assert (level[river > -20.0] == 10.0).all()
 
 
 def test_edge_distance_is_exact_and_signed():
