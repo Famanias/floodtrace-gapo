@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GridInfo } from '../src/geo/grid';
 import { citySampleScene, type Ground } from '../src/geo/ground';
-import { createGroundMaterial, setGroundChannel } from './ground';
+import { BEHIND_ROADS, createGroundMaterial, setGroundChannel } from './ground';
 import { buildBaseGeometry, buildCityGeometries } from './groundMesh';
 import type { RoadLine } from './roadNetwork';
 
@@ -50,7 +50,7 @@ export function createTerrain(
 export function createTreeInstances(grid: GridInfo, heights: Float32Array, count = 2500): THREE.InstancedMesh {
   const geometry = new THREE.ConeGeometry(4, 18, 6);
   geometry.translate(0, 9, 0);
-  const material = new THREE.MeshStandardMaterial({ color: '#3b5933', roughness: 0.95 });
+  const material = new THREE.MeshStandardMaterial({ color: '#3b5933', roughness: 0.95, ...BEHIND_ROADS });
   const trees = new THREE.InstancedMesh(geometry, material, count);
   trees.name = 'vegetation';
   trees.castShadow = true;

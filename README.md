@@ -25,7 +25,7 @@ It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 mons
 
 You need [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 24 or newer (which includes npm), and a browser with WebGL 2, such as a recent Chrome or Edge.
 
-> **The demo is heavy on the graphics card.** It draws millions of triangles. Use a desktop computer or a laptop with a dedicated graphics card if you can.
+> **Full detail is heavy on the graphics card.** It draws about five million triangles. Phones and tablets get a lighter version by themselves. On a slow laptop, add `?quality=light` to the address to get it too.
 
 ```sh
 git clone https://github.com/Famanias/floodtrace-gapo.git
@@ -39,6 +39,14 @@ Then open <http://localhost:5173/spike/index.html>. If the terminal shows a diff
 - Drag to move, right-drag to turn, and scroll to zoom.
 - The lighting starts at the current time in Olongapo, so the city may be dark. Choose **Morning** in the panel for daylight.
 - Press `Ctrl+C` in the terminal to stop.
+
+### Make a copy for a web page or a phone
+
+```sh
+npm run build:web
+```
+
+This writes a small site to `dist/web` (about 12 MB), with the data packed and every address relative. It needs a web server that can send plain files, and a browser from 2023 or newer. On a phone it draws simpler buildings, fewer trees and softer shadows, and lowers the resolution if frames come slowly.
 
 ![Olongapo City from above, with the river running past dense blocks of buildings](docs/images/city.jpg)
 
