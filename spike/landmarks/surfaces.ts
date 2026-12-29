@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 /** Opaque materials. Each corner carries the number, so all of them are drawn together. */
 export const SOLIDS = {
-  wall: 0, panel: 1, stone: 2, paint: 3, deck: 4, sheet: 5, pave: 6, grass: 7, granite: 8, asphalt: 9, leaf: 10, bronze: 11, wood: 12, concrete: 13, skin: 14, frond: 15,
+  wall: 0, panel: 1, stone: 2, paint: 3, deck: 4, sheet: 5, pave: 6, grass: 7, granite: 8, asphalt: 9, leaf: 10, sprig: 10.25, bronze: 11, wood: 12, concrete: 13, skin: 14, frond: 15,
 } as const;
 export type Solid = keyof typeof SOLIDS;
 /** Glass panes are dark at night, "litGlass" ones may light up. A lamp glows in its own color. */
@@ -144,8 +144,9 @@ LandmarkLook landmarkLook(vec3 base) {
     float leaves = lmNoise3(vPlace * 7.0) * 0.5 + lmNoise3(vPlace * 15.0) * 0.5;
     // The outline is ragged: towards the rim, more and more gaps between the leaves let the background through.
     float rim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
-    if (medium > 0.5 && leaves < 0.82 * smoothstep(0.35, 0.95, rim)) discard;
-    look.color *= mix(0.85, 0.12 + 1.5 * leaves, fine) * (0.7 + 0.5 * lmNoise(vPlace.xz * 1.7 + vPlace.y));
+    if (kind < 10.1 && medium > 0.5 && leaves < 0.82 * smoothstep(0.35, 0.95, rim)) discard;
+    // Single leaves carry their own shade; only the solid clumps need drawn ones.
+    look.color *= mix(0.85, kind < 10.1 ? 0.12 + 1.5 * leaves : 0.6 + 0.6 * leaves, fine) * (0.7 + 0.5 * lmNoise(vPlace.xz * 1.7 + vPlace.y));
     look.color = mix(look.color, look.color * vec3(1.35, 1.2, 0.7), smoothstep(0.62, 0.8, leaves) * 0.6 * fine);
     look.roughness = 0.8;
     look.bump = 0.09 * leaves * fine;

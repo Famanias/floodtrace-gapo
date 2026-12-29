@@ -11,6 +11,8 @@ export interface LandmarkModel {
   guessed: string;
   /** Points whose highest ground carries the model, in its own frame. Without them it stands on the lowest corner of its outline. */
   footing?: Point[];
+  /** Fixed scene height to stand on, for places where the ground data is wrong. */
+  level?: number;
   /** Height the camera looks at, when that is not a bit below the middle. */
   lookAt?: number;
   build: (m: ModelBuilder, outline: Point[]) => void;

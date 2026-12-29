@@ -61,8 +61,9 @@ describe('landmark placement', () => {
   it.each(sites.map((site) => [site.id, site] as const))('builds %s at its stated height and inside its outline', (id, site) => {
     const { models } = buildLandmarks([site], () => 7);
     const bounds = new THREE.Box3().setFromObject(models, true);
-    expect(bounds.max.y - 7).toBeGreaterThan(MODELS[id].height * 0.95);
-    expect(bounds.max.y - 7).toBeLessThan(MODELS[id].height * 1.05);
+    const top = bounds.max.y - (MODELS[id].level ?? 7);
+    expect(top).toBeGreaterThan(MODELS[id].height * 0.95);
+    expect(top).toBeLessThan(MODELS[id].height * 1.05);
     const reach = Math.max(30, ...site.outline.map(([u, v]) => Math.hypot(u, v)));
     expect(Math.max(site.x - bounds.min.x, bounds.max.x - site.x, site.z - bounds.min.z, bounds.max.z - site.z)).toBeLessThan(reach + 30);
     models.traverse((object) => {

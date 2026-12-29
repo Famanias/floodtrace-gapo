@@ -532,7 +532,7 @@ function grounds(m: ModelBuilder, w: Masonry): void {
   marker(m, w, -4.2, -6.3);
   // In the photos the gun lies past the right-hand end wall and points at the road.
   m.within(10.6, -3.4, m.ground(10.6, -3.4) + 0.2, 0, () => gun(m));
-  tree(m, -5.6, 8, 6.6);
+  tree(m, -5.6, 8, 5.8);
   tree(m, 6.4, 8.4, 4.5);
 }
 

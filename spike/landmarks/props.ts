@@ -27,6 +27,52 @@ export function clump(m: ModelBuilder, u: number, v: number, y: number, radius: 
   m.mesh('leaf', tinted(geometry.translate(u, y + radius * flat * 0.6, -v), color ?? pick(LEAVES, seed)));
 }
 
+/** A dark clump covered in single leaves, for crowns that are seen against the sky. */
+export function foliage(m: ModelBuilder, u: number, v: number, y: number, radius: number, color?: string, flat = 0.85): void {
+  const seed = hash(u * 3.1, v * 2.7 + y);
+  const base = color ?? pick(LEAVES, seed);
+  if (!m.detailed) {
+    clump(m, u, v, y, radius, base, flat);
+    return;
+  }
+  const middle = y + radius * flat * 0.6;
+  const core = new THREE.IcosahedronGeometry(radius * 0.82, 0);
+  core.scale(1, flat, 1);
+  m.mesh('sprig', tinted(core.translate(u, middle, -v), `#${new THREE.Color(base).multiplyScalar(0.55).getHexString()}`));
+  const count = Math.round(24 + 22 * radius * radius);
+  const [position, normal, tints] = [[] as number[], [] as number[], [] as number[]];
+  const [out, along, side, tip] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const tint = new THREE.Color();
+  for (let i = 0; i < count; i += 1) {
+    // Even spread over the ball, each leaf hanging a little outwards and down.
+    const h = 1 - (2 * (i + 0.5)) / count;
+    const ring = Math.sqrt(1 - h * h);
+    const angle = i * 2.39996 + seed * 6;
+    out.set(Math.cos(angle) * ring, h, Math.sin(angle) * ring);
+    const roll = hash(i, seed) * Math.PI * 2;
+    side.set(-out.z, 0, out.x).normalize();
+    along.crossVectors(out, side).multiplyScalar(Math.sin(roll)).addScaledVector(side, Math.cos(roll)).addScaledVector(out, 0.4).addScaledVector(THREE.Object3D.DEFAULT_UP, -0.3).normalize();
+    side.crossVectors(along, out).normalize();
+    const [length, width] = [(0.38 + 0.32 * hash(seed, i)) * Math.min(1.5, 0.7 + radius * 0.35), 0.19 + 0.1 * hash(i, 3)];
+    const start = radius * (0.72 + 0.22 * hash(i, seed * 7));
+    const root = out.clone().multiplyScalar(start);
+    root.y *= flat;
+    tip.copy(root).addScaledVector(along, length * 1.7);
+    const waist = root.clone().addScaledVector(along, length * 0.9);
+    const left = waist.clone().addScaledVector(side, width * (1 + radius * 0.3));
+    const right = waist.addScaledVector(side, -width * (1 + radius * 0.3));
+    tint.set(base).multiplyScalar(0.75 + 0.55 * hash(i, 9 + seed) + 0.25 * h);
+    for (const p of [root, tip, right, root, left, tip]) {
+      position.push(u + p.x, middle + p.y, -v + p.z);
+      normal.push(out.x, out.y, out.z);
+      tints.push(tint.r, tint.g, tint.b);
+    }
+  }
+  const leaves = new THREE.BufferGeometry();
+  for (const [name, values] of [['position', position], ['normal', normal], ['color', tints]] as const) leaves.setAttribute(name, new THREE.Float32BufferAttribute(values, 3));
+  m.mesh('sprig', leaves);
+}
+
 /** Leafy clumps along a line. */
 export function hedge(m: ModelBuilder, line: readonly Point[], y: number, size: number, color?: string): void {
   for (let i = 0; i < line.length - 1; i += 1) {
@@ -62,9 +108,9 @@ export function tree(m: ModelBuilder, u: number, v: number, height: number, colo
     const angle = turn + i * 1.75;
     const [cu, cv, cy] = [u + lean + Math.cos(angle) * crown * 0.62, v + Math.sin(angle) * crown * 0.62, y + height * (0.5 + 0.09 * (i % 2))];
     m.bar('wood', '#6e5c48', [u + lean * 0.8, v, y + height * 0.4], [cu, cv, cy + crown * 0.3], height * 0.014, height * 0.008, 5);
-    clump(m, cu, cv, cy, crown * (0.68 + 0.2 * hash(i, u)), color);
+    foliage(m, cu, cv, cy, crown * (0.68 + 0.2 * hash(i, u)), color);
   }
-  clump(m, u + lean, v, y + height * 0.68, crown * 0.72, color);
+  foliage(m, u + lean, v, y + height * 0.68, crown * 0.72, color);
 }
 
 /** Coconut or royal palm: a ringed trunk and arching feather leaves. */

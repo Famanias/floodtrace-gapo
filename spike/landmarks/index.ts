@@ -33,9 +33,26 @@ export function buildLandmarks(sites: LandmarkSite[], sample: (x: number, z: num
   return buildModels(MODELS, sites, sample, detailed);
 }
 
+let sites: Promise<LandmarkSite[]> | undefined;
+
+/** The list of landmarks, downloaded once. */
+export function loadLandmarkSites(): Promise<LandmarkSite[]> {
+  sites ??= fetchData('landmarks.json').then(async (response) => {
+    if (!response.ok) throw new Error(`landmark list ${response.status}`);
+    return validateLandmarkSites(await response.json());
+  });
+  return sites;
+}
+
+/** Circles around the smaller landmarks where power lines would cross the view. The malls are too big to be hidden by a cable. */
+export function landmarkClearings(list: LandmarkSite[]): Array<{ x: number; z: number; radius: number }> {
+  return list.flatMap(({ x, z, outline }) => {
+    const reach = Math.max(12, ...outline.map(([u, v]) => Math.hypot(u, v)));
+    return reach > 60 ? [] : [{ x, z, radius: reach + 22 }];
+  });
+}
+
 /** Load the landmarks. Phones get a simpler version of each when detailed is false. */
 export async function loadLandmarks(sample: (x: number, z: number) => number, detailed = true): Promise<Landmarks> {
-  const response = await fetchData('landmarks.json');
-  if (!response.ok) throw new Error(`landmark list ${response.status}`);
-  return buildLandmarks(validateLandmarkSites(await response.json()), sample, detailed);
+  return buildLandmarks(await loadLandmarkSites(), sample, detailed);
 }

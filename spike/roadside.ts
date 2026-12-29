@@ -21,6 +21,20 @@ export interface RoadsideOptions {
   vehicles?: boolean;
   /** How far lamps are drawn, in metres; every other distance scales with it. Default 1200. */
   radius?: number;
+  /** Circles that power lines stay out of, such as the view of a landmark. Default none. */
+  clearings?: readonly Clearing[];
+}
+
+export interface Clearing { x: number; z: number; radius: number }
+
+/** Whether a straight line on the map enters one of the circles. */
+export function entersClearing(clearings: readonly Clearing[], [ax, , az]: readonly number[], [bx, , bz]: readonly number[]): boolean {
+  const [dx, dz] = [bx - ax, bz - az];
+  const square = dx * dx + dz * dz;
+  return clearings.some(({ x, z, radius }) => {
+    const t = square > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / square)) : 0;
+    return Math.hypot(ax + dx * t - x, az + dz * t - z) < radius;
+  });
 }
 
 export interface Roadside {
@@ -196,6 +210,7 @@ export class RoadsidePlanner {
     private readonly ground: Ground,
     private readonly landcover?: Uint8Array,
     private readonly withVehicles = true,
+    readonly clearings: readonly Clearing[] = [],
   ) {
     this.junctions = findJunctions(lines).lines;
   }
@@ -268,8 +283,9 @@ export class RoadsidePlanner {
       if (s === undefined) continue;
       const light = 0.82 + 0.3 * tone;
       const pole: Pole = this.stand(track, s, across, variant < TRANSFORMER_SHARE ? 'transformer' : 'pole', [light, light * 0.99, light * 0.96], tone);
+      if (entersClearing(this.clearings, pole.at, pole.at)) continue;
       const last = items.poles[items.poles.length - 1];
-      if (last && canSpan(last, pole, LONGEST_SPAN_M)) items.spans.push({ from: last, to: pole, seed: variant });
+      if (last && canSpan(last, pole, LONGEST_SPAN_M) && !entersClearing(this.clearings, last.at, pole.at)) items.spans.push({ from: last, to: pole, seed: variant });
       items.poles.push(pole);
       if (drop < 0.4) {
         // A service cable to the house behind the pole.
@@ -641,7 +657,7 @@ class RoadsideCells {
         if (other.line === id || !poles?.length || !this.runsOn(id, atStart, other.line, other.atStart)) continue;
         const from = items.poles[atStart ? 0 : items.poles.length - 1];
         const to = poles[other.atStart ? 0 : poles.length - 1];
-        if (canSpan(from, to, JOIN_M)) home(from.at).spans.push({ from, to, seed: (from.seed + to.seed) / 2 });
+        if (canSpan(from, to, JOIN_M) && !entersClearing(this.planner.clearings, from.at, to.at)) home(from.at).spans.push({ from, to, seed: (from.seed + to.seed) / 2 });
       }
     }
   }
@@ -667,7 +683,7 @@ export function createRoadside(
   index: RoadIndex,
   ground: Ground,
   landcover?: Uint8Array,
-  { enabled = true, vehicles = true, radius = FULL_RADIUS_M }: RoadsideOptions = {},
+  { enabled = true, vehicles = true, radius = FULL_RADIUS_M, clearings = [] }: RoadsideOptions = {},
 ): Roadside {
   const group = new THREE.Group();
   group.name = 'roadside';
@@ -676,7 +692,7 @@ export function createRoadside(
   const scale = radius / FULL_RADIUS_M;
   const night: NightUniform = { value: 0 };
   const meshes = new RoadsideMeshes(group, night, vehicles, scale);
-  const map = new RoadsideCells(lines, new RoadsidePlanner(lines, index, ground, landcover, vehicles));
+  const map = new RoadsideCells(lines, new RoadsidePlanner(lines, index, ground, landcover, vehicles, clearings));
   const halfCell = CELL_M * Math.SQRT1_2;
   const position = new THREE.Vector3();
   const last = new THREE.Vector3(Infinity, 0, 0);

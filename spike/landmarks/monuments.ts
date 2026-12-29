@@ -1,7 +1,7 @@
 import { robedWoman } from './figure';
 import { circle, FOUNDATION_M, hash, rect, type ModelBuilder, type Point, type Vec } from './kit';
 import { HMDB, type LandmarkModel } from './model';
-import { arc, clump, hedge, lampPost, metalRail, palm, rock, tree } from './props';
+import { arc, clump, foliage, hedge, lampPost, metalRail, palm, rock, tree } from './props';
 import { place } from './shape';
 
 const RAD = Math.PI / 180;
@@ -9,12 +9,13 @@ const RAD = Math.PI / 180;
 /**
  * The strip of park along Waterfront Road that both seaside monuments stand on. u runs north-west along the
  * shore and v towards the sea. The ground data puts the shoreline on the road, so the strip carries its own soil.
+ * inner is the edge towards the road.
  */
-function waterfront(m: ModelBuilder, from: number, to: number, deck: number): void {
-  const [inner, outer] = [-8.4, 15];
+function waterfront(m: ModelBuilder, from: number, to: number, inner: number, deck: number): void {
+  const outer = 15;
   m.block(rect(from, to, inner, outer), -FOUNDATION_M - 3, deck, '#8f897c', '#8f897c', 'stone');
-  m.cap('grass', '#6c7a3c', rect(from, to, inner + 2.2, outer - 0.8), deck + 0.03);
-  m.cap('pave', '#b9b2a4', rect(from, to, inner, inner + 2.2), deck + 0.05);
+  m.cap('grass', '#6c7a3c', rect(from, to, -6.2, outer - 0.8), deck + 0.03);
+  m.cap('pave', '#b9b2a4', rect(from, to, inner, -6.2), deck + 0.05);
   m.block(rect(from, to, outer - 0.6, outer), deck - 1, deck + 0.75, '#e6e3da', '#e6e3da', 'wall');
   m.block(rect(from, to, outer - 0.72, outer + 0.12), deck + 0.75, deck + 0.87, '#e6e3da', '#e6e3da', 'wall');
   const step = m.detailed ? 1.7 : 4;
@@ -23,12 +24,9 @@ function waterfront(m: ModelBuilder, from: number, to: number, deck: number): vo
   }
 }
 
-/** Both monuments are level with the same stretch of road. */
-const roadside = (shift: number): Point[] => [-30, -20, -10, 0, 10, 20, 30].map((u): Point => [u + shift, -14]);
-
 function hellships(m: ModelBuilder): void {
   const deck = 0.3;
-  waterfront(m, -26, 31, deck);
+  waterfront(m, -26, 31, -11.7, deck);
   m.turned('pave', '#d9d8d3', [[7.2, deck], [7.2, deck + 0.14], [0, deck + 0.14]], 48);
   for (const [outer, inner] of [[7.2, 6.9], [4.5, 4.35], [4.15, 4.05]] as const) {
     for (const [a, b] of circle(outer, 48).map((p, i, all) => [i, (i + 1) % all.length] as const)) {
@@ -96,7 +94,7 @@ function flag(m: ModelBuilder, u: number, v: number, y: number): void {
 
 function inang(m: ModelBuilder): void {
   const deck = 0.3;
-  waterfront(m, -31, 30, deck);
+  waterfront(m, -31, 30, -10.4, deck);
   const oval = (scale: number): Point[] => circle(1, m.detailed ? 48 : 24).map(([a, b]) => [a * 7.4 * scale, b * 4.9 * scale - 0.6]);
   m.block(oval(1), deck - 0.5, deck + 0.2, '#a4463c', '#a4463c', 'pave');
   m.cap('pave', '#e9e8e4', oval(0.955), deck + 0.22);
@@ -139,15 +137,15 @@ function inang(m: ModelBuilder): void {
 function seaTree(m: ModelBuilder, height: number): void {
   const color = '#3f5b36';
   m.bar('wood', '#5d4d3d', [0, 0, -0.4], [0.3, 0.1, height * 0.62], 0.26, 0.14, m.detailed ? 8 : 4);
-  const count = m.detailed ? 9 : 5;
+  const count = m.detailed ? 7 : 5;
   for (let i = 0; i < count; i += 1) {
     const [angle, up] = [i * 2.4, 0.34 + (0.6 * i) / count];
     const reach = height * (0.32 - 0.24 * (up - 0.34));
     const [u, v, y] = [Math.cos(angle) * reach, Math.sin(angle) * reach, height * up];
     if (m.detailed) m.bar('wood', '#5d4d3d', [0.2 * up, 0, y - 0.4], [u, v, y + 0.3], 0.07, 0.03, 4);
-    clump(m, u, v, y - 0.3, height * (0.15 + 0.05 * hash(i, height)), color, 0.62);
+    foliage(m, u, v, y - 0.3, height * (0.15 + 0.05 * hash(i, height)), color, 0.62);
   }
-  clump(m, 0.3, 0.1, height * 0.82, height * 0.13, color, 0.9);
+  foliage(m, 0.3, 0.1, height * 0.82, height * 0.13, color, 0.9);
 }
 
 /** Loft through cross-sections along u. Each is a ring of (v, y) points, listed counter-clockwise seen from the nose. */
@@ -310,7 +308,8 @@ export const HELLSHIPS: LandmarkModel = {
   lookAt: 1.6,
   source: `Position, four black granite slabs, curved side walls, lectern, ringed white floor and sea wall: ${HMDB} (hmdb.org) and its photos.`,
   guessed: 'Exact sizes, the width of the park strip and the planting. It is drawn 3 m closer to the sea than the published position, so it clears the road.',
-  footing: roadside(62),
+  // Level with Waterfront Road, which crosses a dip in the ground data here.
+  level: 1.5,
   build: (m) => m.within(0, 3, 0, 0, () => hellships(m)),
 };
 
@@ -320,7 +319,8 @@ export const INANG: LandmarkModel = {
   lookAt: 2.6,
   source: `Position, the Inang Laya figure with raised arms, the long table with twelve cast hands and the oval floor: ${HMDB} (hmdb.org) and its photos.`,
   guessed: 'Exact sizes, the back of the figure and the planting. It is drawn 3 m closer to the sea than the published position, so it clears the road.',
-  footing: roadside(0),
+  // Level with the pavement of Waterfront Road.
+  level: 2.85,
   build: (m) => m.within(0, 3, 0, 0, () => inang(m)),
 };
 

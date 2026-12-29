@@ -22,7 +22,7 @@ import { settleTrees } from './settleTrees';
 import { createSea, updateSeaAtmosphere } from './water';
 import { installFlood, type FloodView } from './flood';
 import { createOverlays } from './overlays';
-import { LANDMARK_OSM_IDS, loadLandmarks, type Landmarks } from './landmarks';
+import { LANDMARK_OSM_IDS, landmarkClearings, loadLandmarks, loadLandmarkSites, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
 import { LandmarkNames } from './landmarks/names';
 import { createPost, setPostAoEnabled, setPostDistance } from './post';
@@ -297,9 +297,13 @@ async function start() {
   const target = new THREE.Vector3();
   /** An upright phone sees a narrow strip, so step back to fit the same streets. */
   const fitView = (view: ViewSpec): ViewSpec => ({ ...view, distance: view.distance * Math.min(1.6, Math.max(1, 1.1 / camera.aspect)) });
+  /** Ground under the point looked at in the last frame, so that street views follow it up and down. */
+  let groundBelowTarget = Number.NaN;
   /** Look at a view at once, without a flight. */
   const jumpTo = (view: ViewSpec, targetY: number) => {
     target.set(...applyView(camera, fitView(view), targetY));
+    // A jump is no walk: do not add the height between the old place and the new one.
+    groundBelowTarget = Number.NaN;
     controls.target.copy(target);
     controls.update();
     const dist = camera.position.distanceTo(target);
@@ -481,9 +485,11 @@ async function start() {
     async () => {
       if (roadLines.error) throw roadLines.error;
       const landcover = data.landcover.ok ? data.landcover.value : undefined;
+      // The roads must also load when the list of landmarks does not.
+      const clearings = await loadLandmarkSites().then(landmarkClearings, () => []);
       return {
         surface: createRoads(roadLines.lines, roadIndex, ground, landcover, quality.roads),
-        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, quality.roadside),
+        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, { ...quality.roadside, clearings }),
       };
     },
     ({ surface, furniture }) => {
@@ -501,7 +507,6 @@ async function start() {
   const restingCamera = new THREE.Vector3(Number.NaN, 0, 0);
   let cameraMovedMs = Number.NEGATIVE_INFINITY;
   let detailShadowMs = Number.NEGATIVE_INFINITY;
-  let groundBelowTarget = Number.NaN;
   // Nearby trees change as the view moves, and their shadows follow when they may.
   let treeShadowsWait = false;
   let lastLiveSyncMs = performance.now();

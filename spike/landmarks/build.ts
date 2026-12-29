@@ -24,8 +24,10 @@ export function siteToScene(site: LandmarkSite, [u, v]: Point): [x: number, z: n
   return [site.x + u * Math.cos(angle) - v * Math.sin(angle), site.z - u * Math.sin(angle) - v * Math.cos(angle)];
 }
 
-/** Ground that a model stands on: the lowest under the outline, so no wall floats, or the highest of the model's own footing points. */
-export function siteGround(site: LandmarkSite, sample: (x: number, z: number) => number, footing?: readonly Point[]): number {
+/** Ground that a model stands on: the lowest under the outline, so no wall floats, the highest of the model's own footing points, or its fixed level. */
+export function siteGround(site: LandmarkSite, sample: (x: number, z: number) => number, model?: Pick<LandmarkModel, 'footing' | 'level'>): number {
+  if (model?.level !== undefined) return model.level;
+  const footing = model?.footing;
   const height = (p: Point) => sample(...siteToScene(site, p));
   if (footing) return Math.max(...footing.map(height));
   return Math.min(...(site.outline.length > 0 ? site.outline : [[0, 0] as Point]).map(height));
@@ -45,7 +47,7 @@ const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near
   'ulo-ng-apo': { bearing: 30, near: 0.8 },
   'kalaklan-lighthouse': { bearing: 330, near: 0.8 },
   'marina-lighthouse': { bearing: 25, near: 0.8 },
-  'spanish-gate': { bearing: 78 },
+  'spanish-gate': { bearing: 78, near: 0.8 },
   'st-joseph-church': { bearing: 60, near: 0.85 },
   'st-columban-church': { bearing: 5, pitch: 70, near: 0.8 },
   'city-hall': { bearing: 325, near: 0.85 },
@@ -83,7 +85,7 @@ export function buildModels(catalog: Partial<Record<LandmarkId, LandmarkModel>>,
 
   for (const site of sites) {
     const model = catalog[site.id]!;
-    const ground = siteGround(site, sample, model.footing);
+    const ground = siteGround(site, sample, model);
     const builder = new ModelBuilder({ detailed, ground: (u, v) => sample(...siteToScene(site, [u, v])) - ground });
     model.build(builder, site.outline);
     const placement = new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(site.angleDeg)).setPosition(site.x, ground, site.z);
