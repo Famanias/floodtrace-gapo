@@ -3,6 +3,7 @@ import argparse
 from .terrain import terrain
 from .drainage import drainage, restore_drainage
 from .osm import osm
+from .ground import ground
 from .basins import basins
 from .buildings import buildings
 from .vegetation import vegetation
@@ -19,7 +20,7 @@ from .config import load_config, repo_path
 
 def grid_stage():
  cfg=load_config(); p=repo_path(cfg['paths']['public_data']); p.mkdir(parents=True,exist_ok=True); write_grid_json(make_grid(cfg['area']),p/'grid.json')
-STAGES={'grid':grid_stage,'terrain':terrain,'drainage':drainage,'osm':osm,'basins':basins,'buildings':buildings,'vegetation':vegetation,'hydro-pack':hydro_pack,'barangays':barangays,'overlays':overlays,'basemap':basemap,'building-count':building_count,'event':event,'storms':storms,'ortho':ortho}
+STAGES={'grid':grid_stage,'terrain':terrain,'drainage':drainage,'osm':osm,'ground':ground,'basins':basins,'buildings':buildings,'vegetation':vegetation,'hydro-pack':hydro_pack,'barangays':barangays,'overlays':overlays,'basemap':basemap,'building-count':building_count,'event':event,'storms':storms,'ortho':ortho}
 def main():
  # Not part of 'all', where the drainage stage writes the same files.
  extra={'restore-drainage':restore_drainage}
