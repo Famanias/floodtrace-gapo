@@ -12,6 +12,8 @@ const MIN_EAVE_M = 2.2;
 const STOREY_M = 3;
 const WINDOW_BAY_M = 2.7;
 const FOUNDATION_DEPTH_M = 0.5;
+/** Walls stop this far below a pitched roof, because surfaces that share an edge flicker. */
+const ROOF_GAP_M = 0.06;
 
 export type GroundSampler = (x: number, z: number) => number;
 type Vec3 = readonly [number, number, number];
@@ -365,8 +367,9 @@ function gable(out: MeshWriter, q: Quad, eave: number, rise: number, edges: Gabl
   roofPlane(out, [e2, e3, r0, r1], u);
 
   out.material(SURFACE.plain, look.wall, look.seed);
-  if (!joins[0]) out.face([at(p1, eave), at(p2, eave), at(m1, ridge)], []);
-  if (!joins[1]) out.face([at(p3, eave), at(p0, eave), at(m0, ridge)], []);
+  const under = eave - ROOF_GAP_M;
+  if (!joins[0]) out.face([at(p1, under), at(p2, under), at(m1, ridge - ROOF_GAP_M)], []);
+  if (!joins[1]) out.face([at(p3, under), at(p0, under), at(m0, ridge - ROOF_GAP_M)], []);
 }
 
 function hip(out: MeshWriter, q: Quad, eave: number, rise: number, overhang: number, look: RoofLook): void {
@@ -427,8 +430,11 @@ function flatRoof(out: MeshWriter, id: number, ring: readonly Vec2[], holes: rea
   out.material(SURFACE.concrete, style.roofColor, seed);
   out.level(inner ?? ring, holes, deck);
 
+  if (style.wall === 'blank') return;
+  coolingUnits(out, id, ring, deck, seed);
+
   const quad = asQuad(ring);
-  if (!quad || style.wall === 'blank') return;
+  if (!quad) return;
   const q = alongRidge(quad);
   const length = Math.min(distance(q[0], q[1]), distance(q[2], q[3]));
   const width = Math.min(distance(q[1], q[2]), distance(q[3], q[0]));
@@ -449,20 +455,35 @@ function flatRoof(out: MeshWriter, id: number, ring: readonly Vec2[], holes: rea
     for (let k = 0; k < 8; k++) tank.push([center[0] + 0.62 * Math.cos((k * Math.PI) / 4), center[1] - 0.62 * Math.sin((k * Math.PI) / 4)]);
     prism(out, tank, deck, deck + 1.7);
   }
-  if (length * width > 700) {
-    out.material(SURFACE.plain, [150, 152, 150], seed);
-    const units = Math.min(8, Math.floor((length * width) / 420));
-    for (let k = 0; k < units; k++) {
-      box(out, spot(0.15 + 0.7 * seeded(id, 30 + k), 0.2 + 0.6 * seeded(id, 40 + k)), u, 1.4 + seeded(id, 50 + k), 1.1, deck, deck + 1.5);
-    }
+}
+
+/** Cooling units and vents, spread over decks larger than about 700 square meters. */
+function coolingUnits(out: MeshWriter, id: number, ring: readonly Vec2[], deck: number, seed: number): void {
+  const area = ringArea(ring);
+  if (area < 700) return;
+  const [minX, maxX] = [Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))];
+  const [minZ, maxZ] = [Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[1]))];
+  const along = direction(ring[0]!, ring[1]!);
+  const across: Vec2 = [-along[1], along[0]];
+  out.material(SURFACE.plain, [150, 152, 150], seed);
+  let left = Math.min(24, Math.floor(area / 420));
+  for (let k = 0; k < 60 && left > 0; k++) {
+    const p: Vec2 = [minX + (maxX - minX) * seeded(id, 100 + 2 * k), minZ + (maxZ - minZ) * seeded(id, 101 + 2 * k)];
+    // Keep clear of the edge.
+    const clear = [along, across].every((d) => insideRing(move(p, d, 3), ring) && insideRing(move(p, d, -3), ring));
+    if (!clear) continue;
+    box(out, p, along, 1.2 + seeded(id, 300 + k), 1.1, deck, deck + 1.2 + 0.7 * seeded(id, 400 + k));
+    left--;
   }
 }
 
 /** A roof on posts, such as a covered court or a filling station. */
 function canopy(out: MeshWriter, ring: readonly Vec2[], quad: Quad | undefined, levels: Levels, slope: number, look: RoofLook): void {
+  let postTop = levels.eave - ROOF_GAP_M;
   if (quad) {
     const q = alongRidge(quad);
     const rise = Math.min(slope * ridgeSpan(q) / 2, 0.35 * (levels.eave - levels.floor));
+    postTop -= rise * 0.5;
     gable(out, q, levels.eave - rise * 0.5, rise, { sides: [0.4, 0.4], ends: [0.4, 0.4] }, look);
   } else {
     out.material(SURFACE.metalRoof, look.metal, look.seed);
@@ -475,31 +496,23 @@ function canopy(out: MeshWriter, ring: readonly Vec2[], quad: Quad | undefined, 
     const length = distance(a, b);
     const steps = Math.max(1, Math.round(length / 8));
     for (let k = 0; k < steps && posts < 24; k++, posts++) {
-      box(out, move(lerp2(a, b, k / steps), outward(a, b), -0.2), direction(a, b), 0.14, 0.14, levels.base, levels.eave);
+      box(out, move(lerp2(a, b, k / steps), outward(a, b), -0.2), direction(a, b), 0.14, 0.14, levels.base, postTop);
     }
   });
 }
 
 // ---- A whole building ----
 
-function sampleGround(ring: readonly Vec2[], ground: GroundSampler): { low: number; high: number; mean: number } {
-  const [cx, cz] = middle(ring);
-  let low = ground(cx, cz);
-  let high = low;
-  let sum = low;
-  let count = 1;
+/** The middle value ignores the odd sample that falls into a river channel or a ditch. */
+function sampleGround(ring: readonly Vec2[], ground: GroundSampler): { low: number; high: number; middle: number } {
+  const heights = [ground(...middle(ring))];
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length]!;
     const steps = Math.max(1, Math.ceil(distance(a, b) / 15));
-    for (let k = 0; k < steps; k++) {
-      const y = ground(...lerp2(a, b, k / steps));
-      low = Math.min(low, y);
-      high = Math.max(high, y);
-      sum += y;
-      count++;
-    }
+    for (let k = 0; k < steps; k++) heights.push(ground(...lerp2(a, b, k / steps)));
   });
-  return { low, high, mean: sum / count };
+  heights.sort((a, b) => a - b);
+  return { low: heights[0]!, high: heights[heights.length - 1]!, middle: heights[heights.length >> 1]! };
 }
 
 const toRing = (flat: Float32Array): Vec2[] => {
@@ -520,9 +533,9 @@ export function addBuilding(out: MeshWriter, footprint: Footprint, ground: Groun
   const seed = Math.floor(seeded(id, 20) * 256);
   const look: RoofLook = { metal: style.roofColor, wall: style.wallColor, seed };
 
-  const { low, high, mean } = sampleGround(ring, ground);
-  const top = Math.max(mean + heightM, high + MIN_EAVE_M);
-  const levels: Levels = { base: low - FOUNDATION_DEPTH_M, floor: mean, eave: top, storeyM: STOREY_M };
+  const { low, high, middle: floor } = sampleGround(ring, ground);
+  const top = Math.max(floor + heightM, high + MIN_EAVE_M);
+  const levels: Levels = { base: low - FOUNDATION_DEPTH_M, floor, eave: top, storeyM: STOREY_M };
 
   if (kind === 'canopy') {
     canopy(out, ring, asQuad(ring), levels, style.slope, look);
@@ -548,12 +561,14 @@ export function addBuilding(out: MeshWriter, footprint: Footprint, ground: Groun
   if (style.roof === 'shed' && single) {
     const q: Quad = seeded(id, 10) < 0.5 ? single : [single[2], single[3], single[0], single[1]];
     const high = levels.eave + rise;
+    const lowWall = levels.eave - ROOF_GAP_M;
+    const highWall = high - ROOF_GAP_M;
     const slope = rise / ridgeSpan(q);
     paintWalls();
-    wall(out, q[0], q[1], levels, levels.eave, levels.eave);
-    wall(out, q[1], q[2], levels, levels.eave, high);
-    wall(out, q[2], q[3], levels, high, high);
-    wall(out, q[3], q[0], levels, high, levels.eave);
+    wall(out, q[0], q[1], levels, lowWall, lowWall);
+    wall(out, q[1], q[2], levels, lowWall, highWall);
+    wall(out, q[2], q[3], levels, highWall, highWall);
+    wall(out, q[3], q[0], levels, highWall, lowWall);
     const wide = (inset(q, -style.overhangM) ?? q) as Vec2[];
     const drop = style.overhangM * slope;
     out.material(SURFACE.metalRoof, look.metal, seed);
@@ -561,7 +576,9 @@ export function addBuilding(out: MeshWriter, footprint: Footprint, ground: Groun
     return;
   }
 
-  const wallTop = pieces || kind === 'tank' ? levels.eave : levels.eave + (inset(ring, 0.2) ? style.parapetM : 0);
+  const wallTop = pieces ? levels.eave - ROOF_GAP_M
+    : kind === 'tank' ? levels.eave
+    : levels.eave + (inset(ring, 0.2) ? style.parapetM : 0);
   paintWalls();
   ring.forEach((a, i) => wall(out, a, ring[(i + 1) % ring.length]!, levels, wallTop, wallTop));
   for (const hole of holes) hole.forEach((a, i) => wall(out, a, hole[(i + 1) % hole.length]!, levels, levels.eave, levels.eave));
@@ -593,6 +610,15 @@ export function addBuilding(out: MeshWriter, footprint: Footprint, ground: Groun
       }
     }
   }
+}
+
+function insideRing(p: Vec2, ring: readonly Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]!, b = ring[j]!;
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
 }
 
 function contains(q: Quad, p: Vec2): boolean {

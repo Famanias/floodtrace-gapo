@@ -91,7 +91,7 @@ void bWall(inout BuildingLook look, float seed, float storeys, float style) {
       // The ledge above throws a thin shadow.
       wall *= 1.0 - 0.3 * present * bBox(f, vec2(lo.x - 0.06, hi.y + 0.03), vec2(hi.x + 0.06, hi.y + 0.1), w);
       float louver = smoothstep(0.35, 0.5, abs(fract(f.y * 14.0) - 0.5)) * (1.0 - smoothstep(0.02, 0.05, px.y));
-      frame += window * louver * 0.35;
+      frame += window * louver * 0.3;
     }
     average = 0.15;
   } else if (above && style < 1.5) {
@@ -123,6 +123,20 @@ void bWall(inout BuildingLook look, float seed, float storeys, float style) {
     frame = window * max(bBand(abs(f.x - 0.36), -1.0, 0.014, w.x), bBand(abs(f.x - 0.64), -1.0, 0.014, w.x));
     wall *= 1.0 - 0.16 * bBand(f.y, 0.0, 0.05, w.y);
     average = 0.38;
+  } else if (above && style > 3.5 && style < 4.5) {
+    // Mall: plain panels, shop glass at street level, and a colored band near the top.
+    vec2 panel = abs(fract(vWall * vec2(0.5, 1.0)) - 0.5);
+    float joint = max(smoothstep(0.5 - 0.012 - px.x, 0.5, panel.x), smoothstep(0.5 - 0.02 - px.y, 0.5, panel.y));
+    wall *= 1.0 - 0.16 * joint * detail;
+    float band = bBand(vWall.y, storeys - 1.05, storeys - 0.55, px.y);
+    wall = mix(wall, seed < 128.0 ? vec3(0.05, 0.13, 0.36) : vec3(0.42, 0.06, 0.05), band);
+    if (ground) {
+      window = bBox(f, vec2(0.04, 0.05), vec2(0.96, 0.82), w);
+      average = 0.6;
+    } else {
+      window = step(0.86, bHash(vec2(floor(vWall.x / 6.0), seed))) * bBox(f, vec2(0.03, 0.05), vec2(0.97, 0.95), w) * (1.0 - band);
+      average = 0.05;
+    }
   } else if (above && style < 3.5) {
     // Warehouse: ribbed steel, high strip windows, a few tall doors.
     float rib = sin(vWall.x * 2.7 * 6.2832 / 0.6) * (1.0 - smoothstep(0.08, 0.2, px.x));
@@ -145,8 +159,10 @@ void bWall(inout BuildingLook look, float seed, float storeys, float style) {
 
   if (uNightFactor > 0.01 && above) {
     float lit = step(style < 0.5 ? 0.55 : style > 2.5 ? 0.9 : 0.62, bHash(cell * 2.3 + seed * 1.9));
-    vec3 lamp = roll2 < 0.6 ? vec3(1.0, 0.68, 0.36) : vec3(0.82, 0.92, 1.0);
-    look.glow = lamp * lit * mix(average * 0.7, window, detail) * uNightFactor * (0.6 + 0.7 * roll);
+    vec3 lamp = fract(roll2 * 7.0) < 0.65 ? vec3(1.0, 0.68, 0.36) : vec3(0.82, 0.92, 1.0);
+    // Curtains and furniture make every room a little different, brighter near the ceiling.
+    float room = (0.35 + 0.65 * f.y) * (0.75 + 0.5 * bNoise(vWall * vec2(5.0, 3.0) + seed)) * (1.0 - 0.75 * clamp(frame, 0.0, 1.0));
+    look.glow = lamp * lit * mix(average * 0.35, window * room, detail) * uNightFactor * (0.25 + 0.75 * roll2);
   }
 }
 

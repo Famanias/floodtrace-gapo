@@ -10,7 +10,7 @@ import type { BuildingKind } from './buildingData';
 
 export type RoofShape = 'gable' | 'hip' | 'shed' | 'flat';
 /** Read by the wall shader, so the order matters. */
-export const WALL_STYLES = ['house', 'shop', 'office', 'industrial', 'blank'] as const;
+export const WALL_STYLES = ['house', 'shop', 'office', 'industrial', 'mall', 'blank'] as const;
 export type WallStyle = (typeof WALL_STYLES)[number];
 
 export interface BuildingStyle {
@@ -37,15 +37,15 @@ type Weighted = readonly (readonly [weight: number, hex: string])[];
 
 // Painted and bare corrugated steel ("yero"), the usual roof in the city.
 const METAL_ROOFS: Weighted = [
-  [17, '#a3a5a3'], [12, '#8b8c89'], [9, '#b9bab6'], // galvanized, from weathered to new
-  [9, '#8d6f5c'], [7, '#7a5543'], // rusted
-  [13, '#8a3b2e'], [6, '#a04a38'], // oxide red
-  [9, '#3f6b57'], [4, '#5d8069'], // green
-  [8, '#3d5f86'], [3, '#5b83a6'], // blue
-  [3, '#5a4a42'], // brown
+  [19, '#a3a5a3'], [15, '#8b8c89'], [11, '#b9bab6'], // galvanized, from weathered to new
+  [10, '#8d7363'], [8, '#775848'], // rusted
+  [10, '#80453a'], [5, '#96564a'], // oxide red
+  [7, '#4c6d5d'], [4, '#667f6e'], // green
+  [6, '#4a6482'], [2, '#66839c'], // blue
+  [3, '#5a4c45'], // brown
 ];
 const LARGE_METAL_ROOFS: Weighted = [
-  [34, '#b4b7b6'], [22, '#9b9e9d'], [12, '#c9cbc8'], [10, '#54789a'], [9, '#4f7a66'], [8, '#8f4436'], [5, '#80695b'],
+  [34, '#b4b7b6'], [22, '#9b9e9d'], [12, '#c9cbc8'], [9, '#5b7a96'], [8, '#58796a'], [7, '#87504a'], [6, '#80695b'],
 ];
 const CONCRETE_ROOFS: Weighted = [[40, '#9a958b'], [28, '#aaa59b'], [18, '#85817a'], [14, '#b8b3a7']];
 const PAINTED_WALLS: Weighted = [
@@ -96,7 +96,7 @@ export function chooseStyle(id: number, kind: BuildingKind, areaM2: number, heig
   const wall: WallStyle =
     kind === 'tank' || kind === 'canopy' ? 'blank'
     : kind === 'industrial' ? 'industrial'
-    : kind === 'commercial' ? 'shop'
+    : kind === 'commercial' ? (areaM2 > 2500 ? 'mall' : 'shop')
     : kind === 'school' || kind === 'civic' || kind === 'apartments' ? 'office'
     : kind === 'church' || (kind === 'house' && !large) ? 'house'
     // Most footprints have no type. Large ones are rarely houses; some town buildings hold a shop.
@@ -111,7 +111,7 @@ export function chooseStyle(id: number, kind: BuildingKind, areaM2: number, heig
     : large || kind === 'industrial' ? 0.14 + 0.08 * slopeRoll
     : 0.27 + 0.2 * slopeRoll;
 
-  const wallPalette = wall === 'industrial' ? STEEL_WALLS : wall === 'office' || kind === 'tank' || kind === 'church' ? PLAIN_WALLS : PAINTED_WALLS;
+  const wallPalette = wall === 'industrial' ? STEEL_WALLS : wall === 'office' || wall === 'mall' || kind === 'tank' || kind === 'church' ? PLAIN_WALLS : PAINTED_WALLS;
   return {
     roof,
     slope,

@@ -99,7 +99,7 @@ describe('addBuilding', () => {
       geometry.computeBoundingBox();
       const { min, max } = geometry.boundingBox!;
       expect(min.y).toBeCloseTo(9.5, 3);
-      // Mean ground is about 11.2 m. Roofs, parapets and rooftop tanks may add up to 2.5 m.
+      // The middle ground height is about 11 m. Roofs, parapets and rooftop tanks may add up to 2.5 m.
       expect(max.y).toBeGreaterThan(16.5);
       expect(max.y).toBeLessThan(20);
     }
