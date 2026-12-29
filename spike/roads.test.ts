@@ -1,5 +1,11 @@
+import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { validateRoadGeoJson } from './roads';
+import type { CityGround } from '../src/geo/ground';
+import { createGround, parseCityHeader } from '../src/geo/ground';
+import { SURFACE } from './roadMaterial';
+import type { RoadLine } from './roadNetwork';
+import { HALF_WIDTH, RoadIndex, roadStations, toRoadLines } from './roadNetwork';
+import { buildRoadGeometries, validateRoadGeoJson } from './roads';
 
 describe('road asset validation', () => {
   it('accepts a LineString with finite coordinates', () => {
@@ -9,5 +15,97 @@ describe('road asset validation', () => {
     expect(() => validateRoadGeoJson({ features: [] })).toThrow('empty');
     expect(() => validateRoadGeoJson({ features: [{ geometry: { type: 'LineString', coordinates: [[120.2, 14.8]] } }] })).toThrow('invalid');
     expect(() => validateRoadGeoJson({})).toThrow('malformed');
+  });
+  it('drops repeated points and treats unknown classes as local streets', () => {
+    const [line] = toRoadLines([{ geometry: { type: 'LineString', coordinates: [[120.28, 14.83], [120.28, 14.83], [120.281, 14.83]] } }]);
+    expect(line.points).toHaveLength(2);
+    expect(line.roadClass).toBe('local');
+  });
+});
+
+const grid = { crs: 'EPSG:32651', cellSize: 30, width: 14, height: 14, west: 0, north: 420, originE: 210, originN: 210 };
+const road = (roadClass: RoadLine['roadClass'], ...points: Array<[number, number]>): RoadLine => ({ roadClass, halfWidth: HALF_WIDTH[roadClass], points });
+
+/** Flat land at 5 m with a river running north to south along x = 15, 30 m wide, with its bed at 0 m. */
+function riverGround() {
+  const size = 65;
+  const header = parseCityHeader({ size, cellSize: 3.75, west: 105, north: 315, row0: 3, col0: 3, cells: 8, heightScale: 1, heightOffset: 0, bedMask: 200, waterVertices: 0 });
+  const city: CityGround = { header, heights: new Float32Array(size * size).fill(5), channel: new Uint8Array(size * size) };
+  for (let i = 0; i < size * size; i++) {
+    if (Math.abs((i % size) - 32) > 4) continue;
+    city.heights[i] = 0;
+    city.channel[i] = 255;
+  }
+  return createGround(grid, new Float32Array(14 * 14).fill(5), city);
+}
+const hillGround = createGround(grid, Float32Array.from({ length: 14 * 14 }, (_, i) => Math.sin(i * 1.3) * 8 + 20));
+
+function faces(geometry: THREE.BufferGeometry) {
+  const p = geometry.getAttribute('position');
+  const n = geometry.getAttribute('normal');
+  const kind = geometry.getAttribute('aRoad');
+  const index = geometry.index!.array;
+  const out: Array<{ kind: number; ny: number; agrees: boolean }> = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i], index[i + 1], index[i + 2]];
+    const u = [p.getX(b) - p.getX(a), p.getY(b) - p.getY(a), p.getZ(b) - p.getZ(a)];
+    const v = [p.getX(c) - p.getX(a), p.getY(c) - p.getY(a), p.getZ(c) - p.getZ(a)];
+    const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    if (Math.hypot(...f) < 1e-6) continue;
+    out.push({ kind: kind.getW(a), ny: f[1], agrees: f[0] * n.getX(a) + f[1] * n.getY(a) + f[2] * n.getZ(a) > -1e-6 });
+  }
+  return out;
+}
+
+describe('road mesh', () => {
+  const lines = [
+    road('major', [-150, 3], [-20, 8], [40, -30], [150, 20]),
+    road('local', [20, -120], [20, 120], [-60, 130]),
+    road('minor', [-100, -90], [100, -90]),
+  ];
+
+  it('faces upwards, so roads are not hidden from above', () => {
+    for (const ground of [riverGround(), hillGround]) {
+      const all = buildRoadGeometries(lines, new RoadIndex(lines), ground, new Uint8Array(14 * 14).fill(50)).flatMap(faces);
+      const surfaces = all.filter((f) => f.kind <= SURFACE.local);
+      expect(surfaces.length).toBeGreaterThan(50);
+      expect(surfaces.every((f) => f.ny > 0)).toBe(true);
+      // Kerbs, walls and piers must also show the side their normal points to.
+      expect(all.every((f) => f.agrees)).toBe(true);
+      expect(all.some((f) => f.kind === SURFACE.sidewalk)).toBe(true);
+    }
+  });
+
+  it('can leave out kerbs, paint and roads outside the city for weaker devices', () => {
+    const all = [...lines, road('major', [-200, -200], [-200, 200])];
+    const light = buildRoadGeometries(all, new RoadIndex(all), riverGround(), new Uint8Array(14 * 14).fill(50), { details: false, paint: false, cityOnly: true });
+    expect(light.flatMap(faces).some((f) => f.kind === SURFACE.sidewalk)).toBe(false);
+    expect(light.every((g) => Array.from(g.getAttribute('aMarks').array).every((v) => v === 0))).toBe(true);
+    expect(Math.min(...light.flatMap((g) => Array.from({ length: g.getAttribute('position').count }, (_, i) => g.getAttribute('position').getX(i))))).toBeGreaterThan(-160);
+  });
+
+  it('never dips below the ground', () => {
+    for (const p of roadStations(lines[0], hillGround)) expect(p.center).toBeGreaterThanOrEqual(hillGround.sample(p.x, p.z) - 1e-6);
+  });
+
+  it('crosses rivers on a level deck and stays on the ground elsewhere', () => {
+    const stations = roadStations(road('minor', [-100, -90], [100, -90]), riverGround());
+    const deck = stations.filter((p) => p.bridge);
+    expect(deck.length).toBeGreaterThanOrEqual(2);
+    expect(deck.every((p) => Math.abs(p.center - 5) < 0.01)).toBe(true);
+    expect(deck.every((p) => Math.abs(p.x - 15) < 30)).toBe(true);
+    expect(stations[0].bridge).toBe(false);
+  });
+
+  it('keeps a bridge level when it is mapped as its own line that ends over the water', () => {
+    const stations = roadStations(road('minor', [7, 0], [23, 0]), riverGround());
+    expect(stations.every((p) => p.bridge && Math.abs(p.center - 5) < 0.01)).toBe(true);
+  });
+
+  it('measures the gap to crossing roads but not to a road that carries straight on', () => {
+    const index = new RoadIndex([road('local', [0, 0], [100, 0]), road('local', [100, 0], [200, 0]), road('minor', [50, -50], [50, 50])]);
+    expect(index.crossingDistance(100, 0, 0, 1, 0)).toBe(Infinity);
+    expect(index.crossingDistance(58, 0, 0, 1, 0)).toBeCloseTo(8 - HALF_WIDTH.minor);
+    expect(index.edgeDistance(150, 1)).toBeCloseTo(1 - HALF_WIDTH.local);
   });
 });

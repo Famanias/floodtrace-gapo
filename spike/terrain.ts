@@ -3,8 +3,14 @@ import type { GridInfo } from '../src/geo/grid';
 import { citySampleScene, type Ground } from '../src/geo/ground';
 import { createGroundMaterial, setGroundChannel } from './ground';
 import { buildBaseGeometry, buildCityGeometries } from './groundMesh';
+import type { RoadLine } from './roadNetwork';
 
-export function createTerrain(ground: Ground, landcover?: Uint8Array, sea?: Uint8Array): THREE.Mesh {
+export function createTerrain(
+  ground: Ground,
+  landcover?: Uint8Array,
+  sea?: Uint8Array,
+  roads: RoadLine[] = [],
+): THREE.Mesh {
   const { grid, heights, city } = ground;
   const geometry = buildBaseGeometry(ground);
   geometry.computeBoundingSphere();
@@ -30,7 +36,7 @@ export function createTerrain(ground: Ground, landcover?: Uint8Array, sea?: Uint
   mesh.castShadow = true;
 
   // The fine city square fills the hole in the 30 m mesh and shares its material.
-  for (const cityGeometry of buildCityGeometries(ground)) {
+  for (const cityGeometry of buildCityGeometries(ground, roads)) {
     const cityMesh = new THREE.Mesh(cityGeometry, material);
     cityMesh.name = 'terrain-city';
     cityMesh.receiveShadow = true;

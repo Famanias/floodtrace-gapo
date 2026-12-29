@@ -2,9 +2,16 @@ import * as THREE from 'three';
 import type { CityHeader, Ground } from '../src/geo/ground';
 import { citySampleScene } from '../src/geo/ground';
 import { cellCenterScene } from '../src/geo/grid';
+import type { RoadLine } from './roadNetwork';
 
-/** Largest height error, in metres, that the city mesh may leave out when it merges triangles. */
-const CITY_MESH_ERROR_M = 0.12;
+/**
+ * Largest height error, in metres, that the city mesh may leave out when it merges triangles. Roads and
+ * rivers need a close fit, and so does low ground, where shallow floodwater shows small errors.
+ */
+const CLOSE_ERROR_M = 0.08;
+const LOW_GROUND_ERROR_M = 0.12;
+const LOW_GROUND_M = 15;
+const HILL_ERROR_M = 0.6;
 /** Longest triangle side in fine samples. 8 samples is 30 m, so no part is coarser than the 30 m mesh. */
 const CITY_MAX_SPAN = 8;
 /** The city mesh is split this many times per side so that off-screen parts are skipped. */
@@ -47,9 +54,10 @@ export function buildBaseGeometry(ground: Ground): THREE.BufferGeometry {
  * error is never smaller than that of the triangles below it, so neighbours always split together and the
  * mesh has no cracks.
  */
-export function triangleErrors(heights: Float32Array, size: number, maxSpan: number): Float32Array {
+export function triangleErrors(heights: Float32Array, size: number, maxSpan: number, importance?: (i: number) => number): Float32Array {
   const errors = new Float32Array(size * size);
   const last = size - 1;
+  const miss = (i: number, step: number) => Math.abs((heights[i - step] + heights[i + step]) / 2 - heights[i]) * (importance ? importance(i) : 1);
   const at = (row: number, col: number) => (row < 0 || col < 0 || row > last || col > last ? 0 : errors[row * size + col]);
   for (let half = 1; half <= last / 2; half *= 2) {
     const span = half * 2;
@@ -61,7 +69,7 @@ export function triangleErrors(heights: Float32Array, size: number, maxSpan: num
       for (let col = oddRow ? 0 : half; col <= last; col += span) {
         const i = row * size + col;
         const step = oddRow ? half * size : half;
-        let error = force ? Infinity : Math.abs((heights[i - step] + heights[i + step]) / 2 - heights[i]);
+        let error = force ? Infinity : miss(i, step);
         if (half > 1) {
           error = Math.max(error, at(row - quarter, col - quarter), at(row - quarter, col + quarter), at(row + quarter, col - quarter), at(row + quarter, col + quarter));
         }
@@ -75,7 +83,7 @@ export function triangleErrors(heights: Float32Array, size: number, maxSpan: num
         const main = ((row - half) / span + (col - half) / span) % 2 === 0;
         const step = main ? half * size + half : half * size - half;
         errors[i] = Math.max(
-          force ? Infinity : Math.abs((heights[i - step] + heights[i + step]) / 2 - heights[i]),
+          force ? Infinity : miss(i, step),
           at(row - half, col), at(row + half, col), at(row, col - half), at(row, col + half),
         );
       }
@@ -114,15 +122,20 @@ function sampleNormal(heights: Float32Array, width: number, height: number, step
 }
 
 /** Adaptive meshes of the fine city square: small triangles on banks and road cuts, large ones on flat ground. */
-export function buildCityGeometries(ground: Ground, maxError = CITY_MESH_ERROR_M): THREE.BufferGeometry[] {
+export function buildCityGeometries(ground: Ground, roads: RoadLine[] = []): THREE.BufferGeometry[] {
   if (!ground.city) return [];
-  const { header } = ground.city;
+  const { header, channel } = ground.city;
   const { size, cellSize } = header;
   const heights = alignEdges(ground.city.heights, header, ground);
-  const errors = triangleErrors(heights, size, CITY_MAX_SPAN);
+  const onRoad = markRoads(ground, header, roads);
+  // Errors are measured in multiples of what each place allows.
+  const errors = triangleErrors(heights, size, CITY_MAX_SPAN, (i) => {
+    if (onRoad[i] || channel[i]) return 1 / CLOSE_ERROR_M;
+    return 1 / (heights[i] < LOW_GROUND_M ? LOW_GROUND_ERROR_M : HILL_ERROR_M);
+  });
   const chunkSpan = (size - 1) / CITY_CHUNKS;
   const chunks = Array.from({ length: CITY_CHUNKS * CITY_CHUNKS }, () => [] as number[]);
-  visitTriangles(errors, size, maxError, (a, b, c) => {
+  visitTriangles(errors, size, 1, (a, b, c) => {
     const row = (Math.floor(a / size) + Math.floor(b / size) + Math.floor(c / size)) / 3;
     const col = ((a % size) + (b % size) + (c % size)) / 3;
     chunks[Math.floor(row / chunkSpan) * CITY_CHUNKS + Math.floor(col / chunkSpan)].push(a, b, c);
@@ -156,6 +169,29 @@ export function buildCityGeometries(ground: Ground, maxError = CITY_MESH_ERROR_M
     geometry.computeBoundingSphere();
     return geometry;
   });
+}
+
+/** Flag the fine samples under and right beside the carriageways. */
+function markRoads(ground: Ground, header: CityHeader, roads: RoadLine[]): Uint8Array {
+  const { size, cellSize } = header;
+  const [x0, z0] = citySampleScene(ground.grid, header, 0, 0);
+  const out = new Uint8Array(size * size);
+  for (const { points, halfWidth } of roads) {
+    const reach = Math.ceil((halfWidth + cellSize) / cellSize);
+    for (let i = 0; i + 1 < points.length; i++) {
+      const [ax, az] = points[i];
+      const [bx, bz] = points[i + 1];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / cellSize));
+      for (let k = 0; k <= steps; k++) {
+        const col = Math.round((ax + ((bx - ax) * k) / steps - x0) / cellSize);
+        const row = Math.round((az + ((bz - az) * k) / steps - z0) / cellSize);
+        for (let r = Math.max(0, row - reach); r <= Math.min(size - 1, row + reach); r++) {
+          for (let c = Math.max(0, col - reach); c <= Math.min(size - 1, col + reach); c++) out[r * size + c] = 1;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** Put the outer edge exactly on the 30 m mesh, free of the rounding in the stored heights. */

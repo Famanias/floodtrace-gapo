@@ -39,7 +39,8 @@ export interface Ground {
   city?: CityGround;
 }
 
-export const CITY_WATER_STRIDE = 6;
+/** Values per vertex in city-water.f32: col, row, level, depth, flowX, flowZ, bay. */
+export const CITY_WATER_STRIDE = 7;
 
 export function parseCityHeader(json: unknown): CityHeader {
   if (typeof json !== 'object' || json === null) throw new AssetFormatError('Invalid city ground header');
