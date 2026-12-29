@@ -11,6 +11,10 @@ import type { BuildingKind } from './buildingData';
 export type RoofShape = 'gable' | 'hip' | 'shed' | 'flat';
 /** Read by the wall shader, so the order matters. */
 export const WALL_STYLES = ['house', 'shop', 'office', 'industrial', 'mall', 'blank'] as const;
+/** What the walls are covered with. The shader reads the position, so the order matters. At most 8. */
+export const WALL_FINISHES = ['paint', 'twoTone', 'bareBlock', 'boards', 'stoneBase', 'steel', 'panels', 'weathered'] as const;
+/** The same for roofs. */
+export const ROOF_FINISHES = ['corrugated', 'longSpan', 'tile'] as const;
 export type WallStyle = (typeof WALL_STYLES)[number];
 
 export interface BuildingStyle {
@@ -23,6 +27,10 @@ export interface BuildingStyle {
   roofColor: readonly [number, number, number];
   wallColor: readonly [number, number, number];
   parapetM: number;
+  /** Position in WALL_FINISHES. */
+  finish: number;
+  /** Position in ROOF_FINISHES. */
+  roofFinish: number;
 }
 
 /** Repeatable random number from 0 to 1 for a building and a purpose. */
@@ -112,7 +120,18 @@ export function chooseStyle(id: number, kind: BuildingKind, areaM2: number, heig
     : 0.27 + 0.2 * slopeRoll;
 
   const wallPalette = wall === 'industrial' ? STEEL_WALLS : wall === 'office' || wall === 'mall' || kind === 'tank' || kind === 'church' ? PLAIN_WALLS : PAINTED_WALLS;
+  const finishRoll = seeded(id, 11);
+  const finish: (typeof WALL_FINISHES)[number] =
+    wall === 'industrial' ? 'steel'
+    : wall === 'mall' || wall === 'office' ? (finishRoll < 0.5 ? 'panels' : finishRoll < 0.8 ? 'twoTone' : 'paint')
+    : kind === 'tank' || kind === 'church' ? 'paint'
+    : finishRoll < 0.2 ? 'paint' : finishRoll < 0.44 ? 'twoTone' : finishRoll < 0.56 ? 'bareBlock'
+    : finishRoll < 0.7 ? 'boards' : finishRoll < 0.84 ? 'stoneBase' : 'weathered';
+  const roofFinish: (typeof ROOF_FINISHES)[number] =
+    large || kind === 'industrial' ? 'longSpan' : seeded(id, 12) < 0.5 ? 'corrugated' : seeded(id, 12) < 0.72 ? 'longSpan' : 'tile';
   return {
+    finish: WALL_FINISHES.indexOf(finish),
+    roofFinish: ROOF_FINISHES.indexOf(roofFinish),
     roof,
     slope,
     overhangM: kind === 'tank' ? 0 : areaM2 < 22 ? 0.2 : large ? 0.5 : 0.35 + 0.25 * seeded(id, 5),

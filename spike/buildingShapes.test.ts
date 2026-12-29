@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildingKind, Footprint } from './buildingData';
-import { MeshWriter, SURFACE, addBuilding, ringArea, splitIntoQuads } from './buildingShapes';
+import { MeshWriter, SURFACE, WALL_FLAG, ringArea, splitIntoQuads } from './buildingMesh';
+import { addBuilding } from './buildingShapes';
 import { chooseStyle, seeded } from './buildingStyle';
 
 /** Outer rings run counterclockwise on a map, so z decreases to the north. */
@@ -86,7 +87,7 @@ describe('addBuilding', () => {
   it('points walls away from the building', () => {
     const { normal, info, position } = build(footprint(7, RECTANGLE));
     for (let i = 0; i < info.count; i++) {
-      if (info.getX(i) !== SURFACE.wall) continue;
+      if (info.getX(i) < WALL_FLAG) continue;
       const outwards = (position.getX(i) - 6) * normal.getX(i) + (position.getZ(i) + 4) * normal.getZ(i);
       expect(outwards).toBeGreaterThan(0);
     }

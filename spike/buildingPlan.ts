@@ -1,0 +1,226 @@
+/** Everything about one building that its walls, roof and exterior details must agree on. */
+import type { BuildingKind, Footprint } from './buildingData';
+import {
+  alongRidge, asQuad, direction, distance, inset, lerp2, middle, move, outward, ridgeSpan, ringArea, spans, splitIntoQuads,
+  type GroundSampler, type Quad, type Vec2, type WallFrame,
+} from './buildingMesh';
+import { NO_DOOR, hasBalcony, openingAt, type Opening } from './buildingOpenings';
+import { WALL_STYLES, chooseStyle, seeded, type BuildingStyle } from './buildingStyle';
+
+export const MIN_EAVE_M = 2.2;
+export const STOREY_M = 3;
+export const WINDOW_BAY_M = 2.7;
+const FOUNDATION_DEPTH_M = 0.5;
+/** Walls stop this far below a pitched roof, because surfaces that share an edge flicker. */
+export const ROOF_GAP_M = 0.06;
+/** Shorter walls have no openings. */
+const MIN_OPEN_WALL_M = 1.5;
+/** A wall this close to a road is a street front. */
+const STREET_M = 9;
+
+/** What stands around the buildings. */
+export interface Site {
+  /** Meters from the nearest carriageway edge, negative on the road, Infinity when none is within 12 m. */
+  roadDistance(x: number, z: number): number;
+  /** Whether another building than this one covers the point. */
+  occupied(x: number, z: number, id: number): boolean;
+}
+export const OPEN_SITE: Site = { roadDistance: () => Infinity, occupied: () => false };
+
+export interface Levels {
+  /** Bottom of the foundation. */
+  base: number;
+  /** Ground floor level. */
+  floor: number;
+  /** Top of the walls below a pitched roof, or the deck of a flat one. */
+  eave: number;
+  storeyM: number;
+}
+
+export interface WallPlan {
+  index: number;
+  /** Left and right end as seen from outside. */
+  a: Vec2;
+  b: Vec2;
+  length: number;
+  along: Vec2;
+  out: Vec2;
+  /** Whole window bays, so that a corner never cuts through a window. */
+  bays: number;
+  bayM: number;
+  /** Faces the street. Shops may have two such walls, other buildings have one. */
+  front: boolean;
+  /** Another building stands against it, or it is too short, so it has no openings. */
+  blind: boolean;
+  /** The bay with the main door, or NO_DOOR. BLIND_WALL on a blind wall. */
+  doorBay: number;
+  /** Height of the wall top at a and at b. */
+  topA: number;
+  topB: number;
+  /** Around a courtyard. */
+  inner: boolean;
+}
+export const BLIND_WALL = 30;
+
+export interface BuildingPlan {
+  id: number;
+  kind: BuildingKind;
+  areaM2: number;
+  ring: Vec2[];
+  holes: Vec2[][];
+  style: BuildingStyle;
+  /** Position of style.wall in WALL_STYLES. */
+  wallStyle: number;
+  /** 0 to 255. Shared with the shader through info.y. */
+  seed: number;
+  storeys: number;
+  levels: Levels;
+  walls: WallPlan[];
+  /** Wings that carry pitched roofs. Undefined for a flat roof, a tank or a canopy. */
+  pieces: Quad[] | undefined;
+  /** Height of the ridge above the eave. */
+  rise: number;
+  /** A shed roof falls toward its corners 0-1. */
+  shed: Quad | undefined;
+  /** Has a low wall around a flat deck. */
+  parapet: boolean;
+  /** Left out: parapets, tanks, stair huts and cooling units. */
+  simple: boolean;
+  ground: GroundSampler;
+  site: Site;
+}
+
+/** The middle value ignores the odd sample that falls into a river channel or a ditch. */
+function sampleGround(ring: readonly Vec2[], ground: GroundSampler): { low: number; high: number; middle: number } {
+  const heights = [ground(...middle(ring))];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    const steps = Math.max(1, Math.ceil(distance(a, b) / 15));
+    for (let k = 0; k < steps; k++) heights.push(ground(...lerp2(a, b, k / steps)));
+  });
+  heights.sort((a, b) => a - b);
+  return { low: heights[0]!, high: heights[heights.length - 1]!, middle: heights[heights.length >> 1]! };
+}
+
+const toRing = (flat: Float32Array): Vec2[] => {
+  const ring: Vec2[] = [];
+  for (let i = 0; i < flat.length; i += 2) ring.push([flat[i]!, flat[i + 1]!]);
+  return ring;
+};
+
+/** Its measured or estimated height is the top of a flat roof, or about three quarters up a pitched one. */
+export function planBuilding(footprint: Footprint, ground: GroundSampler, site: Site = OPEN_SITE, simple = false): BuildingPlan {
+  const { id, kind, heightM } = footprint;
+  const ring = toRing(footprint.outer);
+  const holes = footprint.holes.map(toRing);
+  const areaM2 = ringArea(ring);
+  // Shapes that do not divide into plain wings get a flat roof.
+  const wings = holes.length === 0 ? splitIntoQuads(ring) : undefined;
+  const style = chooseStyle(id, kind, areaM2, heightM, wings !== undefined);
+
+  const { low, high, middle: floor } = sampleGround(ring, ground);
+  const top = Math.max(floor + heightM, high + MIN_EAVE_M);
+  const levels: Levels = { base: low - FOUNDATION_DEPTH_M, floor, eave: top, storeyM: STOREY_M };
+  const pieces = style.roof === 'flat' || kind === 'tank' || kind === 'canopy' ? undefined : wings;
+  let rise = 0;
+  if (pieces) {
+    const span = Math.max(...pieces.map((q) => ridgeSpan(alongRidge(q)) / spans(alongRidge(q))));
+    rise = Math.min((style.slope * span) / 2, 0.42 * heightM);
+    if (style.roof === 'shed') rise = Math.min(style.slope * span, 0.35 * heightM);
+    levels.eave = Math.max(top - 0.75 * rise, high + MIN_EAVE_M);
+  }
+  const wallHeight = levels.eave - levels.floor;
+  const storeys = Math.min(31, style.wall === 'industrial' ? 1 : Math.max(1, Math.round(wallHeight / STOREY_M)));
+  levels.storeyM = wallHeight / storeys;
+
+  const plan: BuildingPlan = {
+    id, kind, areaM2, ring, holes, style, storeys, levels, pieces, rise, simple, ground, site,
+    wallStyle: WALL_STYLES.indexOf(style.wall),
+    seed: Math.floor(seeded(id, 20) * 256),
+    shed: undefined,
+    parapet: !pieces && !simple && kind !== 'tank' && kind !== 'canopy' && inset(ring, 0.2) !== undefined,
+    walls: [],
+  };
+  if (kind === 'canopy') return plan;
+
+  // A shed roof is a single plane, so its high side and the two ends reach above the eave.
+  const single = pieces?.length === 1 ? alongRidge(pieces[0]!) : undefined;
+  if (style.roof === 'shed' && single) plan.shed = seeded(id, 10) < 0.5 ? single : [single[2], single[3], single[0], single[1]];
+  const outline = plan.shed ?? ring;
+  const wallTop = pieces ? levels.eave - ROOF_GAP_M : levels.eave + (plan.parapet ? style.parapetM : 0);
+  const topAt = (corner: number) => (plan.shed && corner % 4 >= 2 ? wallTop + rise : wallTop);
+  outline.forEach((a, i) => addWall(plan, a, outline[(i + 1) % outline.length]!, topAt(i), topAt(i + 1), false));
+  const street = plan.walls.map((wall) => {
+    const [x, z] = move(lerp2(wall.a, wall.b, 0.5), wall.out, 0.3);
+    return site.roadDistance(x, z);
+  });
+  chooseFront(plan, street);
+  for (const hole of holes) hole.forEach((a, i) => addWall(plan, a, hole[(i + 1) % hole.length]!, levels.eave, levels.eave, true));
+  return plan;
+}
+
+function addWall(plan: BuildingPlan, a: Vec2, b: Vec2, topA: number, topB: number, inner: boolean): void {
+  const length = distance(a, b);
+  if (length < 0.02) return;
+  const bays = Math.min(500, Math.max(1, Math.round(length / WINDOW_BAY_M)));
+  const out = outward(a, b);
+  const against = [0.2, 0.5, 0.8].filter((t) => plan.site.occupied(...move(lerp2(a, b, t), out, 0.5), plan.id)).length;
+  const blind = length < MIN_OPEN_WALL_M || against >= 2;
+  plan.walls.push({
+    index: plan.walls.length, a, b, length, along: direction(a, b), out, bays, bayM: length / bays,
+    front: false, blind, doorBay: blind ? BLIND_WALL : NO_DOOR, topA, topB, inner,
+  });
+}
+
+/** The main door goes in the wall nearest a road, or in a long wall when there is no road. */
+function chooseFront(plan: BuildingPlan, street: readonly number[]): void {
+  const open = plan.walls.filter((wall) => !wall.blind);
+  if (open.length === 0) return;
+  const longest = Math.max(...open.map((wall) => wall.length));
+  const score = (wall: WallPlan) => {
+    const road = street[wall.index]!;
+    return (road === Infinity ? 14 + 3 * seeded(plan.id, 60 + wall.index) : road) - (5 * wall.length) / longest;
+  };
+  const main = open.reduce((best, wall) => (score(wall) < score(best) ? wall : best));
+  main.front = true;
+  main.doorBay = Math.min(29, Math.floor(seeded(plan.id, 50) * main.bays));
+  if (plan.style.wall === 'shop' || plan.style.wall === 'mall') {
+    for (const wall of open) if (street[wall.index]! < STREET_M) wall.front = true;
+  }
+}
+
+export const wallFrame = (plan: BuildingPlan, wall: WallPlan): WallFrame => ({ a: wall.a, y: plan.levels.floor, along: wall.along, out: wall.out });
+
+export interface PlacedOpening extends Opening {
+  wall: WallPlan;
+  bay: number;
+  floor: number;
+  /** Meters along the wall from its left end, and up from the ground floor. */
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/** Every window, door and shopfront of the building, exactly where the shader draws it. */
+export function placedOpenings(plan: BuildingPlan): PlacedOpening[] {
+  const placed: PlacedOpening[] = [];
+  const { storeyM } = plan.levels;
+  for (const wall of plan.walls) {
+    if (wall.blind || plan.style.wall === 'blank') continue;
+    for (let floor = 0; floor < plan.storeys; floor++) {
+      for (let bay = 0; bay < wall.bays; bay++) {
+        const opening = openingAt(plan.wallStyle, plan.seed, plan.storeys, wall.index, wall.front, wall.doorBay, bay, floor);
+        if (!opening) continue;
+        placed.push({
+          ...opening, wall, bay, floor,
+          x0: (bay + opening.lo[0]) * wall.bayM, x1: (bay + opening.hi[0]) * wall.bayM,
+          y0: (floor + opening.lo[1]) * storeyM, y1: (floor + opening.hi[1]) * storeyM,
+        });
+      }
+    }
+  }
+  return placed;
+}
+
+export const planHasBalcony = (plan: BuildingPlan): boolean => hasBalcony(plan.wallStyle, plan.seed, plan.storeys);

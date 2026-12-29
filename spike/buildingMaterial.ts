@@ -1,6 +1,6 @@
 /** Walls, windows, shopfronts and roof sheets, all drawn in the shader. No image textures. */
 import * as THREE from 'three';
-import { UV_STEPS } from './buildingShapes';
+import { UV_STEPS } from './buildingMesh';
 
 export interface BuildingUniforms {
   uNightFactor: { value: number };

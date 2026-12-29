@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { HEIGHT_SOURCES, loadFootprints, type Footprint, type HeightSource } from './buildingData';
 import { createBuildingMaterial, type BuildingUniforms } from './buildingMaterial';
-import { MeshWriter, addBuilding, type GroundSampler } from './buildingShapes';
+import { MeshWriter, type GroundSampler } from './buildingMesh';
+import { addBuilding } from './buildingShapes';
 
 /** Packed footprint files under public/data/buildings. Add a name here to draw another set. */
 export const BUILDING_SETS = ['osm', 'ml'];
