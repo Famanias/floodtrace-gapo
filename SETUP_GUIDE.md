@@ -91,6 +91,7 @@ uv run --project pipeline python -m floodtrace_pipeline terrain
 uv run --project pipeline python -m floodtrace_pipeline drainage
 uv run --project pipeline python -m floodtrace_pipeline osm
 uv run --project pipeline python -m floodtrace_pipeline ground
+uv run --project pipeline python -m floodtrace_pipeline river-walls
 uv run --project pipeline python -m floodtrace_pipeline basins
 uv run --project pipeline python -m floodtrace_pipeline building-heights
 uv run --project pipeline python -m floodtrace_pipeline buildings

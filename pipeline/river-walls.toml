@@ -1,0 +1,108 @@
+# Banks of Olongapo's rivers that have a wall. Every bank that is not listed stays earth.
+#
+# Distances are metres along the mapped middle of the river, upstream from its mouth. Government projects count the same
+# way from the mouth of the Kalaklan. Their positions in the DPWH list match the map to about 100 m on the Kalaklan, and
+# by up to 600 m less on the Santa Rita, so there the numbers were stretched to fit the listed position.
+# "right" and "left" are as seen looking downstream, the DPWH convention.
+#
+# sure = "listed": a finished project or a photo names this bank or puts a point on it.
+# sure = "likely": the source names the river or district, but the side, the ends or the completion are an estimate.
+#
+# Sources
+#   dpwh  : DPWH flood control projects finished 2022-2025, published by the Office of the President (sumbongsapangulo.ph),
+#           copy at https://www.kaggle.com/datasets/bwandowando/dpwh-flood-control-projects
+#   bids  : DPWH Zambales 2nd District bids of 2018, https://verdadyjusticiaparaolongapo.home.blog/
+#   budget: 2027 budget bill, https://budget.bettergov.ph/hgab/2027/we-are-not-ignorant
+#   photo2013: https://subicnewslink.blogspot.com/2013/12/olongapo-starts-dredging-its-river-to.html
+#   photo2019: https://www.philstar.com/nation/2019/07/23/1937006/residents-hit-substandard-dpwh-project-olongapo
+#   plan  : city development plan 2020-2026, list of slope protection projects
+
+[[wall]]
+river = "Kalaklan River"
+side = "right"
+from = 0
+to = 790
+sure = "listed"
+source = "dpwh 22CM0005 Sta. 0+304 to 0+788 right side, and 23CM0023 at the mouth"
+
+[[wall]]
+river = "Kalaklan River"
+side = "right"
+from = 1230
+to = 1975
+sure = "listed"
+source = "dpwh 22CM0052 Sta. 1+230 to 1+610 right side and 24CM0001; budget: existing slope protection Sta. 1+620 to 1+975, side estimated"
+
+[[wall]]
+river = "Kalaklan River"
+side = "left"
+from = 1170
+to = 1520
+sure = "likely"
+source = "bids 18CM0107 slope protection from 9th Street to 3rd Street; both streets reach the left bank"
+
+[[wall]]
+river = "Kalaklan River"
+side = "right"
+from = 2670
+to = 3045
+sure = "listed"
+source = "dpwh 22CM0057 Sta. 2+670 to 2+920 and 22CM0066 Sta. 2+720 to 3+045 right side"
+
+[[wall]]
+river = "Kalaklan River"
+side = "left"
+from = 2260
+to = 3380
+sure = "likely"
+source = "photo2019 in West Bajac-bajac, whose river front this is"
+
+[[wall]]
+river = "Mabayuan River"
+side = "both"
+from = 10
+to = 130
+sure = "listed"
+source = "dpwh 22CM0008 Sta. 3+300 to 3+414 both sides"
+
+[[wall]]
+river = "Mabayuan River"
+side = "right"
+from = 1565
+to = 1965
+sure = "listed"
+source = "dpwh 22CM0067 right side, 400 m long, placed around its listed position because its station numbers do not fit the river"
+
+[[wall]]
+river = "Santa Rita River"
+side = "both"
+from = 2560
+to = 3620
+sure = "likely"
+source = "bids 19CM0041 and 19CM0042 Sta. 5+600 to 6+556; no side given"
+
+[[wall]]
+river = "Santa Rita River"
+side = "right"
+from = 4655
+to = 5100
+sure = "listed"
+source = "dpwh 21CM0058 Sta. 7+481 to 7+881 right side"
+
+[[wall]]
+river = "Santa Rita River"
+side = "left"
+from = 5095
+to = 5495
+sure = "likely"
+source = "dpwh 23CM0049, point on this bank; the length is estimated from its cost"
+
+# The East Bajac-bajac channel is the upper part of the drainage channel. It is counted downstream from the flood gate.
+[[wall]]
+river = "SBFZ-Olongapo Drainage Channel"
+side = "both"
+from = 20
+to = 1206
+look = "stone"
+sure = "listed"
+source = "photo2013 at the flood gate; plan: 'continuation' from Irving Street to Gordon Avenue Bridge"
