@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGround, parseCityHeader } from '../src/geo/ground';
-import { RoadIndex } from './roadNetwork';
 import { buildRiverGeometries, createRivers } from './rivers';
-import { settleTrees } from './settleTrees';
 
 const grid = { crs: 'EPSG:32651', cellSize: 30, width: 5, height: 5, west: 0, north: 150, originE: 75, originN: 75 };
 const size = 9;
@@ -33,20 +31,5 @@ describe('river surface', () => {
   });
   it('is an empty group when the water file is missing', () => {
     expect(createRivers(ground).children).toHaveLength(0);
-  });
-});
-
-describe('settleTrees', () => {
-  it('moves trees to the drawn ground and clears rivers and roads', () => {
-    const tree = (x: number, z: number) => [x, 99, z, 1, 0, 0];
-    const tiles = [
-      { tx: 0, tz: 0, start: 0, count: 2, minX: -30, minZ: -30, maxX: 30, maxZ: 30 },
-      { tx: 1, tz: 0, start: 2, count: 2, minX: -30, minZ: -30, maxX: 60, maxZ: 60 },
-    ];
-    const roads = new RoadIndex([{ roadClass: 'local', halfWidth: 2, points: [[25, -30], [25, 30]] }]);
-    const out = settleTrees(tiles, new Float32Array([...tree(0, 0), ...tree(-28, 5), ...tree(25.5, 0), ...tree(50, 50)]), ground, roads);
-    expect(out.tiles.map((t) => [t.start, t.count])).toEqual([[0, 1], [1, 1]]);
-    expect([out.instances[0], out.instances[1]]).toEqual([-28, 4]);
-    expect([out.instances[6], out.instances[7]]).toEqual([50, 4]);
   });
 });

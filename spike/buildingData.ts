@@ -102,8 +102,19 @@ export function parseFootprints(rawMeta: unknown, buffer: ArrayBuffer): Footprin
   return footprints;
 }
 
-/** Load one packed set, such as "osm". */
-export async function loadFootprints(name: string): Promise<Footprint[]> {
+const recent = new Map<string, WeakRef<Promise<Footprint[]>>>();
+
+/** Load one packed set, such as "osm". The buildings and the trees both need it, so a set still in use is shared. */
+export function loadFootprints(name: string): Promise<Footprint[]> {
+  const shared = recent.get(name)?.deref();
+  if (shared) return shared;
+  const request = fetchFootprints(name);
+  recent.set(name, new WeakRef(request));
+  request.catch(() => recent.delete(name));
+  return request;
+}
+
+async function fetchFootprints(name: string): Promise<Footprint[]> {
   const [metaResponse, binResponse] = await Promise.all([
     fetchData(`buildings/${name}.json`),
     fetchData(`buildings/${name}.bin`),

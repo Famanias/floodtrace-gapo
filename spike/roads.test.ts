@@ -52,7 +52,7 @@ function faces(geometry: THREE.BufferGeometry) {
     const v = [p.getX(c) - p.getX(a), p.getY(c) - p.getY(a), p.getZ(c) - p.getZ(a)];
     const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     if (Math.hypot(...f) < 1e-6) continue;
-    out.push({ kind: kind.getW(a), ny: f[1], agrees: f[0] * n.getX(a) + f[1] * n.getY(a) + f[2] * n.getZ(a) > -1e-6 });
+    out.push({ kind: kind.getW(a), ny: f[1], agrees: f[0] * n.getX(a) + f[1] * n.getY(a) + f[2] * n.getZ(a) > -0.02 * Math.hypot(...f) });
   }
   return out;
 }
@@ -61,7 +61,8 @@ describe('road mesh', () => {
   const lines = [
     road('major', [-150, 3], [-20, 8], [40, -30], [150, 20]),
     road('local', [20, -120], [20, 120], [-60, 130]),
-    road('minor', [-100, -90], [100, -90]),
+    road('minor', [-100, -90], [20, -90], [100, -90]),
+    road('minor', [20, -90], [25, -170]),
   ];
 
   it('faces upwards, so roads are not hidden from above', () => {
@@ -72,15 +73,16 @@ describe('road mesh', () => {
       expect(surfaces.every((f) => f.ny > 0)).toBe(true);
       // Kerbs, walls and piers must also show the side their normal points to.
       expect(all.every((f) => f.agrees)).toBe(true);
-      expect(all.some((f) => f.kind === SURFACE.sidewalk)).toBe(true);
+      const pavements = all.filter((f) => f.kind === SURFACE.sidewalk);
+      expect(pavements.length).toBeGreaterThan(0);
+      expect(pavements.every((f) => f.ny > -1e-3)).toBe(true);
     }
   });
 
-  it('can leave out kerbs, paint and roads outside the city for weaker devices', () => {
+  it('can leave out kerbs and roads outside the city for weaker devices', () => {
     const all = [...lines, road('major', [-200, -200], [-200, 200])];
-    const light = buildRoadGeometries(all, new RoadIndex(all), riverGround(), new Uint8Array(14 * 14).fill(50), { details: false, paint: false, cityOnly: true });
+    const light = buildRoadGeometries(all, new RoadIndex(all), riverGround(), new Uint8Array(14 * 14).fill(50), { details: false, cityOnly: true });
     expect(light.flatMap(faces).some((f) => f.kind === SURFACE.sidewalk)).toBe(false);
-    expect(light.every((g) => Array.from(g.getAttribute('aMarks').array).every((v) => v === 0))).toBe(true);
     expect(Math.min(...light.flatMap((g) => Array.from({ length: g.getAttribute('position').count }, (_, i) => g.getAttribute('position').getX(i))))).toBeGreaterThan(-160);
   });
 

@@ -139,7 +139,10 @@ if (vGroundPos.y < -3.0) {
   vec3 undergrowth = mix(srgb(56.0, 76.0, 36.0), srgb(86.0, 96.0, 48.0), clumps.r * 0.5 + near.a * 0.5);
   undergrowth = mix(undergrowth, srgb(94.0, 80.0, 54.0), smoothstep(0.6, 0.9, near.r * 0.7 + fine.r * 0.3) * 0.7);
   undergrowth *= mix(0.62, 1.25, fine.a * 0.5 + fine.g * 0.5);
-  float crownsVisible = smoothstep(120.0, 420.0, viewDistance);
+  // Fallen leaves and shade between the modelled trees.
+  undergrowth = mix(undergrowth, srgb(70.0, 58.0, 38.0) * mix(0.7, 1.3, fine.g), smoothstep(0.42, 0.7, patches.a * 0.3 + near.a * 0.4 + clumps.r * 0.45) * 0.65);
+  undergrowth *= mix(0.72, 1.0, clumps.r);
+  float crownsVisible = smoothstep(260.0, 900.0, viewDistance);
   forest = mix(undergrowth, forest, crownsVisible);
 
   // ---- Grass and cogon: green in the wet season, straw-coloured on dry ridges ----
@@ -193,6 +196,11 @@ if (vGroundPos.y < -3.0) {
 
   // ---- Wetland and mangrove: dense dark leaves over mud ----
   vec3 wetland = mix(srgb(46.0, 42.0, 30.0), srgb(44.0, 70.0, 34.0), smoothstep(0.15, 0.45, crowns.r)) * mix(0.7, 1.2, crowns.r);
+  // Close up the mangroves are modelled, and between them lies wet mud with fallen leaves and green slime.
+  vec3 mudflat = mix(srgb(74.0, 66.0, 50.0), srgb(98.0, 88.0, 68.0), near.r) * mix(0.75, 1.15, fine.g);
+  mudflat = mix(mudflat, srgb(62.0, 76.0, 44.0), smoothstep(0.5, 0.85, clumps.r * 0.5 + near.a * 0.5) * 0.7);
+  mudflat = mix(mudflat, srgb(50.0, 54.0, 47.0), smoothstep(0.5, 0.75, patches.r * 0.5 + clumps.r * 0.5) * 0.5);
+  wetland = mix(mudflat, wetland, crownsVisible);
 
   // Let the taller surface win where two meet, which gives crisp, uneven borders instead of a blur.
   vec4 liftA = vec4(crowns.r * 0.5, clumps.a * 0.35, 0.15, near.b * 0.25);
