@@ -11,7 +11,10 @@ estimate (see channels.py). Depths, bank slopes and road grades are estimates.
 * ``terrain/city-height.u16``  fine heights, ``metres = value * scale + offset``
 * ``terrain/city-channel.u8``  0 ground, 1-199 river bank, 200-255 river bed
 * ``terrain/city-water.f32``   low-water surface vertices: col, row, level, depth, flowX, flowZ, bay
-                               (bay runs from 0 in the river to 1 where it opens into the sea)
+                               (bay runs from 0 in the river to 1 where it opens into the sea). River mouths outside
+                               the square use the same columns and rows, which are then below 0 or past the last one.
+* ``terrain/shore.bin``        new 30 m heights for the cells around the mapped shore outside the square, for drawing
+                               only (see shore.py): cell indices as u32, then heights as f32
 """
 from __future__ import annotations
 
@@ -22,19 +25,22 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Mapping
+from typing import Mapping, NamedTuple
 
 import numpy as np
 import shapely
+from pyproj import Transformer
 from scipy.ndimage import distance_transform_edt, gaussian_filter, gaussian_filter1d, grey_opening, map_coordinates
+from scipy.spatial import cKDTree
 
 from .channels import (
-    CORNER_M, MIN_HALF_M, Clearance, RoadClearance, WaterShapes, edge_distance, fit_channels, polygons, ribbons, split_mapped, standing_in_water,
+    CORNER_M, MIN_HALF_M, RUNNING, Clearance, RoadClearance, WaterShapes, edge_distance, fit_channels, polygons, ribbons, split_mapped, standing_in_water,
     yield_to_buildings,
 )
 from .config import load_config, repo_path
 from .fit_roads import OPEN_KINDS
 from .grid import Grid, make_grid
+from .shore import LowWater, apply_shore, corner_weights, drawn_heights, dry_points, encode_shore, low_water
 
 HEIGHT_OFFSET_M = -60.0
 HEIGHT_SCALE_M = 0.02
@@ -141,6 +147,14 @@ class CitySquare:
         """The same samples as a cell-centred raster grid."""
         half = self.step / 2
         return Grid(base.crs, self.west - half, self.north + half, self.step, self.size, self.size, base.origin_e, base.origin_n)
+
+
+class Window(NamedTuple):
+    """A square of samples with the spacing of the fine square, anywhere on the map."""
+    west: float
+    north: float
+    step: float
+    size: int
 
 
 def make_city_square(grid: Grid, center_x: float, center_z: float, cells: int, factor: int) -> CitySquare:
@@ -470,7 +484,8 @@ class MapLayers:
 
 
 def fine_ground(cfg: Mapping, grid: Grid, ground30: np.ndarray, sea30: np.ndarray, dem: np.ndarray, area30: np.ndarray,
-                layers: MapLayers, city: CitySquare) -> dict[str, np.ndarray]:
+                layers: MapLayers, city: CitySquare, drawn30: np.ndarray, mouths: LowWater) -> dict[str, np.ndarray]:
+    """The fine square. *drawn30* is the 30 m ground that the browser draws around it, where the rivers in *mouths* run on."""
     gcfg = cfg["ground"]
     size, step = city.size, city.step
     span = (size - 1) * step
@@ -509,16 +524,63 @@ def fine_ground(cfg: Mapping, grid: Grid, ground30: np.ndarray, sea30: np.ndarra
     land = np.maximum(land, np.where(unknown, 0.6 + 0.09 * np.clip(-sea_edge, 0.0, 10.0), 0.6)).astype(np.float32)
 
     stations = build_stations(layers.waterways, city, dem, land, area, float(gcfg["channel_width_factor"]))
-    fine = _draw_water(cfg, city, land, stations, mapped, layers)
+    ramp = np.minimum(np.arange(size), np.arange(size)[::-1]) * step
+    border = np.minimum(ramp[None, :], ramp[:, None])  # metres to the edge of the square
+    onward = edge_distance(_running_on(mapped.running, mouths, city), city) > -40.0
+    fine = _draw_water(cfg, city, land, stations, mapped, layers, np.where(onward, 1e3, border))
 
     # Meet the 30 m terrain exactly on the edge of the square.
-    ramp = np.minimum(np.arange(size), np.arange(size)[::-1]) * step
-    inner = smoothstep(0.0, float(gcfg["edge_blend_m"]), np.minimum(ramp[None, :], ramp[:, None]))
-    fine["height"] = (upsample(ground30, city, 1) * (1 - inner) + fine["height"] * inner).astype(np.float32)
-    fine["channel"] = np.where(inner > 0.5, fine["channel"], 0).astype(np.uint8)
+    # Rivers that run on keep their own banks almost to the edge.
+    inner = smoothstep(0.0, 1.0, border / np.where(onward, grid.cell, float(gcfg["edge_blend_m"])))
+    fine["height"] = (upsample(drawn30, city, 1) * (1 - inner) + fine["height"] * inner).astype(np.float32)
+    fine["channel"] = np.where(inner > 0.5, fine["channel"], fine["channel"] * 2 * inner).astype(np.uint8)
     water = fine["water"]
-    fine["water"] = water[inner[water[:, 1].astype(int), water[:, 0].astype(int)] > 0.5]
+    fine["water"] = water[((inner > 0.5) | onward)[water[:, 1].astype(int), water[:, 0].astype(int)]]
     return fine
+
+
+def _running_on(running, mouths: LowWater, city: CitySquare):
+    """The river stretches at the edge of the square that the ground outside carries on to the sea."""
+    span = (city.size - 1) * city.step
+    edge = shapely.box(city.west, city.north - span, city.west + span, city.north).exterior
+    crossings = shapely.union_all(mouths.rivers).intersection(edge)
+    return running.intersection(crossings.buffer(400.0))
+
+
+def _taper(offset: np.ndarray, border: np.ndarray, step: float) -> np.ndarray:
+    """Let the water narrow to a point before the edge of the square, because the ground outside has no room for it."""
+    closing = 1.0 - smoothstep(45.0, 190.0, border)
+    half = np.maximum(_local_max(offset, int(45.0 / step)), 0.0)
+    return np.where(closing > 0, offset - closing * (half + 2.0), offset).astype(np.float32)
+
+
+def outer_mouths(grid: Grid, drawn30: np.ndarray, mouths: LowWater, water_areas, waterways, city: CitySquare) -> np.ndarray:
+    """The low-water surface of river mouths outside the square, as vertices on the same grid of columns and rows."""
+    lines = [(p, np.gradient(p, axis=0)) for p in (_densify(coords, 5.0) for coords, _ in _lines(waterways)) if len(p) > 1]
+    tree = cKDTree(np.concatenate([p for p, _ in lines]))
+    along = np.concatenate([t / np.maximum(np.hypot(*t.T), 1e-6)[:, None] for _, t in lines])
+    found: dict[tuple[int, int], tuple] = {}
+    for river in mouths.rivers:
+        x0, y0, x1, y1 = river.buffer(90.0).bounds
+        col, row = int((x0 - city.west) / city.step), int((city.north - y1) / city.step)
+        size = int(max(x1 - x0, y1 - y0) / city.step) + 2
+        window = Window(city.west + col * city.step, city.north - row * city.step, city.step, size)
+        here = split_mapped(water_areas["kind"], water_areas.geometry.values, shapely.box(x0, y0, x1, y1))
+        shapes = WaterShapes(river, [], here.sea)
+        r, c = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
+        outside = (r + row < 0) | (c + col < 0) | (r + row >= city.size) | (c + col >= city.size)
+        points = np.column_stack((window.west + c.ravel() * city.step, window.north - r.ravel() * city.step))
+        height = (corner_weights(*points.T, grid) @ drawn30.ravel()).reshape(size, size)
+        near = edge_distance(river, window) > -40.0
+        out_to_sea = _beyond_mouth(shapes, window, edge_distance(shapes.sea, window) > 0)
+        # A square of the surface needs all four corners, so it reaches a whole diagonal past the edge.
+        wet = _local_max((height < WATER_LEVEL_MIN_M) & near & (out_to_sea < 1.0), 1) & outside
+        r, c = np.nonzero(wet)
+        flow = along[tree.query(points[r * size + c])[1]] if len(r) else np.zeros((0, 2))
+        bay = smoothstep(-0.7, 1.0, out_to_sea[r, c])
+        for i in range(len(r)):
+            found[int(r[i]) + row, int(c[i]) + col] = (WATER_LEVEL_MIN_M, WATER_LEVEL_MIN_M - height[r[i], c[i]], flow[i, 0], -flow[i, 1], bay[i])
+    return np.array([(c, r, *rest) for (r, c), rest in found.items()], dtype=np.float32).reshape(-1, 7)
 
 
 def water_shapes(stations: Stations, city: CitySquare, mapped: WaterShapes, layers: MapLayers, half_widths: Mapping[str, float]):
@@ -544,8 +606,11 @@ def water_shapes(stations: Stations, city: CitySquare, mapped: WaterShapes, laye
 
 
 def _draw_water(cfg: Mapping, city: CitySquare, land: np.ndarray, stations: Stations, mapped: WaterShapes,
-                layers: MapLayers) -> dict[str, np.ndarray]:
-    """Cut rivers, ponds and the sea floor into *land* and lay the low-water surface over them."""
+                layers: MapLayers, border: np.ndarray) -> dict[str, np.ndarray]:
+    """Cut rivers, ponds and the sea floor into *land* and lay the low-water surface over them.
+
+    *border* is the distance to the edge of the square, large where the water runs on past it.
+    """
     gcfg, tcfg = cfg["ground"], cfg["terrain"]
     step = city.step
     shapes, fit, unbroken = water_shapes(stations, city, mapped, layers, gcfg["road_half_width_m"])
@@ -554,6 +619,8 @@ def _draw_water(cfg: Mapping, city: CitySquare, land: np.ndarray, stations: Stat
     shore = edge_distance(shapes.sea, city)
     # One outline around all of it, so that no bank rises where a river opens into the bay.
     offset = edge_distance(shapely.union_all([shapes.running, shapes.sea, *shapes.still]).buffer(0.5).buffer(-0.5), city)
+    border = np.where(shore > -30.0, 1e3, border)
+    offset, river, pond = (_taper(field, border, step) for field in (offset, river, pond))
     beside = roads_along_water(offset, layers.roads, city, gcfg["road_half_width_m"])
     if beside.any():
         # Even under a road the channel stays connected, as it would through a culvert.
@@ -642,7 +709,26 @@ def encode_height(height: np.ndarray) -> np.ndarray:
     return np.rint((height - HEIGHT_OFFSET_M) / HEIGHT_SCALE_M).clip(0, 65535).astype("<u2")
 
 
-def _read_layers(osm: Path, grid: Grid, city: CitySquare) -> MapLayers:
+def _draw_shore(cfg: Mapping, grid: Grid, ground30: np.ndarray, sea: np.ndarray, city: CitySquare, layers: MapLayers,
+                on_land: np.ndarray, water, mouths: LowWater) -> np.ndarray:
+    """The 30 m heights to draw outside the fine square, moved to the mapped shore."""
+    area = cfg["area"]
+    corners = [(area["west"], area["south"]), (area["east"], area["south"]), (area["east"], area["north"]), (area["west"], area["north"])]
+    known = shapely.Polygon(np.column_stack(Transformer.from_crs(4326, grid.crs, always_xy=True).transform(*zip(*corners))))
+    dry = dry_points(on_land, _road_lines(_without_bridges(layers.roads), cfg["ground"]["road_half_width_m"]), water, mouths.lines)
+    # The fine ground looks after everything inside the square except right at its edge.
+    span = (city.size - 1) * city.step
+    e, n = dry.T
+    dry = dry[(e < city.west + 10) | (e > city.west + span - 10) | (n > city.north - 10) | (n < city.north - span + 10)]
+    # Inside the square only the cells count that its own ground is blended with along the edge.
+    rim = math.ceil(float(cfg["ground"]["edge_blend_m"]) / grid.cell) + 1
+    fixed = np.zeros(ground30.shape, dtype=bool)
+    fixed[city.row0 + rim:city.row0 + city.cells + 1 - rim, city.col0 + rim:city.col0 + city.cells + 1 - rim] = True
+    return drawn_heights(ground30, sea, grid, mouths, dry, known, fixed)
+
+
+def _read_layers(osm: Path, grid: Grid, city: CitySquare) -> tuple[MapLayers, np.ndarray]:
+    """The layers around the square, and the footprints of the whole map."""
     import geopandas as gpd
 
     def read(name: str):
@@ -656,8 +742,9 @@ def _read_layers(osm: Path, grid: Grid, city: CitySquare) -> MapLayers:
     # Roofs on posts and gates let the water through beneath them, so they say nothing about the bank.
     footprints = np.concatenate([b.geometry.values[~b["kind"].isin(OPEN_KINDS).to_numpy()] for b in sets])
     structures = read("structures")
-    return MapLayers(read("waterways"), read("water_areas"), roads, footprints[shapely.intersects(footprints, square)],
-                     structures.geometry.values[structures["kind"].isin(["pier", "quay"])])
+    layers = MapLayers(read("waterways"), read("water_areas"), roads, footprints[shapely.intersects(footprints, square)],
+                       structures.geometry.values[structures["kind"].isin(["pier", "quay"])])
+    return layers, footprints
 
 
 def ground(cfg: Mapping | None = None) -> None:
@@ -677,11 +764,18 @@ def ground(cfg: Mapping | None = None) -> None:
     ground30.astype("<f4").tofile(out / "ground.f32")
 
     city = make_city_square(grid, float(gcfg["center_x_m"]), float(gcfg["center_z_m"]), int(gcfg["cells"]), int(gcfg["factor"]))
-    layers = _read_layers(osm, grid, city)
+    layers, footprints = _read_layers(osm, grid, city)
+    areas = layers.water_areas
+    water = shapely.union_all(shapely.make_valid(areas.geometry.values[areas["kind"].isin(["ocean", *RUNNING]).to_numpy()]))
+    on_land = footprints[~standing_in_water(footprints, water, layers.piers)]
+    mouths = low_water(areas["kind"], areas.geometry.values, layers.waterways.geometry.values, on_land, ground30, sea, grid)
+    drawn30 = _draw_shore(cfg, grid, ground30, sea, city, layers, on_land, water, mouths)
+    (out / "shore.bin").write_bytes(encode_shore(ground30, drawn30))
     result = fine_ground(
         cfg, grid, ground30, sea, reproject_to_grid(_dem_paths(cfg), city.as_grid(grid), Resampling.cubic),
-        flow_accumulation(height, sea) * grid.cell ** 2 / 1e6, layers, city,
+        flow_accumulation(height, sea) * grid.cell ** 2 / 1e6, layers, city, drawn30, mouths,
     )
+    result["water"] = np.concatenate((result["water"], outer_mouths(grid, drawn30, mouths, layers.water_areas, layers.waterways, city)))
     encode_height(result["height"]).tofile(out / "city-height.u16")
     result["channel"].tofile(out / "city-channel.u8")
     result["water"].astype("<f4").tofile(out / "city-water.f32")
@@ -704,6 +798,7 @@ def _committed():
     g = json.loads((public / "grid.json").read_text(encoding="utf-8"))
     c = json.loads((public / "terrain" / "city.json").read_text(encoding="utf-8"))
     coarse = np.fromfile(public / "terrain" / "ground.f32", dtype="<f4").reshape(g["height"], g["width"])
+    coarse = apply_shore(coarse, (public / "terrain" / "shore.bin").read_bytes())
     fine = np.fromfile(public / "terrain" / "city-height.u16", dtype="<u2").reshape(c["size"], c["size"])
     return g, c, coarse, fine
 

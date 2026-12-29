@@ -181,11 +181,12 @@ def test_fitted_roads_replace_the_raw_ones(tmp_path):
     }
     for name, data in frames.items():
         gpd.GeoDataFrame(data, crs=g.crs).to_file(tmp_path / f"{name}.gpkg")
-    layers = _read_layers(tmp_path, g, city)
+    layers, everything = _read_layers(tmp_path, g, city)
+    assert len(everything) == 2
     assert "half_width_m" not in layers.roads and len(layers.buildings) == 2 and len(layers.piers) == 0
     fitted = gpd.GeoDataFrame({"road_class": ["local"], "half_width_m": [1.5], "geometry": [line]}, crs=g.crs)
     fitted.to_file(tmp_path / "roads_fitted.gpkg")
-    assert _read_layers(tmp_path, g, city).roads["half_width_m"].tolist() == [1.5]
+    assert _read_layers(tmp_path, g, city)[0].roads["half_width_m"].tolist() == [1.5]
 
 
 # --- channels ---------------------------------------------------------------------------------------

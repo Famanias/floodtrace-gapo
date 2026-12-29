@@ -39,7 +39,10 @@ export interface Ground {
   city?: CityGround;
 }
 
-/** Values per vertex in city-water.f32: col, row, level, depth, flowX, flowZ, bay. */
+/**
+ * Values per vertex in city-water.f32: col, row, level, depth, flowX, flowZ, bay. River mouths outside the city square
+ * continue its columns and rows, below 0 or past the last one.
+ */
 export const CITY_WATER_STRIDE = 7;
 
 export function parseCityHeader(json: unknown): CityHeader {
@@ -69,6 +72,26 @@ export function decodeCityHeights(header: CityHeader, buffer: ArrayBuffer): Floa
   const out = new Float32Array(count);
   for (let i = 0; i < count; i++) out[i] = raw[i] * header.heightScale + header.heightOffset;
   return out;
+}
+
+/**
+ * Put the mapped shore into the 30 m heights and the sea mask that are drawn. The file from the pipeline's `ground`
+ * stage lists the changed cells and then their heights. The flood calculation never sees this.
+ */
+export function applyShore(buffer: ArrayBuffer, heights: Float32Array, sea?: Uint8Array): { heights: Float32Array; sea?: Uint8Array } {
+  if (buffer.byteLength % 8 !== 0) throw new AssetFormatError(`shore file has ${buffer.byteLength} bytes, expected a multiple of 8`);
+  const count = buffer.byteLength / 8;
+  const cells = new Uint32Array(buffer, 0, count);
+  const values = new Float32Array(buffer, count * 4, count);
+  const drawn = heights.slice();
+  const water = sea?.slice();
+  for (let i = 0; i < count; i++) {
+    const cell = cells[i];
+    if (cell >= heights.length || !Number.isFinite(values[i])) throw new AssetFormatError(`shore file has an invalid cell ${cell}`);
+    drawn[cell] = values[i];
+    if (water) water[cell] = values[i] < 0 ? 1 : 0;
+  }
+  return { heights: drawn, sea: water };
 }
 
 export function citySampleScene(grid: GridInfo, header: CityHeader, row: number, col: number): [number, number] {
