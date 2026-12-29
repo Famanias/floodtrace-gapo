@@ -31,7 +31,9 @@ describe('flood water surface', () => {
     const level = waterLevels(mesh, cells, Int16Array.of(20, 120, 0), 0);
     expect(level[1]).toBeCloseTo(2.2);
     expect(level[2]).toBeCloseTo(2.2);
-    expect(waterLevels(mesh, cells, Int16Array.of(250, 350, 1), 0)[2]).toBeCloseTo(2.96);
+    const flat: FloodCells = { ...cells, ground: Float32Array.of(2, 2.5, 3) };
+    const street = buildWaterMesh(flat, grid, new Float32Array(81).fill(3));
+    expect(waterLevels(street, flat, Int16Array.of(250, 350, 1), 0)[2]).toBeCloseTo(2.96);
   });
 
   it('leaves a thin sheet on a steep slope out of the flood', () => {
@@ -39,6 +41,16 @@ describe('flood water surface', () => {
     const hillside = buildWaterMesh(slope, grid, heights);
     expect(waterLevels(hillside, slope, Int16Array.of(0, 12, 0), 0)[1]).toBeLessThan(5);
     expect(waterLevels(hillside, slope, Int16Array.of(0, 60, 0), 0)[1]).toBeCloseTo(5.6);
+  });
+
+  it('buries the unused water sheet deeper on a hillside than on flat ground', () => {
+    const depthBelow = (step: number) => {
+      const slope: FloodCells = { cell: Int32Array.of(39, 40, 41), ground: Float32Array.of(20, 20 + step, 20 + 2 * step), kind: Uint8Array.of(CELL_LAND, CELL_LAND, CELL_LAND) };
+      const hillside = buildWaterMesh(slope, grid, new Float32Array(81).fill(20 + step));
+      return 20 + step - waterLevels(hillside, slope, Int16Array.of(0, 0, 0), 0)[1];
+    };
+    expect(depthBelow(0)).toBeCloseTo(1);
+    expect(depthBelow(8)).toBeGreaterThan(8);
   });
 
   it('points the current from high water to low water', () => {
