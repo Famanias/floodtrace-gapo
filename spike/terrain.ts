@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { GridInfo } from '../src/geo/grid';
-import { cellCenterScene } from '../src/geo/grid';
+import { sceneToGrid } from '../src/geo/grid';
+import type { Ground } from '../src/geo/ground';
+import { buildBaseGeometry, buildCityGeometries } from './groundMesh';
 
 // Fallback tropical landcover palette (used before or without satellite ortho imagery)
 const PALETTE: Record<number, string> = {
@@ -114,38 +116,13 @@ export function setTerrainOrthoEnabled(terrain: THREE.Mesh, enabled: boolean): v
   uniforms.uUseOrtho.value = enabled && uniforms.uHasWide.value > 0.5 ? 1 : 0;
 }
 
-export function createTerrain(grid: GridInfo, heights: Float32Array, landcover?: Uint8Array): THREE.Mesh {
+export function createTerrain(ground: Ground, landcover?: Uint8Array): THREE.Mesh {
+  const { grid, heights } = ground;
   const width = Math.floor(grid.width);
   const height = Math.floor(grid.height);
   const count = width * height;
-  const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
-  const indices: number[] = [];
-
-  for (let row = 0; row < height; row++) {
-    for (let col = 0; col < width; col++) {
-      const i = row * width + col;
-      const [x, z] = cellCenterScene(grid, row, col);
-      const y = heights[i] ?? 0;
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = z;
-    }
-  }
-  for (let row = 0; row < height - 1; row++) {
-    for (let col = 0; col < width - 1; col++) {
-      const a = row * width + col;
-      const b = a + 1;
-      const c = a + width;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  const geometry = buildBaseGeometry(ground);
 
   const normal = geometry.getAttribute('normal');
   const color = new THREE.Color();
@@ -277,7 +254,38 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(fogFactor * heightFog, 
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   mesh.userData.terrainUniforms = terrainUniforms;
+
+  // The fine city square fills the hole in the 30 m mesh and shares its material.
+  for (const cityGeometry of buildCityGeometries(ground)) {
+    addCityColors(cityGeometry, grid, colors);
+    const city = new THREE.Mesh(cityGeometry, material);
+    city.name = 'terrain-city';
+    city.receiveShadow = true;
+    city.castShadow = true;
+    mesh.add(city);
+  }
   return mesh;
+}
+
+/** Give the fine mesh the blended colors of the 30 m cells around each vertex. */
+function addCityColors(geometry: THREE.BufferGeometry, grid: GridInfo, colors: Float32Array): void {
+  const position = geometry.getAttribute('position');
+  const out = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const { row, col } = sceneToGrid(grid, position.getX(i), position.getZ(i));
+    const r = Math.floor(row);
+    const c = Math.floor(col);
+    const fr = row - r;
+    const fc = col - c;
+    const k = (r * grid.width + c) * 3;
+    const below = k + grid.width * 3;
+    for (let channel = 0; channel < 3; channel++) {
+      out[i * 3 + channel] =
+        (colors[k + channel] * (1 - fc) + colors[k + 3 + channel] * fc) * (1 - fr) +
+        (colors[below + channel] * (1 - fc) + colors[below + 3 + channel] * fc) * fr;
+    }
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(out, 3));
 }
 
 export function createTreeInstances(grid: GridInfo, heights: Float32Array, count = 2500): THREE.InstancedMesh {

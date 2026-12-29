@@ -22,7 +22,7 @@ describe('sea layer raster mapping', () => {
     expect(material.uniforms.uMask.value.type).toBe(THREE.UnsignedByteType);
     expect(material.uniforms.uHeight.value.type).toBe(THREE.FloatType);
     expect(material.fragmentShader).toContain('1.0 - vUv.y');
-    expect(material.fragmentShader).toContain('if (mask < 0.5) discard');
+    expect(material.fragmentShader).toContain('if (mask < 0.004) discard');
   });
 
   it('sizes the plane to the shared grid bounds', () => {
