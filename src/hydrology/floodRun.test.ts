@@ -23,7 +23,7 @@ describe('saved flood runs', () => {
       id: 'x', name: 'X', start: '2026-08-28T00:00+08:00', frameMinutes: 30, frames: 5,
       rainfallMm: [2, 30], windKph: [10, 10], windDirDeg: [90, 90], tideM: [0, 0, 0, 0, 0], floodedKm2: [0, 0, 1, 2, 1],
       gauges: [{ id: 'a', name: 'A Bridge', lngLat: [0, 0], levelM: [1, 2, 3.1, 4.2, 3.5], reported: [] }],
-      barangays: [{ name: 'Santa Rita', buildings: 1000, inWater: [0, 0, 30, 200, 100] }], assumptions: [], sources: [],
+      barangays: [{ name: 'Santa Rita', floodCentre: null, buildings: 1000, inWater: [0, 0, 30, 200, 100] }], assumptions: [], sources: [],
     };
     expect(keyMoments(run).map((moment) => [moment.frame, moment.text])).toEqual([
       [2, 'Heavy rain starts, 30 mm in one hour'],

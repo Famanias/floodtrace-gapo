@@ -10,7 +10,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { loadReplayAssetsFromDisk } from '../src/data/assetsNode';
-import { lngLatToScene } from '../src/geo/projection';
+import { cellCenterScene } from '../src/geo/grid';
+import { lngLatToScene, sceneToLngLat } from '../src/geo/projection';
 import { buildCityModel, CITY_MODEL, gaugeReading, simulateCity } from '../src/hydrology/cityFlood';
 import { CELL_LAND, CELL_RIVER, CELL_WATER, encodeCells, encodeFrames, IN_WATER_M, type FloodRun } from '../src/hydrology/floodRun';
 
@@ -38,6 +39,9 @@ const STORMS: Record<string, StormPlan> = {
     hours: 44,
     assumptions: [PATTERN, 'Most of the rain is placed after midnight, because witnesses saw the water start to rise around 02:00.'],
   },
+  'pedring-2011': {
+    assumptions: ['The day\'s rain is recorded. How it fell hour by hour is estimated from weather model data.'],
+  },
   'carina-2024': {
     from: 60,
     hours: 48,
@@ -62,6 +66,11 @@ const BRIDGES: { id: string; name: string; lngLat: [number, number]; minAreaKm2:
 
 const bytes = async (path: string) => new Uint8Array(await readFile(path));
 const floats = async (path: string) => { const data = await bytes(path); return new Float32Array(data.slice().buffer); };
+const centreOf = ([x, z, weight]: number[]): [number, number] | null => {
+  if (weight === 0) return null;
+  const [lng, lat] = sceneToLngLat(x / weight, z / weight);
+  return [round(lng, 5), round(lat, 5)];
+};
 const round = (value: number, digits: number) => Number(value.toFixed(digits));
 
 const requested = process.argv.slice(2);
@@ -104,6 +113,8 @@ for (const id of ids) {
   const buildings = barangayNames.map(() => 0);
   barangayRaster.forEach((barangay, cell) => { if (barangay < buildings.length) buildings[barangay] += buildingCount[cell]; });
   const inWater: number[][] = barangayNames.map(() => []);
+  /** Building-weighted sum of x, z and the weight itself, over every frame. */
+  const centres = barangayNames.map(() => [0, 0, 0]);
   const tideM: number[] = [];
   const floodedKm2: number[] = [];
   const frames: Int16Array[] = [];
@@ -123,7 +134,13 @@ for (const id of ids) {
         if (kind[index] !== CELL_LAND) continue;
         if (depth >= FLOODED_M) flooded += 1;
         const barangay = barangayRaster[cells[index]];
-        if (depth >= IN_WATER_M && barangay < counts.length) counts[barangay] += buildingCount[cells[index]];
+        const standing = buildingCount[cells[index]];
+        if (depth < IN_WATER_M || barangay >= counts.length || standing === 0) continue;
+        counts[barangay] += standing;
+        const [x, z] = cellCenterScene(grid, Math.floor(cells[index] / grid.width), cells[index] % grid.width);
+        centres[barangay][0] += x * standing;
+        centres[barangay][1] += z * standing;
+        centres[barangay][2] += standing;
       }
       frames.push(frame);
       counts.forEach((count, barangay) => inWater[barangay].push(count));
@@ -147,7 +164,7 @@ for (const id of ids) {
         frame: (Date.parse(row[0]) - Date.parse(start)) / 60000 / frameMinutes, levelM: row[index + 1] as number,
       })),
     })),
-    barangays: barangayNames.map((name, index) => ({ name, buildings: buildings[index], inWater: inWater[index] })),
+    barangays: barangayNames.map((name, index) => ({ name, floodCentre: centreOf(centres[index]), buildings: buildings[index], inWater: inWater[index] })),
     assumptions: plan.assumptions,
     sources: event.sources.map(({ name, url }) => ({ name, url })),
   };

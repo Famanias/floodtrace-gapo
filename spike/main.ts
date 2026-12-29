@@ -3,6 +3,8 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { getOlongapoLocalTime } from '../src/geo/solar';
 import { installVisualCheck, summarizeFrameTimes, type FrameMetrics } from '../src/devtools/visualCheck';
 import { loadSpikeData } from './data';
+import { lngLatToScene } from '../src/geo/projection';
+import { viewToCamera, type ViewSpec } from '../src/geo/view';
 import { clampAboveTerrain, applyView } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
@@ -14,7 +16,8 @@ import { createRoads } from './roads';
 import { loadRoadLines, RoadIndex } from './roadNetwork';
 import { createRivers, riverSurface } from './rivers';
 import { settleTrees } from './settleTrees';
-import { createSea, createFloodPlane, updateSeaAtmosphere } from './water';
+import { createSea, updateSeaAtmosphere } from './water';
+import { installFlood, type FloodView } from './flood';
 import { createOverlays } from './overlays';
 import { LANDMARK_OSM_IDS, loadLandmarks, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
@@ -34,7 +37,8 @@ const IDLE_FRAME_MS = 1_000 / 15;
 // Accept a display tick that lands slightly early instead of waiting for the next one.
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
-const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'overlays'] as const;
+const FLIGHT_MS = 1_600;
+const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'overlays', 'flood'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function errorMessage(error: unknown): string {
@@ -120,7 +124,8 @@ async function start() {
   landmarks.name = 'landmarks';
   scene.add(landmarks);
   const landmarkNames = new LandmarkNames(document.body);
-  landmarkNames.visible = !capture || params.get('names') === '1';
+  const namesWanted = !capture || params.get('names') === '1';
+  landmarkNames.visible = namesWanted;
   let landmarkRuntime: Landmarks | undefined;
 
   const vegetation = buildVegetation([], new Float32Array());
@@ -141,20 +146,23 @@ async function start() {
   const rivers = createRivers(ground, data.water);
   scene.add(rivers);
   const riverMesh = riverSurface(rivers);
-
-  // Start at 0 m flood so Subic Bay & Olongapo are crystal clear; sea cells are masked out when raised.
-  const flood = createFloodPlane(0, seaBytes, data.grid);
-  scene.add(flood);
+  let stormShowing = false;
+  // While a storm shows, the flood draws the rivers itself, at the height the storm gives them.
+  const showRivers = () => {
+    rivers.visible = sea.visible && !stormShowing;
+  };
 
   let fogEnabled = true;
   let postEnabled = true;
   let aoEnabled = false;
+  let flood: FloodView | undefined;
 
   const syncAtmosphereConsumers = () => {
     updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
     if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     landmarkRuntime?.setNightFactor(atmosphere.state.lighting.nightFactor);
+    flood?.syncAtmosphere(atmosphere.state, fogEnabled);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
   syncAtmosphereConsumers();
@@ -168,6 +176,7 @@ async function start() {
     vegetation: 'loading',
     roads: 'loading',
     overlays: 'loading',
+    flood: 'loading',
   };
   let lastActivityMs = performance.now();
   const noteActivity = () => {
@@ -249,6 +258,28 @@ async function start() {
     await idle();
   };
 
+  // A smooth move to a new view, stopped as soon as the person takes over.
+  let flight: { startMs: number; from: THREE.Vector3; fromTarget: THREE.Vector3; to: THREE.Vector3; toTarget: THREE.Vector3 } | undefined;
+  const flyTo = (view: ViewSpec) => {
+    const [x, , z] = lngLatToScene(view.target);
+    const pose = viewToCamera(view, sample(x, z));
+    flight = {
+      startMs: performance.now(), from: camera.position.clone(), fromTarget: controls.target.clone(),
+      to: new THREE.Vector3(...pose.position), toTarget: new THREE.Vector3(...pose.target),
+    };
+    noteActivity();
+  };
+  const continueFlight = () => {
+    if (!flight) return;
+    const share = Math.min(1, (performance.now() - flight.startMs) / FLIGHT_MS);
+    const eased = share * share * (3 - 2 * share);
+    camera.position.lerpVectors(flight.from, flight.to, eased);
+    controls.target.lerpVectors(flight.fromTarget, flight.toTarget, eased);
+    noteActivity();
+    if (share >= 1) flight = undefined;
+  };
+  controls.addEventListener('start', () => { flight = undefined; });
+
   // Start on a dramatic oblique overview of Olongapo & Subic Bay
   const startPose = applyView(camera, VIEWS.oblique, sample(0, 0));
   target.set(...startPose);
@@ -259,7 +290,7 @@ async function start() {
   const loading = document.getElementById('loading');
   if (loading) loading.remove();
 
-  installHud({
+  const hud = installHud({
     renderer,
     camera,
     target: controls.target,
@@ -274,7 +305,6 @@ async function start() {
     vegetation: vegetation.group,
     roads,
     overlays,
-    flood,
     postProcessingEnabled: Boolean(post),
     aoEnabled,
     initialHours,
@@ -286,9 +316,10 @@ async function start() {
       atmosphere.setFogEnabled(enabled);
       updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
       if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
+      flood?.syncAtmosphere(atmosphere.state, fogEnabled);
     },
     onLayerToggle: () => {
-      rivers.visible = sea.visible;
+      showRivers();
       requestShadowUpdate();
     },
     onShadows: (enabled) => {
@@ -318,6 +349,42 @@ async function start() {
       void setView(viewName);
     },
   });
+
+  const stormParam = params.get('storm');
+  const stormHour = Number(params.get('stormHour') ?? Number.NaN);
+  flood = installFlood({
+    scene,
+    camera,
+    ground,
+    seaMask: seaBytes,
+    sea,
+    setStorm: (sky) => {
+      atmosphere.setStorm(sky);
+      syncAtmosphereConsumers();
+    },
+    setClock: (hours, dayOfYear) => {
+      useLiveTime = false;
+      hud?.setClock(hours);
+      atmosphere.setTime(hours, dayOfYear);
+      syncAtmosphereConsumers();
+    },
+    goTo: flyTo,
+    noteActivity,
+    onActive: (active) => {
+      stormShowing = active;
+      landmarkNames.visible = !active && namesWanted;
+      showRivers();
+    },
+    keepClock: Number.isFinite(parsedHour) || capture,
+    open: {
+      storm: stormParam ?? undefined,
+      hour: Number.isFinite(stormHour) ? stormHour : undefined,
+      depthColours: params.get('depth') === '1',
+    },
+  });
+  flood.syncAtmosphere(atmosphere.state, fogEnabled);
+  const floodReady = flood.ready;
+  loadLayer('flood', () => floodReady, noteActivity);
 
   // Load vegetation, batched buildings, roads, and overlays independently
   loadLayer(
@@ -416,6 +483,7 @@ async function start() {
       syncAtmosphereConsumers();
     }
 
+    continueFlight();
     controls.update();
     updateVegetation();
     requestShadowUpdateForTrees();
@@ -433,6 +501,7 @@ async function start() {
 
     const dist = camera.position.distanceTo(controls.target);
     atmosphere.updateForCamera(controls.target, dist);
+    flood?.update(now);
 
     renderer.info.reset();
     if (post && postEnabled) {
@@ -468,6 +537,7 @@ async function start() {
     },
   };
   installVisualCheck(api);
+  if (import.meta.env.DEV) Object.assign(window, { __goTo: flyTo });
 
   addEventListener('resize', () => {
     noteActivity(); // resizing clears the canvas, so draw again on the next tick

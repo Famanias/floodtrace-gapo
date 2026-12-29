@@ -44,8 +44,18 @@
         letter-spacing: 0.08em;
         color: #f3c08b;
         margin-bottom: 4px;
+        font: inherit;
         font-weight: 600;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
       }
+      .hud-title::after { content: ' ▾'; }
+      #hud.folded { width: auto; padding: 9px 13px; }
+      #hud.folded .hud-title { margin: 0; }
+      #hud.folded .hud-title::after { content: ' ▸'; }
+      #hud.folded > :not(.hud-title) { display: none; }
       .hud-time-row {
         display: flex;
         align-items: center;

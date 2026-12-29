@@ -19,6 +19,8 @@ export interface FloodGauge {
 
 export interface FloodBarangay {
   name: string;
+  /** Middle of the buildings that flood in this run, or null when none do. */
+  floodCentre: [number, number] | null;
   buildings: number;
   /** Mapped buildings standing in at least IN_WATER_M of water, one per frame. */
   inWater: number[];
