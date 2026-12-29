@@ -2,7 +2,7 @@
   "version": 1,
   "buildings": 58081,
   "records": 58082,
-  "byteLength": 2691282,
+  "byteLength": 2689730,
   "kinds": [
     "other",
     "house",
@@ -25,35 +25,35 @@
     "points": {
       "offset": 0,
       "type": "f4",
-      "length": 498574
+      "length": 498186
     },
     "id": {
-      "offset": 1994296,
+      "offset": 1992744,
       "type": "u4",
       "length": 58082
     },
     "heightCm": {
-      "offset": 2226624,
+      "offset": 2225072,
       "type": "u2",
       "length": 58082
     },
     "ringLength": {
-      "offset": 2342788,
+      "offset": 2341236,
       "type": "u2",
       "length": 58083
     },
     "ringCount": {
-      "offset": 2458954,
+      "offset": 2457402,
       "type": "u2",
       "length": 58082
     },
     "kind": {
-      "offset": 2575118,
+      "offset": 2573566,
       "type": "u1",
       "length": 58082
     },
     "heightSource": {
-      "offset": 2633200,
+      "offset": 2631648,
       "type": "u1",
       "length": 58082
     }
