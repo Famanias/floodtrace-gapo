@@ -134,17 +134,34 @@ export function installAtmosphere(
   const lastTarget = new THREE.Vector3(0, 0, 0);
   let lastDistance = cameraDistanceM;
 
+  // What the current shadow map was drawn for. NaN never matches, so the first sync always draws.
+  let shadowExtent = Number.NaN;
+  const shadowTarget = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
+  const shadowKeyDirection = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
+
   const syncShadowCamera = (target: THREE.Vector3, distanceM: number) => {
     lastTarget.copy(target);
     lastDistance = distanceM;
-    const extent = Math.min(4500, Math.max(180, shadowExtentForDistance(distanceM) * 0.75));
+    const wantedExtent = Math.min(4500, Math.max(180, shadowExtentForDistance(distanceM) * 0.75));
+    // Ignore sub-0.1% changes so rounding noise while orbiting does not redraw the shadow map.
+    const extent = Math.abs(wantedExtent - shadowExtent) <= shadowExtent * 0.001 ? shadowExtent : wantedExtent;
     const texelSize = (extent * 2) / SHADOW_MAP_SIZE;
     const snappedX = Math.round(target.x / texelSize) * texelSize;
     const snappedZ = Math.round(target.z / texelSize) * texelSize;
+    const [kx, ky, kz] = state.lighting.keyLightDirection;
+    if (
+      extent === shadowExtent &&
+      shadowTarget.x === snappedX && shadowTarget.y === target.y && shadowTarget.z === snappedZ &&
+      shadowKeyDirection.x === kx && shadowKeyDirection.y === ky && shadowKeyDirection.z === kz
+    ) {
+      return;
+    }
+    shadowExtent = extent;
+    shadowTarget.set(snappedX, target.y, snappedZ);
+    shadowKeyDirection.set(kx, ky, kz);
+
     sun.target.position.set(snappedX, target.y, snappedZ);
     sun.target.updateMatrixWorld();
-
-    const [kx, ky, kz] = state.lighting.keyLightDirection;
     sun.position.set(
       snappedX + kx * SUN_DISTANCE_M,
       target.y + Math.max(0.08, ky) * SUN_DISTANCE_M,
@@ -155,6 +172,7 @@ export function installAtmosphere(
     sun.shadow.camera.top = extent;
     sun.shadow.camera.bottom = -extent;
     sun.shadow.camera.updateProjectionMatrix();
+    if (renderer) renderer.shadowMap.needsUpdate = true;
   };
 
   const refreshEnvironment = (hours: number) => {

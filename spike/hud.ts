@@ -19,6 +19,7 @@ export interface HudOptions {
   flood: THREE.Mesh;
   onFog: (enabled: boolean) => void;
   onOrtho?: (enabled: boolean) => void;
+  onLayerToggle?: () => void;
   onShadows?: (enabled: boolean) => void;
   onPostProcessing?: (enabled: boolean) => void;
   onAo?: (enabled: boolean) => void;
@@ -111,7 +112,10 @@ export function installHud(options: HudOptions): void {
     el.querySelector(`[data-toggle="${t.name}"]`)?.addEventListener('change', (event) => {
       const checked = (event.target as HTMLInputElement).checked;
       const object = targetFor(t.name);
-      if (object) object.visible = checked;
+      if (object) {
+        object.visible = checked;
+        options.onLayerToggle?.();
+      }
       if (t.name === 'fog') options.onFog(checked);
       if (t.name === 'ortho') options.onOrtho?.(checked);
       if (t.name === 'shadows') options.onShadows?.(checked);

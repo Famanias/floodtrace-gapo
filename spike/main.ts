@@ -54,6 +54,13 @@ async function start() {
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Redraw shadows only on request. Anything that moves, adds, or hides a shadow caster must call this;
+  // sun and shadow-area changes are requested in atmosphere.ts.
+  renderer.shadowMap.autoUpdate = false;
+  const requestShadowUpdate = () => {
+    renderer.shadowMap.needsUpdate = true;
+  };
+  renderer.domElement.addEventListener('webglcontextrestored', requestShadowUpdate);
   renderer.info.autoReset = false;
   // Cap pixelRatio to 1 to keep fill-rate light and prevent GPU spikes on high-DPI displays.
   renderer.setPixelRatio(1);
@@ -134,6 +141,7 @@ async function start() {
       .then(loader)
       .then((value) => {
         apply(value);
+        requestShadowUpdate();
         layerStatus[name] = 'loaded';
       })
       .catch((error: unknown) => {
@@ -223,9 +231,11 @@ async function start() {
       setTerrainOrthoEnabled(terrain, enabled);
       setBuildingsOrthoEnabled(buildings, enabled);
     },
+    onLayerToggle: requestShadowUpdate,
     onShadows: (enabled) => {
       renderer.shadowMap.enabled = enabled;
       atmosphere.setShadowsEnabled(enabled);
+      requestShadowUpdate();
     },
     onPostProcessing: (enabled) => {
       postEnabled = enabled && Boolean(post);
@@ -293,6 +303,19 @@ async function start() {
     return visible;
   };
 
+  // Tree shadows follow the instance counts, which change with distance, frustum culling, and the cap.
+  const shadowTreeCounts: number[] = [];
+  const requestShadowUpdateForTrees = () => {
+    if (!vegetation.group.visible) return;
+    let changed = false;
+    vegetationRuntime.meshes.forEach((mesh, index) => {
+      if (!mesh.castShadow || shadowTreeCounts[index] === mesh.count) return;
+      shadowTreeCounts[index] = mesh.count;
+      changed = true;
+    });
+    if (changed) requestShadowUpdate();
+  };
+
   let lastLiveSyncMs = performance.now();
   const render = (now: number) => {
     const dt = now - previous;
@@ -314,6 +337,7 @@ async function start() {
 
     controls.update();
     updateVegetation();
+    requestShadowUpdateForTrees();
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
     if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0003;
