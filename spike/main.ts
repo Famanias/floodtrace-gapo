@@ -123,8 +123,11 @@ async function start() {
   const queryHour = params.get('hour');
   const parsedHour = queryHour !== null ? Number(queryHour) : Number.NaN;
   const liveClock = getOlongapoLocalTime();
-  let useLiveTime = !Number.isFinite(parsedHour) && !capture;
-  const initialHours = Number.isFinite(parsedHour) ? parsedHour : capture ? 16.5 : liveClock.hours;
+  // The copy for the web opens in afternoon light when it is night in Olongapo, so that a first look shows the city.
+  const nightNow = liveClock.hours < 6 || liveClock.hours > 17.5;
+  const showDaylight = import.meta.env.VITE_DATA_PACKED === '1' && nightNow;
+  let useLiveTime = !Number.isFinite(parsedHour) && !capture && !showDaylight;
+  const initialHours = Number.isFinite(parsedHour) ? parsedHour : capture ? 16.5 : showDaylight ? 16 : liveClock.hours;
 
   const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear, quality.shadowMapSize);
 

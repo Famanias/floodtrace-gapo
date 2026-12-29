@@ -22,8 +22,9 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
 function write(path: string, bytes: Uint8Array, extra: Partial<PackedFile> = {}): void {
-  const file = `${path.replace(/[/.]/g, '-')}.bin`;
-  const packed = extra.raw ? bytes : gzipSync(bytes, { level: 9 });
+  const file = `${path.replace(/[/.]/g, '-')}.txt`;
+  // As text, because some hosts for small pages refuse to serve binary files.
+  const packed = Buffer.from(extra.raw ? bytes : gzipSync(bytes, { level: 9 })).toString('base64');
   writeFileSync(`${OUT}/${file}`, packed);
   index[path] = { file, bytes: packed.length, ...extra };
 }

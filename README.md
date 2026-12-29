@@ -46,7 +46,7 @@ Then open <http://localhost:5173/spike/index.html>. If the terminal shows a diff
 npm run build:web
 ```
 
-This writes a small site to `dist/web` (about 12 MB), with the data packed and every address relative. It needs a web server that can send plain files, and a browser from 2023 or newer. On a phone it draws simpler buildings, fewer trees and softer shadows, and lowers the resolution if frames come slowly.
+This writes a small site to `dist/web` (about 15 MB), with the data packed and every address relative. It needs a web server that can send plain files, and a browser from 2023 or newer. On a phone it draws simpler buildings, fewer trees and softer shadows, and lowers the resolution if frames come slowly. When it is night in Olongapo, this copy opens in afternoon light instead of the current time.
 
 ![Olongapo City from above, with the river running past dense blocks of buildings](docs/images/city.jpg)
 
