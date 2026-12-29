@@ -26,7 +26,10 @@ const MIN_DEPTH_CM = 3;
 const RUNOFF_DEPTH_CM = 25;
 const RUNOFF_SLOPE = 0.04;
 const LAND_MARGIN_RINGS = 3;
-const SEA_MARGIN_RINGS = 14;
+/** Muddy water hugs the shore, and reaches much farther out from the mouths of rivers and canals. */
+const SHORE_PLUME_RINGS = 7;
+const MOUTH_PLUME_RINGS = 42;
+const SHORE_STRENGTH = 0.55;
 /** Row and column steps. East, south and south-east (0, 2 and 4) make the mesh triangles. */
 const NEIGHBOUR_STEPS: readonly (readonly [number, number])[] = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 /** Typical depth of a river that is level with its banks, used only to give the drawn current a speed. */
@@ -38,27 +41,41 @@ export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: Array
   const { width, height } = grid;
   const vertexOf = new Int32Array(width * height).fill(-1);
   const vertices = Array.from(cells.cell);
-  const ringOf = vertices.map(() => 0);
   vertices.forEach((cell, vertex) => { vertexOf[cell] = vertex; });
-  let ringStart = 0;
-  for (let ring = 1; ring <= SEA_MARGIN_RINGS; ring += 1) {
-    const ringEnd = vertices.length;
-    for (let vertex = ringStart; vertex < ringEnd; vertex += 1) {
-      const row = Math.floor(vertices[vertex] / width);
-      const col = vertices[vertex] % width;
-      for (const [dr, dc] of NEIGHBOUR_STEPS) {
-        const r = row + dr;
-        const c = col + dc;
-        const cell = r * width + c;
-        if (r < 0 || r >= height || c < 0 || c >= width || vertexOf[cell] >= 0) continue;
-        if (ring > LAND_MARGIN_RINGS && !seaMask?.[cell]) continue;
-        vertexOf[cell] = vertices.length;
-        vertices.push(cell);
-        ringOf.push(ring);
+  /** How muddy the sea is at each margin vertex, 1 at a river mouth. */
+  const mud = new Map<number, number>();
+  const spread = (from: number[], rings: number, allowed: (cell: number) => boolean, reached?: (cell: number, ring: number) => void) => {
+    const visited = new Set(from);
+    let edge = from;
+    for (let ring = 1; ring <= rings; ring += 1) {
+      const next: number[] = [];
+      for (const cell of edge) {
+        const row = Math.floor(cell / width);
+        const col = cell % width;
+        for (const [dr, dc] of NEIGHBOUR_STEPS) {
+          const r = row + dr;
+          const c = col + dc;
+          const other = r * width + c;
+          if (r < 0 || r >= height || c < 0 || c >= width || visited.has(other) || !allowed(other)) continue;
+          visited.add(other);
+          next.push(other);
+          reached?.(other, ring);
+          if (vertexOf[other] >= 0) continue;
+          vertexOf[other] = vertices.length;
+          vertices.push(other);
+        }
       }
+      edge = next;
     }
-    ringStart = ringEnd;
-  }
+  };
+  const isSea = (cell: number) => Boolean(seaMask?.[cell]);
+  const thicken = (rings: number, strongest: number, power: number) => (cell: number, ring: number) => {
+    mud.set(cell, Math.max(mud.get(cell) ?? 0, strongest * (1 - ring / (rings + 1)) ** power));
+  };
+  const own = Array.from(cells.cell);
+  spread(own, LAND_MARGIN_RINGS, (cell) => vertexOf[cell] < 0);
+  spread(own, SHORE_PLUME_RINGS, isSea, thicken(SHORE_PLUME_RINGS, SHORE_STRENGTH, 1.3));
+  spread(own.filter((_, vertex) => cells.kind[vertex] !== CELL_LAND), MOUTH_PLUME_RINGS, isSea, thicken(MOUTH_PLUME_RINGS, 1, 1.6));
 
   const count = vertices.length;
   const xz = new Float32Array(count * 2);
@@ -73,10 +90,10 @@ export function buildWaterMesh(cells: FloodCells, grid: GridInfo, heights: Array
     const [x, z] = cellCenterScene(grid, row, col);
     xz[vertex * 2] = x;
     xz[vertex * 2 + 1] = z;
-    ground[vertex] = ringOf[vertex] === 0 ? cells.ground[vertex] : heights[cell];
-    if (ringOf[vertex] > 0 && seaMask?.[cell]) {
+    ground[vertex] = vertex < cells.cell.length ? cells.ground[vertex] : heights[cell];
+    if (vertex >= cells.cell.length && isSea(cell)) {
       sea[vertex] = 1;
-      strength[vertex] = (1 - ringOf[vertex] / SEA_MARGIN_RINGS) ** 1.5;
+      strength[vertex] = mud.get(cell) ?? 0;
     }
     NEIGHBOUR_STEPS.forEach(([dr, dc], step) => {
       const r = row + dr;

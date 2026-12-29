@@ -9,7 +9,7 @@ The 3D demo plays floods that were calculated ahead of time by `npm run simulate
 1. **Rain.** `pipeline/storms.toml` lists six storms with their recorded rain totals. ERA5 weather model data gives the hour-by-hour pattern, which the pipeline scales so that each recorded period adds up to its total.
 2. **Hills.** Rain on the hills becomes runoff with the SCS curve-number method, `R = (P − Ia)² / (P − Ia + S)` with `S = 25400 / CN − 254`. Two storage tanks in a row delay it, and larger rivers respond more slowly. Storms in the monsoon start on wet ground.
 3. **City.** Below 25 m, water moves between 30 m squares every few seconds. The method is the local inertial form of the shallow water equations (Bates and others, 2010), with rivers narrower than a square handled as channels inside it (Neal and others, 2012). The code is in `src/hydrology/overland.ts` and `src/hydrology/cityFlood.ts`.
-4. **Drains and sea.** Street drains remove up to 15 mm an hour. The tide, calculated from its known cycles, sets the water level at the coast and holds the rivers back when it is high.
+4. **Drains and sea.** Street drains remove up to 15 mm an hour. The canal between the city and the Freeport is open to the bay. The tide, calculated from its known cycles, sets the water level at the coast and holds the rivers back when it is high.
 
 Each run checks that no water is created or lost.
 
@@ -53,9 +53,19 @@ The model has the right order of events and is close when the rivers spill. It r
 
 ### Which barangays flood
 
-- **Santa Rita floods worst in every storm**, as residents and reports say. In the larger storms 58 to 65 % of its mapped buildings stand in at least 30 cm of water.
-- **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 14 and leaves New Cabalan dry. It misses Asinan and Pag-asa. Santa Rita was reported under more than 10 feet of water in places, and the model reaches 4.6 m there.
+- **Santa Rita has by far the most buildings in water in every storm**, in line with the reports. In the larger storms 58 to 65 % of its mapped buildings stand in at least 30 cm of water.
+- **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 14 and leaves New Cabalan dry apart from 4 buildings. It misses Asinan and Pag-asa.
 - **Typhoon Pedring, September 2011.** This storm was not used to choose any setting. The city plan names seven flooded barangays: Banicain, East Bajac-bajac, New Kalalake, Kalaklan, Mabayuan, New Ilalim and Santa Rita. The model puts water in all seven, but only a little in Banicain and Kalaklan. It also floods places the plan does not name, above all West Bajac-bajac and East Tapinac.
+
+### How deep it gets
+
+Depths are at mapped buildings that stand in at least 30 cm of water, at their deepest moment.
+
+| Storm | Place | Reported | Model |
+|---|---|---|---|
+| September 2013 | Santa Rita | More than 10 feet (3 m) in places | Half above 1.1 m, deepest 4.5 m |
+| September 2013 | Public market, East Bajac-bajac | More than 5 feet (1.5 m) | Deepest 1.2 m in the barangay |
+| 28 August 2026 | Santa Rita | Waist-deep, and neck-deep in one home | Half above 0.7 m, deepest 4.0 m |
 
 ## Known gaps
 
@@ -65,6 +75,7 @@ The model has the right order of events and is close when the rivers spill. It r
 - **September 2013 has one extra assumption.** Most of the first day's rain is placed after midnight, because witnesses saw the water rise at about 02:00.
 - **The same rain falls everywhere.** Real cloudbursts are patchy.
 - **River widths and depths are estimates**, and flood walls, pumping stations and culverts are not included.
+- **Old Cabalan includes the Freeport.** The official boundary data puts the Subic Bay Freeport in Old Cabalan, so most of its buildings in water are Freeport warehouses.
 - "Buildings in water" counts mapped buildings whose 30 m square has at least 30 cm of water. It is not a count of damaged homes.
 
 ## The older stage calculation
