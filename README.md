@@ -105,7 +105,8 @@ Each source has its own terms:
 Some of what the 3D view shows is estimated and is not survey data:
 
 - The ground near the city is interpolated from 30 m elevation data to 3.75 m, so the extra smoothness is not extra measured detail. Bumps left by rooftops are removed by a calculation.
-- River widths, depths, banks and low-water levels are estimates. So are road widths, slopes, lane paint and the shape of bridges.
+- River widths, depths, banks and low-water levels are estimates. So are road widths, slopes, corners, lane paint and the shape of bridges.
+- Crossings, signs, power poles, wires, street lamps and vehicles are placed by code where they are plausible. They do not show what stands there in real life.
 - Sea-floor depth is made up.
 - Nearly all building heights are estimates, and the code invents roof shapes, colors and windows.
 
