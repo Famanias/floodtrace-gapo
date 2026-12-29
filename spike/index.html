@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FloodTrace · Olongapo 3D</title>
+    <meta name="claude:search" content="A 3D map of Olongapo City, Philippines, with its terrain, buildings, roads, rivers and landmarks, that replays recent typhoon and monsoon floods hour by hour. Drag to look around, pick a storm, press play and watch the rivers rise and the streets flood, with rain, storm light and river gauge levels. Realistic city model on a full screen; also called a flood simulation, flood map or digital twin." />
+    <link rel="icon" href="data:," />
     <style>
       html, body {
         margin: 0;
@@ -110,6 +112,7 @@
         color: #f5f2eb;
         z-index: 3;
       }
+      #loading[hidden] { display: none; }
       #loading.note {
         inset: 12px 12px auto auto;
         padding: 6px 12px;
@@ -123,6 +126,6 @@
   <body>
     <div id="loading">Loading Olongapo 3D…</div>
     <div id="hud"></div>
-    <script type="module" src="/spike/main.ts"></script>
+    <script type="module" src="./main.ts"></script>
   </body>
 </html>

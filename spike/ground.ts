@@ -33,6 +33,13 @@ interface GroundUniforms {
 
 const ANISOTROPY = 4;
 
+/**
+ * The drawn depth of the ground and the sea, pushed back by two pixels. Roads lie centimetres above the ground, so from
+ * far away the two would flicker. Pushing the ground back, and not pulling roads forward, also keeps flood water on top
+ * of the roads.
+ */
+export const BEHIND_ROADS = { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 } as const;
+
 function dataTexture(data: Uint8Array, width: number, height: number, format: THREE.PixelFormat = THREE.RGBAFormat): THREE.DataTexture {
   const texture = new THREE.DataTexture(data, width, height, format, THREE.UnsignedByteType);
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -287,7 +294,7 @@ export function createGroundMaterial(
     uHasChannel: { value: 0 },
   };
 
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, ...BEHIND_ROADS });
   material.name = 'ground';
   material.userData.groundUniforms = uniforms;
   material.onBeforeCompile = (shader) => {

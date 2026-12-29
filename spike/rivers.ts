@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Ground } from '../src/geo/ground';
 import { CITY_WATER_STRIDE, citySampleScene } from '../src/geo/ground';
+import { BEHIND_ROADS } from './ground';
 
 const TILE_SAMPLES = 256;
 
@@ -169,8 +170,8 @@ export function createRivers(ground: Ground, water?: Float32Array): THREE.Group 
     transparent: true,
     // Win against the sea plane, which lies a few centimetres lower around the mouth.
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -4,
+    polygonOffsetFactor: BEHIND_ROADS.polygonOffsetFactor - 1,
+    polygonOffsetUnits: BEHIND_ROADS.polygonOffsetUnits - 4,
     uniforms: {
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.5).normalize() },

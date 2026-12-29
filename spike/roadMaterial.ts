@@ -91,9 +91,6 @@ export function createRoadMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     roughness: 0.9,
     metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
   });
   material.name = 'roads';
   material.onBeforeCompile = (shader) => {

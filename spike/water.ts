@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GridInfo } from '../src/geo/grid';
 import type { AtmosphereState } from './atmosphere';
+import { BEHIND_ROADS } from './ground';
 
 const SEA_VERTEX_SHADER = `
   varying vec2 vUv;
@@ -159,6 +160,7 @@ export function createSea(
 
   const material = new THREE.ShaderMaterial({
     transparent: true,
+    ...BEHIND_ROADS,
     uniforms: {
       uMask: { value: maskTexture },
       uHeight: { value: heightTexture },

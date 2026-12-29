@@ -27,7 +27,8 @@ const VERTEX_SHADER = `
     vWorld = vec3(position.x, mix(aLevelA, aLevelB, uMix), position.z);
     vFlow = mix(aFlowA, aFlowB, uMix);
     vStrength = aStrength;
-    vec4 view = viewMatrix * vec4(vWorld, 1.0);
+    // Road surfaces are modelled up to 24 cm above the ground, so draw the water that much higher or streets look dry.
+    vec4 view = viewMatrix * vec4(vWorld.x, vWorld.y + 0.24, vWorld.z, 1.0);
     // Distant ground is drawn with fewer triangles, so pull the water slightly forward along the line of sight.
     view.xyz *= 1.0 - min(0.0006, 1.5 / max(1.0, -view.z));
     gl_Position = projectionMatrix * view;

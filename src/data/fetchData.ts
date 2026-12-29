@@ -4,9 +4,9 @@
  * `npm run build:web` packs these files small enough for a phone (scripts/pack-web-data.ts). That build unpacks them
  * here, so callers always see the original bytes.
  */
-const env = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
-const BASE = env.VITE_DATA_BASE ?? '/data/';
-const PACKED = env.VITE_DATA_PACKED === '1';
+// Scripts run by tsx have no import.meta.env.
+const BASE: string = import.meta.env?.VITE_DATA_BASE ?? '/data/';
+const PACKED = import.meta.env?.VITE_DATA_PACKED === '1';
 
 export interface PackedFile {
   /** Name inside the packed folder. */
@@ -64,6 +64,20 @@ function predict(values: Uint16Array, i: number, width: number): number {
   return west && north ? west + north - values[i - width - 1]! : west || north;
 }
 
+/** Turns base64 text into bytes as it arrives. */
+export function decodeBase64(): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> {
+  const decoder = new TextDecoder();
+  let rest = '';
+  return new TransformStream({
+    transform(chunk, controller) {
+      const text = rest + decoder.decode(chunk, { stream: true });
+      const whole = text.length - (text.length % 4);
+      rest = text.slice(whole);
+      if (whole > 0) controller.enqueue(Uint8Array.from(atob(text.slice(0, whole)), (letter) => letter.charCodeAt(0)));
+    },
+  });
+}
+
 let index: Promise<PackIndex> | undefined;
 function loadIndex(): Promise<PackIndex> {
   index ??= fetch(`${BASE}index.json`).then((response) => {
@@ -89,8 +103,9 @@ async function fetchPacked(path: string): Promise<Response> {
       },
     }),
   );
-  if (entry.raw) return new Response(counted);
-  const plain = new Response(counted.pipeThrough(new DecompressionStream('gzip')));
+  const bytes = counted.pipeThrough(decodeBase64());
+  if (entry.raw) return new Response(bytes);
+  const plain = new Response(bytes.pipeThrough(new DecompressionStream('gzip')));
   if (!entry.heights) return plain;
   const { width, as, scale, offset } = entry.heights;
   const steps = unpackHeights(new Uint8Array(await plain.arrayBuffer()), width);

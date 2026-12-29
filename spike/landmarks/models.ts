@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ear, elderHead } from './head';
+import { apoBust, tinted, warrior } from './head';
 import { circle, clipRing, FOUNDATION_M, hash, insetRing, ModelBuilder, rect, type Bounds, type Point } from './kit';
 
 export type LandmarkId =
@@ -23,6 +23,7 @@ const TRIM_RED = '#b3261e';
 const CONCRETE = '#bdb7aa';
 const FLAT_ROOF = '#a9a69d';
 const OSM = 'OpenStreetMap';
+const PHOTO = 'Wikimedia Commons';
 const HEIGHTS = 'Google Open Buildings 2.5D Temporal (2023)';
 
 function lantern(m: ModelBuilder, y: number, radius: number, glassH: number, dome: string, frame: string, sides: number): number {
@@ -40,6 +41,22 @@ function lantern(m: ModelBuilder, y: number, radius: number, glassH: number, dom
 function tree(m: ModelBuilder, u: number, v: number, height: number): void {
   m.turned('wall', '#6b5a45', [[0.16, 0], [0.12, height * 0.5]], 6, u, v);
   m.turned('wall', '#4f7a3c', [[0.1, height * 0.4], [height * 0.24, height * 0.55], [height * 0.26, height * 0.75], [0, height]], 8, u, v);
+}
+
+/** A row of leafy clumps along an arc, in degrees. */
+function hedge(m: ModelBuilder, radius: number, from: number, to: number, y: number, size: number): void {
+  const step = (size * 1.05 * 180) / (Math.PI * radius);
+  for (let angle = from; angle <= to; angle += step) {
+    const pick = hash(angle, radius);
+    const r = size * (0.8 + pick * 0.45);
+    const clump = new THREE.IcosahedronGeometry(r, 1).rotateY(pick * 6).scale(1, 0.95, 1);
+    const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+    m.mesh('wall', tinted(clump.translate(cos * radius, y + r * 0.55, -sin * radius), ['#41702f', '#4f8237', '#35622b'][Math.floor(pick * 3)]!));
+  }
+}
+
+function hedgeClump(m: ModelBuilder, u: number, v: number, y: number, size: number): void {
+  m.mesh('wall', tinted(new THREE.IcosahedronGeometry(size * (0.8 + hash(u, v) * 0.5), 1).translate(u, y, -v), '#4f8237'));
 }
 
 /** Machinery on a flat roof. */
@@ -80,33 +97,35 @@ function massing(m: ModelBuilder, outline: Point[], parts: MallPart[], band: str
 export const MODELS: Record<LandmarkId, LandmarkModel> = {
   'ulo-ng-apo': {
     name: 'Ulo ng Apo',
-    height: 10.4,
-    source: `Position and island size: the "Apo Rotonda" roundabout in ${OSM}. Subject (the head of the elder): the city's founding legend.`,
-    guessed: 'Height, face, colours, plinth and the direction it looks. No measured description or usable photo was found.',
+    height: 8.6,
+    source: `Position and island size: the "Apo Rotonda" roundabout in ${OSM}. Shape and colours: photos from 2025 and earlier on ${PHOTO}.`,
+    guessed: 'The direction it looks, and the back of the statues. Heights are estimated from a photo.',
     build: (m) => {
-      const kerb = circle(6.6, 32);
-      kerb.forEach((a, i) => {
-        const b = kerb[(i + 1) % kerb.length]!;
-        const inner = insetRing(kerb, 0.45);
-        const [c, d] = [inner[(i + 1) % kerb.length]!, inner[i]!];
-        m.block([a, b, c, d], -FOUNDATION_M, 0.35, i % 2 ? '#e9e4d6' : '#2f3133');
-      });
-      m.cap('wall', '#5f8a45', insetRing(kerb, 0.45), 0.3);
-      m.turned('wall', '#3f6b34', [[5.7, 0.3], [5.75, 0.95], [5.5, 1.1], [4.9, 1.1], [4.75, 0.3]], 32);
-      for (const [radius, y0, y1] of [[4.3, 0, 0.65], [3.7, 0.65, 1.25], [3.1, 1.25, 1.85]] as const) m.block(circle(radius, 8, 0, 0, Math.PI / 8), y0, y1, '#cfc7b4', '#ddd6c5');
-      m.turned('stone', '#b9ab92', [[2.35, 1.85], [2.15, 4.7]], 8, 0, 0, Math.PI / 8);
-      m.block(circle(2.55, 8, 0, 0, Math.PI / 8), 4.7, 5.05, '#ddd6c5');
-      const turn = (225 * Math.PI) / 180; // Looks south-west, at traffic coming up Rizal Avenue.
-      const place = (geometry: THREE.BufferGeometry, u: number, y: number, v: number) =>
-        m.mesh('roof', geometry.translate(u, y, -v).rotateY(turn).translate(0, 5.05, 0));
-      const height = 4.7;
-      const neck = new THREE.CylinderGeometry(1.05, 1.5, 1.3, 40, 1);
-      const { r, g, b } = new THREE.Color('#74492c');
-      neck.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: neck.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
-      place(neck, -0.25, 0.62, 0);
-      place(elderHead(height, '#8a5a36', '#4a3426'), 0, 0.55, 0);
-      place(ear(1.15, 1, '#7d5031'), -0.12, 0.55 + height * 0.48, -height * 0.365);
-      place(ear(1.15, -1, '#7d5031'), -0.12, 0.55 + height * 0.48, height * 0.365);
+      const ring = 48;
+      m.block(circle(6.6, ring), -FOUNDATION_M, 0.16, '#d9a63a');
+      m.turned('wall', '#4d8a3c', [[6.45, 0.16], [6.35, 0.34]], ring);
+      m.turned('wall', '#8cc152', [[6.35, 0.34], [6.1, 0.5], [5.35, 1.3]], ring);
+      m.block(circle(5.35, ring), 1.3, 1.42, '#e4e6df', '#5b4a37');
+      m.railing(circle(5.15, 24), 1.42, 0.95, '#eceee9');
+      // Dark granite plinth with a red line, under a wide pale disc.
+      m.turned('roof', '#454b52', [[2.75, 1.3], [2.33, 3.7]], 16);
+      m.turned('roof', '#7a3a30', [[2.35, 3.7], [2.31, 3.88]], 16);
+      m.turned('roof', '#454b52', [[2.31, 3.88], [2.16, 4.75]], 16);
+      m.turned('roof', '#a9aba8', [[2.16, 4.75], [2.95, 5.12]], ring);
+      m.turned('roof', '#dcdcd6', [[2.95, 5.12], [3, 5.24], [2.5, 5.5], [0, 5.5]], ring);
+      const turn = 225; // Looks south-west, at traffic coming up Rizal Avenue.
+      const place = (parts: THREE.BufferGeometry[], angle: number, radius: number, y: number) => {
+        const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+        for (const part of parts) m.mesh('roof', part.rotateY((angle * Math.PI) / 180).translate(cos * radius, y, -sin * radius));
+      };
+      place(apoBust(2), turn, 0, 5.48);
+      for (const offset of [45, 135, 225, 315]) {
+        const angle = turn + offset;
+        m.block(circle(0.55, 4, Math.cos((angle * Math.PI) / 180) * 3.7, Math.sin((angle * Math.PI) / 180) * 3.7, ((angle + 45) * Math.PI) / 180), 1.4, 2.05, '#c9c8c0');
+        place(warrior(2.45), angle, 3.7, 2.05);
+        hedge(m, 4.45, angle + 11, angle + 79, 1.42, 0.52);
+        hedge(m, 3.7, angle + 16, angle + 74, 1.42, 0.6);
+      }
     },
   },
 
@@ -132,76 +151,109 @@ export const MODELS: Record<LandmarkId, LandmarkModel> = {
   'marina-lighthouse': {
     name: 'Subic Bay Marina Lighthouse',
     height: 27,
-    source: `Outline: ${OSM}. 27 m, octagonal, white with red trim, red lantern: Lighthouse Directory (ibiblio.org/lighthouse/phlnw.htm).`,
-    guessed: 'Taper, window positions and the height of the gallery.',
+    source: `Outline: ${OSM}. 27 m, octagonal: Lighthouse Directory (ibiblio.org/lighthouse/phlnw.htm). Tiers and colours: a photo on ${PHOTO}.`,
+    guessed: 'Door position and small details. The photo was taken from far away.',
     build: (m, outline) => {
-      const at = (t: number): Point[] => outline.map(([u, v]) => [u * (1 - 0.47 * t), v * (1 - 0.47 * t)]);
+      const red = '#7d1f22';
+      const at = (scale: number): Point[] => outline.map(([u, v]) => [u * scale, v * scale]);
+      const tier = (color: string, s0: number, y0: number, s1: number, y1: number, surface: 'wall' | 'roof' = 'wall') => m.loft(surface, color, at(s0), y0, at(s1), y1);
       m.loft('wall', WHITE, outline, -FOUNDATION_M, outline, 0);
-      const levels = [0, 0.08, 0.36, 0.4, 0.68, 0.72, 1];
-      for (let i = 0; i < levels.length - 1; i += 1) {
-        const [a, b] = [levels[i]!, levels[i + 1]!];
-        m.loft('wall', b - a < 0.1 ? TRIM_RED : WHITE, at(a), a * 20.5, at(b), b * 20.5);
-      }
-      for (const t of [0.2, 0.52, 0.84]) {
-        const ring = at(t);
+      tier(WHITE, 1, 0, 0.7, 12.3);
+      tier(red, 0.72, 12.3, 0.72, 12.75);
+      // Two white galleries, then the red drum and the open lantern.
+      m.block(at(0.8), 12.75, 13.35, WHITE);
+      tier(WHITE, 0.62, 13.35, 0.6, 15.6);
+      m.railing(at(0.77), 13.35, 1.1, '#5b5f63');
+      m.block(at(0.72), 15.6, 15.95, WHITE);
+      tier(WHITE, 0.55, 15.95, 0.52, 18.2);
+      tier(red, 0.54, 18.2, 0.54, 18.6);
+      m.block(at(0.68), 18.6, 19.1, WHITE);
+      m.railing(at(0.65), 19.1, 1, red);
+      tier(red, 0.45, 19.1, 0.42, 22.2);
+      m.block(at(0.5), 22.2, 22.5, red);
+      for (const [u, v] of at(0.36)) m.box(u, v, 22.5, 0.2, 0.2, 2.3, WHITE);
+      m.turned('lamp', '#fff3cf', [[0.55, 22.5], [0.6, 23.4], [0.3, 24.2], [0, 24.3]], 10);
+      m.block(at(0.47), 24.8, 25, red);
+      m.turned('roof', red, [[1.95, 25], [0.85, 25.7], [0.5, 25.8], [0.45, 26.2], [0, 26.5]], 16);
+      m.turned('roof', red, [[0.07, 26.4], [0.05, 27]], 6);
+      // Round windows on alternate faces, in two rows.
+      for (const [y, scale] of [[4.4, 0.893], [10, 0.756]] as const) {
+        const ring = at(scale);
         ring.forEach((a, i) => {
           if (i % 2) return;
           const b = ring[(i + 1) % ring.length]!;
           const n = new THREE.Vector2(b[1] - a[1], a[0] - b[0]).normalize();
-          m.pane((a[0] + b[0]) / 2 + n.x * 0.05, (a[1] + b[1]) / 2 + n.y * 0.05, t * 20.5 - 0.8, 0.8, 1.6, [n.x, n.y], true);
+          for (const [radius, color, out] of [[0.75, '#c9c9c2', 0.1], [0.55, '#26343f', 0.16]] as const) {
+            m.disc((a[0] + b[0]) / 2 + n.x * out, (a[1] + b[1]) / 2 + n.y * out, y, radius, [n.x, n.y], color, color === '#26343f' ? 'litGlass' : 'wall');
+          }
         });
       }
       m.pane((outline[0]![0] + outline[7]![0]) / 2, 0, 0, 1.4, 2.6, [-1, 0], true, 'glass', '#6b1d17');
-      const wide = circle(3.5, 8, 0, 0, Math.PI / 8);
-      m.loft('wall', WHITE, circle(2.45, 8, 0, 0, Math.PI / 8), 19.4, wide, 20.6);
-      m.block(wide, 20.6, 20.95, TRIM_RED);
-      m.railing(circle(3.35, 8, 0, 0, Math.PI / 8), 20.95, 1.1, TRIM_RED);
-      lantern(m, 20.95, 1.8, 2.5, TRIM_RED, TRIM_RED, 8);
     },
   },
 
   'spanish-gate': {
     name: 'Spanish Gate',
-    height: 6.1,
-    source: `Outline: ${OSM}. Stone west gate of the 1885 arsenal with an archway, guardrooms and gun ports: Historical Marker Database (hmdb.org/m.asp?m=68100) and Atlas Obscura.`,
-    guessed: 'Height, arch size, parapet and stone colour.',
+    height: 7.7,
+    source: `Outline: ${OSM}. West gate of the 1885 arsenal with an archway, guardrooms and gun ports: Historical Marker Database (hmdb.org/m.asp?m=68100). Turrets, broken rear wall, stone and cannon: a side photo on ${PHOTO}.`,
+    guessed: 'Heights, arch size and the middle of the front, which the photo does not show.',
     build: (m, outline) => {
       const [u0, u1] = [outline[0]![0], outline[2]![0]];
       const half = outline[0]![1];
-      const [stone, light] = ['#8d8473', '#a59b87'];
-      const [arch, spring, height] = [1.9, 2.3, 5];
+      const [stone, light] = ['#7b7573', '#8d8683'];
+      const [arch, spring, height] = [1.9, 2.3, 5.2];
+      const rear = u0 + 3.7; // Behind this line the walls are broken off lower down.
       const curve = Array.from({ length: 17 }, (_, i): Point => {
         const angle = Math.PI - (i / 16) * Math.PI;
         return [Math.cos(angle) * arch, spring + Math.sin(angle) * arch];
       });
       for (const side of [-1, 1]) {
-        const ring = side < 0 ? rect(u0, u1, -half, -arch) : rect(u0, u1, arch, half);
-        m.block(ring, -FOUNDATION_M, height, stone, stone, 'stone');
+        const part = (a: number, b: number) => (side < 0 ? rect(a, b, -half, -arch) : rect(a, b, arch, half));
+        m.block(part(u0, rear), -FOUNDATION_M, height, stone, stone, 'stone');
+        m.block(part(rear, u1), -FOUNDATION_M, 3.7, stone, stone, 'stone');
+        for (let i = 0; i < 5; i += 1) m.box(rear + 0.25 + hash(i, side) * 0.7, side * (arch + 0.7 + i * 0.95), 3.7, 0.55 + hash(i) * 0.6, 0.95, 0.2 + hash(side, i) * 1.1, stone, 'stone');
+        // Ledges at floor height and under the parapet.
+        const ledge = side < 0 ? rect(u0 - 0.14, u1 + 0.14, -half - 0.14, -arch - 0.02) : rect(u0 - 0.14, u1 + 0.14, arch + 0.02, half + 0.14);
+        m.block(ledge, 1.95, 2.15, light, light, 'stone');
+        m.block(side < 0 ? rect(u0 - 0.16, rear + 0.05, -half - 0.16, -arch) : rect(u0 - 0.16, rear + 0.05, arch, half + 0.16), height - 0.35, height - 0.12, light, light, 'stone');
+        for (let i = 0; i < 3; i += 1) m.pane(u0 + 0.9 + i * 1.05, side * half, 4.05, 0.5, 0.26, [0, side], false, 'glass', '#1b1a18');
+        m.pane(u0 + 2.6, side * half, 0.7, 0.7, 0.8, [0, side], false, 'glass', '#1b1a18');
+        // Parapet along the side walls.
+        for (let u = u0 + 1.5; u < rear; u += 1) m.box(u, side * (half - 0.25), height, 0.6, 0.5, 0.35 + hash(u, side) * 0.55, stone, 'stone');
       }
       for (let i = 0; i < curve.length - 1; i += 1) {
         const [[v0, y0], [v1, y1]] = [curve[i]!, curve[i + 1]!];
-        m.quad('stone', stone, [u1, v0, y0], [u1, v1, y1], [u1, v1, height], [u1, v0, height]);
+        m.quad('stone', stone, [rear, v0, y0], [rear, v1, y1], [rear, v1, height], [rear, v0, height]);
         m.quad('stone', stone, [u0, v1, y1], [u0, v0, y0], [u0, v0, height], [u0, v1, height]);
-        m.quad('stone', stone, [u0, v0, y0], [u0, v1, y1], [u1, v1, y1], [u1, v0, y0]);
+        m.quad('stone', stone, [u0, v0, y0], [u0, v1, y1], [rear, v1, y1], [rear, v0, y0]);
         // Ring of wedge stones around the arch.
         const grow = (v: number, y: number): Point => [v * 1.24, spring + (y - spring) * 1.24];
         const [p, q] = [grow(v0, y0), grow(v1, y1)];
-        m.quad('stone', light, [u1 + 0.12, v0, y0], [u1 + 0.12, v1, y1], [u1 + 0.12, ...q], [u1 + 0.12, ...p]);
+        m.quad('stone', light, [rear + 0.12, v0, y0], [rear + 0.12, v1, y1], [rear + 0.12, ...q], [rear + 0.12, ...p]);
         m.quad('stone', light, [u0 - 0.12, v1, y1], [u0 - 0.12, v0, y0], [u0 - 0.12, ...p], [u0 - 0.12, ...q]);
       }
-      m.cap('stone', light, rect(u0, u1, -arch, arch), height);
-      m.block(rect(u0 - 0.25, u1 + 0.25, -half - 0.25, half + 0.25), height, height + 0.3, light, light, 'stone');
-      for (const u of [u0 + 0.2, u1 - 0.2]) for (let v = -half + 0.45; v <= half - 0.4; v += 1.6) m.box(u, v, height + 0.3, 0.45, 0.9, 0.8, stone, 'stone');
-      for (const v of [-1, 1].map((s) => s * (half + arch) / 2)) {
-        m.pane(u0, v, 1.5, 0.35, 1.3, [-1, 0], false, 'glass', '#1b1a18');
-        m.pane(u1, v, 0, 1.1, 2.3, [1, 0], true, 'glass', '#3c2c1e');
-        for (const end of [v - 1.7, v + 1.7]) m.box(u0 - 0.05, end, -1, 0.5, 0.5, height + 1, light, 'stone');
-        // One old cannon on each side of the archway.
-        m.box(u0 - 2.4, v, -1, 1.5, 0.9, 1.6, light, 'stone');
-        const barrel = new THREE.CylinderGeometry(0.16, 0.24, 2.3, 12).rotateZ(Math.PI / 2 - 0.08).translate(u0 - 2.7, 0.82, -v);
-        const count = barrel.getAttribute('position').count;
-        barrel.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: count * 3 }, () => 0.03), 3));
-        m.mesh('roof', barrel);
+      m.cap('stone', light, rect(u0, rear, -arch, arch), height);
+      for (let v = -half + 2; v <= half - 1.9; v += 1.2) m.box(u0 + 0.25, v, height, 0.5, 0.65, 0.75, stone, 'stone');
+      for (const s of [-1, 1]) {
+        // Corner turret: a square pier, a round shaft and a flared top with battlements.
+        const [u, v] = [u0 + 0.35, s * (half - 0.35)];
+        m.block(rect(u - 1.15, u + 1.15, v - 1.15, v + 1.15), -FOUNDATION_M, 3.5, stone, light, 'stone');
+        m.block(rect(u - 1.28, u + 1.28, v - 1.28, v + 1.28), 3.5, 3.72, light, light, 'stone');
+        m.turned('stone', stone, [[1, 3.72], [0.94, 6.1], [1.18, 6.45]], 16, u, v);
+        m.block(circle(1.2, 16, u, v), 6.45, 6.95, stone, stone, 'stone');
+        for (let i = 0; i < 6; i += 1) {
+          const angle = (i / 6) * Math.PI * 2;
+          const corner = (radius: number, turn: number): Point => [u + Math.cos(angle + turn) * radius, v + Math.sin(angle + turn) * radius];
+          m.block([corner(0.85, -0.3), corner(1.2, -0.3), corner(1.2, 0.3), corner(0.85, 0.3)], 6.95, 7.65, stone, stone, 'stone');
+        }
+        m.pane(u - 1.15, v, 1.4, 0.3, 1.2, [-1, 0], false, 'glass', '#1b1a18');
+        // An old cannon on a concrete rest, outside each side wall.
+        const gun = s * (half + 3);
+        m.block(rect(u0 + 0.4, u0 + 1.1, gun - 0.5, gun + 0.5), -1, 0.55, '#8f8d86', '#8f8d86', 'wall');
+        const barrel = new THREE.CylinderGeometry(0.17, 0.27, 3.1, 14).rotateZ(Math.PI / 2 - 0.12).translate(u0 + 0.3, 0.78, -gun);
+        m.mesh('roof', tinted(barrel, '#2a2d38'));
+        const muzzle = new THREE.TorusGeometry(0.17, 0.045, 8, 16).rotateY(Math.PI / 2).translate(u0 - 1.24, 0.965, -gun);
+        m.mesh('roof', tinted(muzzle, '#2a2d38'));
       }
     },
   },
@@ -285,23 +337,51 @@ export const MODELS: Record<LandmarkId, LandmarkModel> = {
 
   'city-hall': {
     name: 'Olongapo City Hall',
-    height: 15,
-    source: `Outline: ${OSM}. Main block 13 to 14.5 m high with a low front strip: ${HEIGHTS}.`,
-    guessed: 'Facade, columns, colours, porch, flagpole and which side is the front.',
+    height: 15.6,
+    source: `Outline: ${OSM}. Main block 13 to 14.5 m high with a low front strip: ${HEIGHTS}. Gable, columns, balcony, sign and colour: a photo on ${PHOTO}.`,
+    guessed: 'Sides and back, and that the front faces the low strip on the south-east.',
     build: (m, outline) => {
-      const [wall, trim] = ['#efe9da', '#ffffff'];
+      const [wall, trim, dark] = ['#e6d9ae', '#efe4c0', '#3a342c'];
       const main = clipRing(outline, { u0: -18, v0: -14 });
-      m.building(main, 14, wall, FLAT_ROOF, 1.1);
+      m.building(main, 13, wall, FLAT_ROOF, 1);
       m.building(clipRing(outline, { u1: -18, v0: -14 }), 10.5, wall, FLAT_ROOF, 0.8);
-      m.windows(main, { from: 0.6, to: 13, floors: 4, bay: 3.2, width: 0.72, height: 0.52, minWall: 6 });
-      for (const y of [4.1, 13]) m.band(main, y, y + 0.55, trim, 0.35);
-      // Fins between the windows on the front, which faces Rizal Avenue to the south-east.
-      for (let u = -18; u <= 23.7; u += 41.7 / 13) m.box(u, -14.35, 0, 0.45, 0.7, 13, trim);
-      m.block(rect(-9, 15, -20.2, -14), 4.3, 4.9, trim, '#d9d5c8');
-      for (let u = -8.4; u <= 14.5; u += 22.8 / 7) m.turned('wall', trim, [[0.38, -1], [0.38, 4.3]], 12, u, -19.6);
-      for (let i = 0; i < 4; i += 1) m.block(rect(-10 - i * 0.4, 16 + i * 0.4, -21 - i * 0.45, -14), -1, 0.6 - i * 0.15, CONCRETE);
-      m.box(3, -14.3, 0.5, 5, 0.3, 3.2, '#2a3a45', 'litGlass');
-      rooftopUnits(m, main, 12.9, 6);
+      m.windows(main, { from: 0.4, to: 10.6, floors: 3, bay: 4, width: 0.62, height: 0.42, minWall: 6, wall: (_a, _b, n) => n[1] > -0.5 });
+      for (const y of [3.4, 6.8, 10.7]) m.band(main, y, y + 0.4, trim, 0.3);
+      const front = -14;
+      const [left, right, mid] = [-13.4, 19.4, 3];
+      // Short wings on both sides of the gable.
+      for (const u of [-15.7, 21.6]) for (const y of [1, 4.4, 7.8]) m.pane(u, front, y, 2.6, 1.5, [0, -1]);
+      // Three open floors behind the columns, with balconies.
+      m.box((left + right) / 2, front - 0.02, 0, right - left - 1, 0.12, 10.4, '#6d6655');
+      for (let u = left + 2.2; u < right - 1.5; u += 3.6) for (const y of [0.3, 4.3, 7.7]) m.pane(u, front - 0.05, y, 2.2, 2, [0, -1]);
+      for (const y of [3.3, 6.7]) m.box(mid, front - 0.75, y, right - left - 0.6, 1.4, 1.15, wall);
+      const face = front - 2.7;
+      for (const u of [-11.8, -1.6, 7.6, 17.8]) {
+        m.turned('wall', trim, [[0.62, -1], [0.62, 9.7]], 18, u, face + 0.75);
+        for (const y of [0, 9.55]) m.box(u, face + 0.75, y, 1.6, 1.4, 0.4, trim);
+      }
+      // The wide gable they carry.
+      const [eaves, ridge, back] = [11.1, 15.5, 4];
+      m.block(rect(left, right, face, front), 9.9, eaves, wall);
+      m.tri('wall', wall, [left, face, eaves], [right, face, eaves], [mid, face, ridge]);
+      m.tri('wall', wall, [right, back, eaves], [left, back, eaves], [mid, back, ridge]);
+      m.quad('roof', '#b9ad8a', [left - 0.4, back, eaves], [left - 0.4, face - 0.3, eaves], [mid, face - 0.3, ridge + 0.12], [mid, back, ridge + 0.12]);
+      m.quad('roof', '#b9ad8a', [right + 0.4, face - 0.3, eaves], [right + 0.4, back, eaves], [mid, back, ridge + 0.12], [mid, face - 0.3, ridge + 0.12]);
+      m.block(rect(left - 0.3, right + 0.3, face - 0.25, face), eaves - 0.35, eaves, trim);
+      m.disc(mid, face - 0.06, eaves + 0.05, 2.9, [0, -1], '#e3c377', 'wall', 0.5);
+      m.box(mid, face - 0.1, eaves + 0.05, 1.9, 0.1, 1.9, trim);
+      // Entrance: a wide balcony with the name, and a glazed arch above it.
+      m.disc(mid, front - 1.5, 4.9, 2.7, [0, -1], '#8fa1a6', 'litGlass', 0.5);
+      const porch = rect(-4.4, 10.4, -20.2, front);
+      m.block(porch, 3, 3.5, trim, '#b9ad8a');
+      for (const edge of [rect(-4.4, 10.4, -20.2, -19.95), rect(-4.4, -4.15, -19.95, front), rect(10.15, 10.4, -19.95, front)]) m.block(edge, 3.3, 5.1, wall);
+      m.sign('OLONGAPO CITY HALL', mid, -20.2, 3.6, 0.62, [0, -1], dark);
+      m.disc(mid, -20.24, 4.72, 0.33, [0, -1], '#2c5aa0');
+      for (const u of [-3.6, 9.6]) m.turned('wall', trim, [[0.34, -1], [0.34, 3]], 14, u, -19.4);
+      m.box(mid, front - 0.2, 0, 7, 0.3, 2.9, '#2a3036', 'litGlass');
+      m.block(rect(-13, 19, -17.6, front), -1, 0.16, '#b08b78');
+      for (let u = -2.6; u < 9; u += 2.2) hedgeClump(m, u, -19.3, 5, 0.5);
+      rooftopUnits(m, rect(-16, 22, 6, 20), 12, 6);
       m.turned('roof', '#d8dadb', [[0.09, 0], [0.05, 14.9], [0, 15]], 8, -13, -25);
       const flag = (u: number, y: number): [number, number, number] => [-12.95 + u, -25 + Math.sin(u * 1.9) * 0.18, y];
       for (let i = 0; i < 8; i += 1) {
@@ -372,7 +452,7 @@ export const MODELS: Record<LandmarkId, LandmarkModel> = {
     name: 'Harbor Point',
     height: 18.5,
     source: `Outline: ${OSM}. Heights of its parts: ${HEIGHTS}.`,
-    guessed: 'Facades, colours and the skylight.',
+    guessed: 'Facades, colours and the skylight. The stone entrance, sign and canopy follow a photo on Wikimedia Commons, but which entrance it shows is a guess.',
     build: (m, outline) => {
       const [stone, wood] = ['#e6dfd0', '#a77a4f'];
       massing(m, outline, [
@@ -390,6 +470,11 @@ export const MODELS: Record<LandmarkId, LandmarkModel> = {
         m.quad('litGlass', '#4d6a78', [u + 7.6, 11, 16.9], [u, 11, 16.9], [u, 6, 18.4], [u + 7.6, 6, 18.4]);
       }
       m.box(-70, 7, 11, 26, 13, 4.2, wood);
+      // Entrance tower of brown stone with the lit name and a steel canopy.
+      m.block(rect(-0.4, 16, -54.4, -46), -1, 15.5, '#8a6a45', '#8a6a45', 'stone');
+      m.sign('HARBOR POINT', 7.8, -54.4, 9.2, 1.15, [0, -1], '#2f7fd6', 'litGlass');
+      m.block(rect(2.8, 12.8, -58.4, -54.4), 5.2, 5.6, '#3a332c');
+      m.pane(7.8, -54.4, 0, 6.6, 4.8, [0, -1]);
       rooftopUnits(m, rect(20, 56, -24, -2), 16.8, 9);
     },
   },

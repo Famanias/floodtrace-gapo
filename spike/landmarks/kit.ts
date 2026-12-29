@@ -69,6 +69,23 @@ export function circle(radius: number, sides: number, u = 0, v = 0, turn = 0): P
   });
 }
 
+/** Block capitals as strokes on a grid 4 wide and 6 high. Only the letters that signs use. */
+const LETTERS: Record<string, ReadonlyArray<readonly [number, number, number, number]>> = {
+  A: [[0, 0, 2, 6], [2, 6, 4, 0], [0.8, 2.2, 3.2, 2.2]],
+  B: [[0, 0, 0, 6], [0, 6, 3, 6], [3, 6, 3.6, 4.6], [3.6, 4.6, 3, 3.2], [0, 3.2, 3, 3.2], [3, 3.2, 4, 1.6], [4, 1.6, 3, 0], [3, 0, 0, 0]],
+  C: [[4, 5, 3, 6], [3, 6, 1, 6], [1, 6, 0, 5], [0, 5, 0, 1], [0, 1, 1, 0], [1, 0, 3, 0], [3, 0, 4, 1]],
+  G: [[4, 5, 3, 6], [3, 6, 1, 6], [1, 6, 0, 5], [0, 5, 0, 1], [0, 1, 1, 0], [1, 0, 3, 0], [3, 0, 4, 1], [4, 1, 4, 2.8], [4, 2.8, 2.2, 2.8]],
+  H: [[0, 0, 0, 6], [4, 0, 4, 6], [0, 3, 4, 3]],
+  I: [[2, 0, 2, 6]],
+  L: [[0, 6, 0, 0], [0, 0, 3.6, 0]],
+  N: [[0, 0, 0, 6], [0, 6, 4, 0], [4, 0, 4, 6]],
+  O: [[1, 0, 3, 0], [3, 0, 4, 1], [4, 1, 4, 5], [4, 5, 3, 6], [3, 6, 1, 6], [1, 6, 0, 5], [0, 5, 0, 1], [0, 1, 1, 0]],
+  P: [[0, 0, 0, 6], [0, 6, 3, 6], [3, 6, 4, 5], [4, 5, 4, 3.8], [4, 3.8, 3, 2.8], [3, 2.8, 0, 2.8]],
+  R: [[0, 0, 0, 6], [0, 6, 3, 6], [3, 6, 4, 5], [4, 5, 4, 3.8], [4, 3.8, 3, 2.8], [3, 2.8, 0, 2.8], [2, 2.8, 4, 0]],
+  T: [[2, 0, 2, 6], [0, 6, 4, 6]],
+  Y: [[0, 6, 2, 3], [4, 6, 2, 3], [2, 3, 2, 0]],
+};
+
 /** Repeatable 0..1 noise, so windows are lit the same way on every load. */
 export function hash(a: number, b = 0): number {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -223,6 +240,30 @@ export class ModelBuilder {
       const [p, q] = [(i / 10) * Math.PI, ((i + 1) / 10) * Math.PI];
       this.tri(surface, color, at(0, spring), at(Math.cos(p) * half, spring + Math.sin(p) * half), at(Math.cos(q) * half, spring + Math.sin(q) * half));
     }
+  }
+
+  /** Flat round plate facing n. A part of 0.5 draws only the upper half. */
+  disc(u: number, v: number, y: number, radius: number, n: Point, color: string, surface: Surface = 'wall', part = 1): void {
+    const at = (angle: number): Vec => [u - n[1] * Math.cos(angle) * radius, v + n[0] * Math.cos(angle) * radius, y + Math.sin(angle) * radius];
+    const steps = 28;
+    for (let i = 0; i < steps; i += 1) this.tri(surface, color, [u, v, y], at((i / steps) * Math.PI * 2 * part), at(((i + 1) / steps) * Math.PI * 2 * part));
+  }
+
+  /** Raised capitals on a wall that faces n, centred on (u, v) with their feet at y. */
+  sign(text: string, u: number, v: number, y: number, height: number, n: Point, color: string, surface: Surface = 'wall'): void {
+    const scale = height / 6;
+    const along: Point = [-n[1], n[0]];
+    const at = (s: number, h: number): Vec => [u + along[0] * s * scale + n[0] * 0.08, v + along[1] * s * scale + n[1] * 0.08, y + h * scale];
+    const start = -(text.length * 5.6 - 1.6) / 2;
+    [...text].forEach((letter, i) => {
+      for (const [x0, y0, x1, y1] of LETTERS[letter] ?? []) {
+        const length = Math.hypot(x1 - x0, y1 - y0);
+        const [dx, dy] = [((x1 - x0) / length) * 0.42, ((y1 - y0) / length) * 0.42];
+        const [a, b] = [start + i * 5.6 + x0 - dx, start + i * 5.6 + x1 + dx];
+        const [c, d] = [y0 - dy, y1 + dy];
+        this.quad(surface, color, at(a + dy, c - dx), at(b + dy, d - dx), at(b - dy, d + dx), at(a - dy, c + dx));
+      }
+    });
   }
 
   /** Pitched roof with its ridge along u. The gable ends are closed in the wall colour. */
