@@ -76,7 +76,7 @@ export function parseEventFile(json: unknown): EventFile {
     id: value.id as string, name: value.name as string, location: value.location as string,
     utcOffsetSeconds: finite(value.utcOffsetSeconds, 'utcOffsetSeconds'),
     start: value.start as string, hours, weather, tide,
-    authoredEvents: parseAuthoredEvents(value.authoredEvents ?? []), sources,
+    authoredEvents: parseAuthoredEvents(value.authoredEvents ?? []), wetGround: value.wetGround !== false, sources,
   };
 }
 

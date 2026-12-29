@@ -7,16 +7,23 @@ from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
+import shapely
 from rasterio.enums import Resampling
 from rasterio.features import rasterize
 
 from .config import load_config, repo_path
 from .grid import Grid
+from .landmarks import grounds_polygon
 from .terrain import reproject_to_grid, worldcover_paths
 
 SPECIES = {0: "broadleaf", 1: "palm", 2: "shrub"}
 DENSITY_PER_HA = {10: 25.0, 20: 12.0, 30: 1.0, 40: 2.0, 50: 3.0, 95: 30.0}
 SPECIES_MIX = {10: {0: 0.9, 1: 0.1}, 20: {2: 1.0}, 30: {0: 1.0}, 40: {1: 0.7, 0: 0.3}, 50: {1: 0.5, 0: 0.5}, 95: {0: 1.0}}
+# Clear distance in metres from a trunk to a wall, and from a trunk to a road's centre line.
+WALL_CLEAR_M = 1.0
+ROAD_CLEAR_M = {"major": 5.5, "minor": 4.0, "local": 2.75}
+# Around the garden or forecourt that a landmark model draws itself.
+LANDMARK_CLEAR_M = 1.5
 SCALE_RANGE = {0: (0.8, 1.3), 1: (0.9, 1.2), 2: (0.6, 1.0)}
 
 
@@ -108,6 +115,68 @@ def write_tiles(instances: np.ndarray, out_dir: str | Path, tile_m: float = 1000
     (out / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
 
 
+def blocked(instances: np.ndarray, obstacles, clear_m, grid: Grid) -> np.ndarray:
+    """True for each instance that stands within clear_m of an obstacle. Obstacles are in the grid's CRS."""
+    arr = np.asarray(instances, dtype=np.float64)
+    hit = np.zeros(len(arr), dtype=bool)
+    geometry = np.asarray(obstacles, dtype=object)
+    if not len(arr) or not len(geometry):
+        return hit
+    points = shapely.points(arr[:, 0] + grid.origin_e, grid.origin_n - arr[:, 2])
+    pairs = shapely.STRtree(points).query(geometry, predicate="dwithin", distance=clear_m)
+    hit[pairs[1]] = True
+    return hit
+
+
+def obstacles_from(work: Path, public: Path, grid: Grid) -> list[tuple[np.ndarray, object]]:
+    """Buildings, roads and landmarks that trees must not stand in, each with its clear distance."""
+    found: list[tuple[np.ndarray, object]] = []
+    for name in ("buildings", "buildings_ml"):
+        source = work / "osm" / f"{name}.gpkg"
+        if source.is_file():
+            found.append((gpd.read_file(source).to_crs(grid.crs).geometry.values, WALL_CLEAR_M))
+    source = work / "osm" / "roads.gpkg"
+    if source.is_file():
+        roads = gpd.read_file(source).to_crs(grid.crs)
+        found.append((roads.geometry.values, roads["road_class"].map(ROAD_CLEAR_M).to_numpy(dtype=float)))
+    source = public / "landmarks.json"
+    if source.is_file():
+        sites = json.loads(source.read_text(encoding="utf-8"))
+        found.append((np.array([grounds_polygon(site, grid) for site in sites], dtype=object), LANDMARK_CLEAR_M))
+    return found
+
+
+def clear_trees(instances: np.ndarray, work: Path, public: Path, grid: Grid) -> np.ndarray:
+    """Mask of the instances to keep."""
+    keep = np.ones(len(instances), dtype=bool)
+    for geometry, clear_m in obstacles_from(work, public, grid):
+        keep &= ~blocked(instances, geometry, clear_m, grid)
+    return keep
+
+
+def vegetation_clear(cfg: dict | None = None) -> None:
+    """Drop trees that stand in buildings, roads and landmarks from the committed files. Needs no network."""
+    cfg = cfg or load_config()
+    public = repo_path(cfg["paths"]["public_data"])
+    grid = _grid_from_json(public / "grid.json")
+    out = public / "vegetation"
+    trees = np.fromfile(out / "trees.f32", dtype=np.float32).reshape(-1, 6)
+    keep = clear_trees(trees, repo_path(cfg["paths"]["work"]), public, grid)
+    # The order inside a tile is random and the viewer relies on it, so the kept trees stay in place.
+    index: list[dict] = []
+    start = 0
+    for tile in json.loads((out / "index.json").read_text(encoding="utf-8")):
+        part = trees[tile["start"]:tile["start"] + tile["count"]][keep[tile["start"]:tile["start"] + tile["count"]]]
+        if not len(part):
+            continue
+        x, z = part[:, 0], part[:, 2]
+        index.append({"tx": tile["tx"], "tz": tile["tz"], "start": start, "count": len(part), "minX": float(x.min()), "minZ": float(z.min()), "maxX": float(x.max()), "maxZ": float(z.max())})
+        start += len(part)
+    trees[keep].tofile(out / "trees.f32")
+    (out / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    print(f"vegetation: removed {int((~keep).sum())} of {len(trees)} trees that stood in buildings, roads or landmarks")
+
+
 def _grid_from_json(path: Path) -> Grid:
     data = json.loads(path.read_text(encoding="utf-8"))
     return Grid(str(data["crs"]), float(data["west"]), float(data["north"]), float(data["cellSize"]), int(data["width"]), int(data["height"]), float(data["originE"]), float(data["originN"]))
@@ -131,6 +200,7 @@ def vegetation(cfg: dict | None = None) -> None:
             frame = frame.to_crs(grid10.crs)
         excluded |= rasterize(((geom, 1) for geom in frame.geometry if geom is not None), out_shape=excluded.shape, transform=grid10.transform(), fill=0, dtype="uint8").astype(bool)
     instances = scatter(landcover10, grid10, heights, excluded, 20241021)
+    instances = instances[clear_trees(instances, work, public, grid)]
     write_tiles(instances, public, seed=20241021)
     counts = {name: int(np.sum(instances[:, 5] == sid)) for sid, name in SPECIES.items()}
     print(f"vegetation: {len(instances)} instances, " + ", ".join(f"{k}={v}" for k, v in counts.items()))

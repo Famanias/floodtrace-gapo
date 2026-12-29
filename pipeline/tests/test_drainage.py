@@ -82,3 +82,14 @@ def test_tidal_weight_falloff():
 def test_flow_direction_angle():
     a = flow_direction_angle(np.array([[2, 128, 8, 0]]))
     assert np.allclose(a, [[0.0, math.pi / 2, -math.pi / 2, 0.0]])
+
+
+def test_pointer_and_accumulation_survive_the_published_angle():
+    from floodtrace_pipeline.drainage import accumulate, flow_direction_angle, pointer_from_flow_angle
+    pointer = np.array([[2, 4, 8], [2, 2, 8], [1, 128, 0]], dtype=np.uint8)
+    sea = np.zeros((3, 3), bool); sea[2, 2] = True
+    restored = pointer_from_flow_angle(flow_direction_angle(pointer), sea)
+    assert restored.tolist() == pointer.tolist()
+    accum = accumulate(restored, sea)
+    assert accum[2, 2] == 0
+    assert accum[1, 2] == 8
