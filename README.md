@@ -54,6 +54,8 @@ This writes a small site to `dist/web` (about 15 MB), with the data packed and e
 
 ![The Ulo ng Apo monument in the middle of its roundabout](docs/images/landmark.jpg)
 
+![Olongapo City Hall with its columns, flag and parking area](docs/images/city-hall.jpg)
+
 ![Brown water between the houses of Santa Rita during the simulated flood of 28 August 2026](docs/images/flood.jpg)
 
 *Santa Rita at 6:30 AM on 29 August 2026 in the simulation.*
