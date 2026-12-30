@@ -29,10 +29,11 @@ OUTLINED = {
     "st-columban-church": {"osm": 114541568, "angle": 13.2, "hide": [114541568, 3000018763]},
     "city-hall": {"osm": 473937732, "angle": 42.4},
     "sm-central": {"osm": 836693084, "angle": -4.0},
-    "sm-downtown": {"osm": 131639035, "angle": -4.0},
+    # The extra ids of these two are huts that the gapfill stage found on their forecourts.
+    "sm-downtown": {"osm": 131639035, "angle": -4.0, "hide": [131639035, 3000002855]},
     "harbor-point-west": {"osm": 540975625, "angle": -0.5},
     "harbor-point-east": {"osm": 540975627, "angle": -1.9},
-    "convention-center": {"osm": 148064870, "angle": -4.2},
+    "convention-center": {"osm": 148064870, "angle": -4.2, "hide": [148064870, 3000004078, 3000012974]},
     "marina-hotel": {"osm": 245141608, "angle": 49.0},
 }
 # Garden and forecourt that a model draws around itself, as (u0, u1, v0, v1) in its own frame. City trees stay out of it.

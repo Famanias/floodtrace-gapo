@@ -100,9 +100,9 @@ describe('addBuilding', () => {
       geometry.computeBoundingBox();
       const { min, max } = geometry.boundingBox!;
       expect(min.y).toBeCloseTo(9.5, 3);
-      // The middle ground height is about 11 m. Roofs, parapets and rooftop tanks may add up to 3 m.
+      // The ground floor is level with the door, between 10 and 12.4 m. Roofs, parapets and rooftop tanks may add up to 3 m.
       expect(max.y).toBeGreaterThan(16.5);
-      expect(max.y).toBeLessThan(20);
+      expect(max.y).toBeLessThan(21.5);
     }
   });
 

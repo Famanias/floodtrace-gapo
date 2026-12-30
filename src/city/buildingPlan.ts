@@ -1,7 +1,7 @@
 /** Everything about one building that its walls, roof and exterior details must agree on. */
 import type { BuildingKind, Footprint } from './buildingData';
 import {
-  alongRidge, asQuad, direction, distance, inset, lerp2, middle, move, outward, ridgeSpan, ringArea, spans, splitIntoQuads,
+  alongRidge, asQuad, direction, distance, inset, insideRing, lerp2, middle, move, outward, ridgeSpan, ringArea, spans, splitIntoQuads,
   type GroundSampler, type Quad, type Vec2, type WallFrame,
 } from './buildingMesh';
 import { NO_DOOR, hasBalcony, openingAt, type Opening } from './buildingOpenings';
@@ -154,19 +154,37 @@ const toRing = (flat: Float32Array): Vec2[] => {
   return ring;
 };
 
+/** A door further than this above or below the ground outside takes the whole ground floor with it. */
+const DOOR_STEP_M = 0.6;
+
 /** Its measured or estimated height is the top of a flat roof, or about three quarters up a pitched one. */
 export function planBuilding(footprint: Footprint, ground: GroundSampler, site: Site = OPEN_SITE, simple = false): BuildingPlan {
+  const plan = planAt(footprint, ground, site, simple);
+  const door = plan.walls.find((wall) => wall.front && wall.doorBay < wall.bays);
+  // Over water and on a river bank the floor follows the dry side instead.
+  if (!door || plan.stilts !== undefined || [middle(plan.ring), ...plan.ring].some((p) => site.water(...p) >= 1)) return plan;
+  const outside = groundAtDoor(plan, door);
+  return Math.abs(outside - plan.levels.floor) > DOOR_STEP_M ? planAt(footprint, ground, site, simple, outside) : plan;
+}
+
+const doorBayOf = (plan: BuildingPlan, wall: WallPlan): number => Math.min(29, Math.floor(seeded(plan.id, 50) * wall.bays));
+const groundAtDoor = (plan: BuildingPlan, wall: WallPlan): number =>
+  plan.ground(...move(lerp2(wall.a, wall.b, (doorBayOf(plan, wall) + 0.5) / wall.bays), wall.out, 0.5));
+
+/** Plan the building with its ground floor at the given height, or at the middle height of the ground under it. */
+function planAt(footprint: Footprint, ground: GroundSampler, site: Site, simple: boolean, doorstep?: number): BuildingPlan {
   const { id, kind, heightM } = footprint;
   const ring = toRing(footprint.outer);
   const holes = footprint.holes.map(toRing);
   const areaM2 = ringArea(ring);
   // Shapes that do not divide into plain wings get a flat roof.
   const wings = holes.length === 0 ? splitIntoQuads(ring) : undefined;
-  const chosen = chooseStyle(id, kind, areaM2, heightM, wings !== undefined);
+  const chosen = chooseStyle(id, kind, footprint.whole?.areaM2 ?? areaM2, heightM, wings !== undefined);
   // A roof beside the road ends short of the carriageway.
   const style = { ...chosen, overhangM: Math.min(chosen.overhangM, Math.max(0.08, roadGap(ring, site) - 0.05)) };
 
-  const { low, high, floor, afloat } = sampleGround(ring, ground, site);
+  const { low, high, floor: level, afloat } = sampleGround(ring, ground, site);
+  const floor = doorstep ?? level;
   const onStilts = afloat && areaM2 < STILTS_AREA_M2 && kind !== 'tank' && kind !== 'canopy';
   const top = Math.max(floor + heightM, high + MIN_EAVE_M);
   const levels: Levels = { base: onStilts ? floor - FLOOR_DEPTH_M : low - FOUNDATION_DEPTH_M, floor, eave: top, storeyM: STOREY_M };
@@ -204,7 +222,14 @@ export function planBuilding(footprint: Footprint, ground: GroundSampler, site: 
     const [x, z] = move(lerp2(wall.a, wall.b, 0.5), wall.out, 0.3);
     return site.roadDistance(x, z);
   });
-  chooseFront(plan, street);
+  const whole = footprint.whole && toRing(footprint.whole.outer);
+  const joined = new Set(whole && plan.walls.filter((wall) => insideRing(move(lerp2(wall.a, wall.b, 0.5), wall.out, 0.3), whole)));
+  for (const wall of joined) {
+    // The part below is lower, so windows look out over its roof. The part above hides the wall.
+    const [x, z] = lerp2(wall.a, wall.b, 0.5);
+    if (ground(...move([x, z], wall.out, 2)) >= ground(x, z)) Object.assign(wall, { blind: true, doorBay: BLIND_WALL });
+  }
+  chooseFront(plan, street, joined, level);
   for (const hole of holes) hole.forEach((a, i) => addWall(plan, a, hole[(i + 1) % hole.length]!, levels.eave, levels.eave, true));
   return plan;
 }
@@ -234,19 +259,21 @@ function addWall(plan: BuildingPlan, a: Vec2, b: Vec2, topA: number, topB: numbe
 }
 
 /** The main door goes in the wall nearest a road, or in a long wall when there is no road. */
-function chooseFront(plan: BuildingPlan, street: readonly number[]): void {
-  const open = plan.walls.filter((wall) => !wall.blind);
+function chooseFront(plan: BuildingPlan, street: readonly number[], joined: ReadonlySet<WallPlan>, level: number): void {
+  const open = plan.walls.filter((wall) => !wall.blind && !joined.has(wall));
   if (open.length === 0) return;
   const longest = Math.max(...open.map((wall) => wall.length));
   const score = (wall: WallPlan) => {
     const road = street[wall.index]!;
     // Nobody steps out into the river.
     const wet = plan.site.water(...move(lerp2(wall.a, wall.b, 0.5), wall.out, 1)) >= 1 ? 40 : 0;
-    return wet + (road === Infinity ? 14 + 3 * seeded(plan.id, 60 + wall.index) : road) - (5 * wall.length) / longest;
+    // On a hill, the side where the ground is about as high as the floor.
+    const step = Math.max(0, Math.abs(groundAtDoor(plan, wall) - level) - DOOR_STEP_M);
+    return wet + 6 * step + (road === Infinity ? 14 + 3 * seeded(plan.id, 60 + wall.index) : road) - (5 * wall.length) / longest;
   };
   const main = open.reduce((best, wall) => (score(wall) < score(best) ? wall : best));
   main.front = true;
-  main.doorBay = Math.min(29, Math.floor(seeded(plan.id, 50) * main.bays));
+  main.doorBay = doorBayOf(plan, main);
   if (plan.style.wall === 'shop' || plan.style.wall === 'mall') {
     for (const wall of open) if (street[wall.index]! < STREET_M) wall.front = true;
   }

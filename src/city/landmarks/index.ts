@@ -17,8 +17,9 @@ export const LANDMARK_OSM_IDS: ReadonlySet<number> = new Set([
   103258548,
   // Gordon College and the schools around its oval.
   245576363, 245603184, 245603237, 245744776, 245744876, 114749408,
-  // Footprints found on satellite images: the canopy of St. Columban, and trees in Rizal Triangle Park.
-  3000018763, 3000020023,
+  // Footprints found on satellite images: the canopy of St. Columban, trees in Rizal Triangle Park,
+  // and huts on the forecourts of SM Downtown and the Convention Center.
+  3000018763, 3000020023, 3000002855, 3000004078, 3000012974,
 ]);
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
