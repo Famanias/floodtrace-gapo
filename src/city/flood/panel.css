@@ -41,6 +41,40 @@
 .flood-custom progress { width: 180px; accent-color: #3987e5; }
 .flood-custom [role='status'] { color: var(--soft); }
 
+.flood-typhoon { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 8px 20px; }
+.flood-typhoon .flood-custom-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.flood-typhoon .flood-note { margin: 4px 0 0; }
+/* The settings and the map need the room, and there is nothing to play until they are done. */
+#flood-typhoon:not([hidden]) ~ :not(.flood-message) { display: none; }
+
+.storm-map { display: block; width: 100%; border-radius: 7px; background: #1d3a56; }
+.storm-land { fill: #5c6b57; stroke: #8b9a85; stroke-width: 0.6; }
+.storm-area { fill: none; stroke: rgba(245, 242, 235, 0.35); stroke-dasharray: 5 4; }
+.storm-track { fill: none; stroke: #f5f2eb; stroke-width: 2; stroke-linejoin: round; }
+.storm-reach { fill: rgba(236, 131, 90, 0.35); stroke: #ec835a; stroke-width: 1.5; }
+.storm-eye { fill: #f5f2eb; stroke: #14181e; }
+.storm-city { fill: #fab219; stroke: #14181e; stroke-width: 1.5; }
+.storm-name { fill: #f5f2eb; font: 600 13px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; paint-order: stroke; stroke: rgba(20, 24, 30, 0.85); stroke-width: 3px; pointer-events: none; }
+.storm-handle { cursor: grab; touch-action: none; fill: #3987e5; stroke: #f5f2eb; stroke-width: 2; }
+.storm-handle:active { cursor: grabbing; }
+.storm-handle .storm-grip { fill: transparent; stroke: none; }
+#flood-panel .storm-handle:focus-visible { outline: none; }
+.storm-handle:focus-visible circle:last-child { stroke: #fab219; stroke-width: 3; }
+#storm-card {
+  position: fixed;
+  top: 12px;
+  right: 72px;
+  z-index: 2;
+  width: 260px;
+  padding: 8px;
+  border-radius: 11px;
+  background: rgba(20, 24, 30, 0.92);
+  color: #f5f2eb;
+  font: 12px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+#storm-card[hidden], body.capture #storm-card { display: none; }
+#storm-card p { margin: 6px 2px 0; }
+
 .flood-bar { display: flex; align-items: center; gap: 14px; }
 #flood-panel .flood-play {
   flex: none;
@@ -174,6 +208,9 @@ body.capture .flood-labels { display: none; }
 
 @media (max-width: 899px) {
   .flood-custom-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flood-typhoon { grid-template-columns: minmax(0, 1fr); }
+  .flood-typhoon-map { max-width: 300px; }
+  #storm-card { width: 170px; }
   .flood-bar { flex-wrap: wrap; gap: 6px 10px; }
   .flood-heading { flex: 1 1 200px; }
   .flood-storm select { width: 100%; }

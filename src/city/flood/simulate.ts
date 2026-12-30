@@ -1,11 +1,15 @@
 import type { CustomRain } from '../../hydrology/customStorm';
 import type { StormResult } from '../../hydrology/stormRun';
+import type { TyphoonSettings } from '../../hydrology/typhoonStorm';
+
+/** A storm that a person set up: only its rain, or a whole typhoon with a name for its track. */
+export type CustomStorm = { kind: 'rain'; settings: CustomRain } | { kind: 'typhoon'; settings: TyphoonSettings; name: string };
 
 export type WorkerReply = { kind: 'progress'; done: number } | ({ kind: 'done' } & StormResult) | { kind: 'failed'; message: string };
 
 export interface Simulator {
   /** Settles when the flood is ready. Starting another one, or cancelling, ends this one without an answer. */
-  run: (settings: CustomRain, onProgress: (done: number) => void) => Promise<StormResult | undefined>;
+  run: (storm: CustomStorm, onProgress: (done: number) => void) => Promise<StormResult | undefined>;
   cancel: () => void;
 }
 
@@ -22,7 +26,7 @@ export function createSimulator(startWorker: () => Worker = () => new Worker(new
   };
   return {
     cancel,
-    run: (settings, onProgress) => {
+    run: (storm, onProgress) => {
       cancel();
       const running = worker ??= startWorker();
       return new Promise((resolve, reject) => {
@@ -40,7 +44,7 @@ export function createSimulator(startWorker: () => Worker = () => new Worker(new
           giveUp = undefined;
           resolve({ run: data.run, frames: data.frames });
         };
-        running.postMessage(settings);
+        running.postMessage(storm);
       });
     },
   };
