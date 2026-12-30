@@ -121,7 +121,7 @@
 .flood-moments { list-style: none; margin: 0; padding: 0; }
 #flood-panel .flood-moments button { display: flex; gap: 10px; width: 100%; min-height: 28px; padding: 3px 6px; border: 0; background: none; text-align: left; color: var(--soft); }
 #flood-panel .flood-moments button:hover { background: rgba(255, 255, 255, 0.1); }
-.flood-moments time { flex: none; width: 92px; }
+.flood-moments time { flex: none; width: 108px; white-space: nowrap; }
 #flood-panel .flood-moments .past { color: var(--ink); }
 #flood-panel .flood-moments [aria-current] { background: rgba(57, 135, 229, 0.25); }
 #flood-panel details { margin-top: 10px; }
