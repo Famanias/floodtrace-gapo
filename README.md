@@ -110,6 +110,7 @@ Some of what the 3D view shows is estimated and is not survey data:
 
 - The ground near the city is interpolated from 30 m elevation data to 3.75 m, so the extra smoothness is not extra measured detail. Bumps left by rooftops are removed by a calculation.
 - River widths, depths, banks and low-water levels are estimates. So are road widths, slopes, corners, lane paint and the shape of bridges.
+- The rivers run the way the map says, but how fast they move is an estimate from the fall, depth and width of each stretch. The patterns on the water move faster than that, most of all from high up, so that the current stays visible.
 - River walls stand only on banks that a public record, a news photo or a bid puts one on, listed in `pipeline/river-walls.toml`. Their heights, and which kind stands where, are estimates. Other banks stay earth, and some of those may have a wall in real life.
 - Crossings, signs, power poles, wires, street lamps and vehicles are placed by code where they are plausible. They do not show what stands there in real life.
 - The moving traffic is a simulation. How many vehicles there are, where they go and how fast they drive are made up. The map data has no one-way streets, so only roundabouts and roads with a median are one-way.

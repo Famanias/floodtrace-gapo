@@ -60,6 +60,19 @@ describe('flood water surface', () => {
     expect(flow[1]).toBe(0);
   });
 
+  it('carries the current past a single cell that stands lower than everything around it', () => {
+    const block: FloodCells = {
+      cell: Int32Array.from({ length: 25 }, (_, i) => (2 + Math.floor(i / 5)) * 9 + 2 + (i % 5)),
+      ground: Float32Array.from({ length: 25 }, (_, i) => 5 - 0.03 * (i % 5)), kind: new Uint8Array(25).fill(CELL_LAND),
+    };
+    const field = buildWaterMesh(block, grid, heights);
+    const frame = new Int16Array(25).fill(60);
+    const level = waterLevels(field, block, frame, 0);
+    level[12] -= 0.9;
+    const flow = flowVectors(field, block, level, frame);
+    for (const beside of [11, 12, 13]) expect(flow[beside * 2]).toBeGreaterThan(0);
+  });
+
   it('spreads thinning muddy water into the sea at tide level', () => {
     const seaMask = new Uint8Array(81);
     for (let row = 0; row < 9; row += 1) seaMask[row * 9] = 1;
