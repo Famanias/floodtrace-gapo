@@ -170,6 +170,27 @@ describe('moving vehicles', () => {
     expect(simulation.vehicles.filter(({ path }) => flooded.has(path)).length).toBe(0);
   }, 20_000);
 
+  it('keep going round a roundabout, because those who want to get in wait', () => {
+    const on = (r: number, i: number): [number, number] => [r * Math.cos((i / 12) * 2 * Math.PI), r * Math.sin((i / 12) * 2 * Math.PI)];
+    const circle = Array.from({ length: 13 }, (_, i) => on(20, i % 12));
+    const outer = Array.from({ length: 13 }, (_, i) => on(200, i % 12));
+    const arms = [0, 3, 6, 9].map((i) => road('major', [on(20, i), on(110, i), on(200, i)]));
+    // The outer road is in four pieces, so that it is no roundabout itself.
+    const rest = [0, 3, 6, 9].map((i) => road('major', outer.slice(i, i + 4)));
+    const net = buildTrafficNetwork([road('major', circle), ...arms, ...rest]);
+    expect(net.lanes.filter(({ ring }) => ring)).toHaveLength(4);
+    const simulation = new TrafficSimulation(net, { vehicles: 40 });
+    let [inside, standing] = [0, 0];
+    for (let t = 0; t < 300; t += 0.05) {
+      simulation.advance(0.05);
+      for (const { path, speed, pause } of simulation.vehicles) {
+        if (net.lanes[path]?.ring && pause <= 0) { inside++; if (speed < 0.3) standing++; }
+      }
+    }
+    expect(inside).toBeGreaterThan(1000);
+    expect(standing / inside).toBeLessThan(0.02);
+  }, 20_000);
+
   it('turn round where the water has cut a street off, and nowhere else', () => {
     const rounds = new Set(lanes.map(({ round }) => round));
     const simulation = drive(200, 60, ({ vehicles }) => {

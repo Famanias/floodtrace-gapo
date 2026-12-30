@@ -84,6 +84,9 @@ const STANDING_GAP_M = 1.6;
 const HEADWAY_S = 1.1;
 const LOOK_AHEAD_M = 60;
 const TICK_S = 0.05;
+/** Drivers let those in the roundabout go first, for this long at most, and the ones farther off for less. */
+const YIELD_S = 25;
+const YIELD_FAR_S = 8;
 /** Drivers keep to groups of streets with at least this many metres of lanes when water cuts the city up. */
 const ROUND_TRIP_M = 800;
 /** Drivers who cannot get on try another way after this long, and then every few seconds. */
@@ -525,13 +528,29 @@ export class TrafficSimulation {
 
   /** Whether a vehicle would fit into a lane behind those that are there and those on their way. */
   private room(vehicle: Vehicle, lane: number): boolean {
+    const { paths, lanes } = this.network;
+    // Those already going round a roundabout just follow each other. Only those who want to get in need a gap.
+    const here = paths[vehicle.path];
+    if (!here.turn && here.ring && lanes[lane].ring) return true;
     const last = this.tail[lane];
     const promised = this.promised[lane];
     // Rounding leaves a trace of promises that have been kept.
     if (!last && promised < 0.1) return true;
     // Moving vehicles will have made room by the time this one arrives.
-    const space = last ? last.s - last.length + last.speed * 2 : this.network.paths[lane].length;
+    const space = last ? last.s - last.length + last.speed * 2 : paths[lane].length;
     return space - promised >= vehicle.length + STANDING_GAP_M;
+  }
+
+  /** Whether somebody comes round the roundabout to the place where this vehicle wants to get in. */
+  private mustYield(vehicle: Vehicle, turn: Turn): boolean {
+    const { paths, lanes, arrivals } = this.network;
+    if (!lanes[turn.to].ring || lanes[turn.from].ring || vehicle.waited > YIELD_S) return false;
+    return arrivals[turn.to].some((id) => {
+      const { from } = paths[id] as Turn;
+      if (!lanes[from].ring) return false;
+      const coming = this.tail[from];
+      return coming ? coming.next === id && !coming.stalled : this.promised[from] > 0.1 && vehicle.waited < YIELD_FAR_S;
+    });
   }
 
   /** Let vehicles into the junctions: the bigger road first, then whoever has waited longest, and only onto paths that nobody crosses. */
@@ -553,7 +572,7 @@ export class TrafficSimulation {
       const firstInLine: number[] = [];
       for (const vehicle of waiting) {
         const turn = paths[vehicle.next] as Turn;
-        if (!this.room(vehicle, turn.to)) continue;
+        if (!this.room(vehicle, turn.to) || this.mustYield(vehicle, turn)) continue;
         const crosses = (id: number) => turn.conflicts.has(id);
         const squeezes = vehicle.waited > SQUEEZE_S;
         if (!squeezes && (passes.some((pass) => crosses(pass.turn)) || firstInLine.some(crosses))) {
