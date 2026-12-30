@@ -1,6 +1,6 @@
 """Write where each landmark stands: position, turn, outline and the plain buildings it replaces.
 
-The shapes themselves are code, in spike/landmarks. This file only supplies the map facts they need.
+The shapes themselves are code, in src/city/landmarks. This file only supplies the map facts they need.
 """
 from __future__ import annotations
 

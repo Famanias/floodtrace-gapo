@@ -1,23 +1,19 @@
 # FloodTrace setup guide
 
-FloodTrace is a Vite/React application with an offline Python data pipeline. The browser reads bundled files from `public/data`; it does not call the source APIs at runtime.
+FloodTrace is a Vite and Three.js application with an offline Python data pipeline. The browser reads bundled files from `public/data`; it does not call the source APIs at runtime.
 
 ## Requirements
 
 - Windows 11 or a comparable desktop environment
-- Node.js 24+
-- npm
+- [Bun](https://bun.sh/) 1.3 or newer. Node.js and npm are not needed.
 - Python 3.12
 - [`uv`](https://docs.astral.sh/uv/)
 - FFmpeg only if you want to run visual-reference comparisons
 
-This repository was developed on Windows where the working commands are `node.exe` and `npm.cmd`. If `node` or `npm` resolves to a broken shim, use those exact names.
-
 Check the tools:
 
 ```powershell
-node.exe --version
-npm.cmd --version
+bun --version
 py -3.12 --version
 uv --version
 ffmpeg -version
@@ -28,7 +24,7 @@ ffmpeg -version
 From the repository root:
 
 ```powershell
-npm.cmd install
+bun install
 uv sync --project pipeline
 ```
 
@@ -42,29 +38,25 @@ The first `uv` command creates `pipeline/.venv`. Source downloads and intermedia
 Start the Vite development server:
 
 ```powershell
-npm.cmd run dev
+bun run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`.
+Open the URL printed by Vite, normally `http://localhost:5173`. The 3D city opens there.
 
-The current React shell is the production app entry point. The completed M0 visual spike is available separately at:
-
-```text
-http://localhost:5173/spike/index.html
-```
+The installed Vite version has a known security flaw, so do not add `--host`, which opens the server to the network, until Vite is 8.3.7 or newer.
 
 ## Run checks
 
 Run the JavaScript tests:
 
 ```powershell
-npm.cmd test
+bun run test
 ```
 
 Build the application:
 
 ```powershell
-npm.cmd run build
+bun run build
 ```
 
 Run the Python pipeline tests:
@@ -76,12 +68,12 @@ uv run --project pipeline pytest pipeline/tests -q
 Check runtime dependency advisories:
 
 ```powershell
-npm.cmd audit --omit=dev --audit-level=high
+bun audit --prod --audit-level=high
 ```
 
 ## Rebuild pipeline data
 
-The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, six storms, and their calculated floods. The project uses no satellite photos: the ground is drawn by code in `spike/ground.ts`. Rebuilding all data is optional and requires network access.
+The checked-in `public/data` directory contains the data-complete M1 bundle: terrain, buildings, vegetation, basins, hydro rasters, the 17 Olongapo barangays, hazard overlays, labels, basemap assets, tide constants, six storms, and their calculated floods. The project uses no satellite photos: the ground is drawn by code in `src/city/ground.ts`. Rebuilding all data is optional and requires network access.
 
 Run individual stages in this order:
 
@@ -110,10 +102,10 @@ The `event` stage also fits the tide cycles that `storms` needs. `storms` then w
 After changing the ground, the rivers or a storm, calculate the floods that the 3D view plays:
 
 ```powershell
-npm run simulate
+bun run simulate
 ```
 
-It takes one to two minutes for each storm. Add a storm's id, such as `npm run simulate -- monsoon-2013`, to run only that one.
+It takes one to two minutes for each storm. Add a storm's id, such as `bun run simulate monsoon-2013`, to run only that one.
 
 Or run the complete sequence:
 
@@ -137,7 +129,7 @@ public/data/basemap/buildings.geojson
 After the event and hydro assets exist, generate provisional rating-curve coefficients with:
 
 ```powershell
-npm.cmd run calibrate
+bun run calibrate
 ```
 
 The calibration script expects the following files, which are included in the checked-in M1 bundle:
@@ -159,26 +151,26 @@ Visual capture uses Playwright, a headed Chromium window, and port `5179`.
 Install the Playwright browser once if needed:
 
 ```powershell
-npx.cmd playwright install chromium
+bunx playwright install chromium
 ```
 
 Run the harness self-test:
 
 ```powershell
-npm.cmd run visual:selftest
+bun run visual:selftest
 ```
 
-Capture the M0/M1 spike with a lightweight viewport:
+Capture the city with a lightweight viewport:
 
 ```powershell
-npm.cmd run visual:capture -- --page spike --out docs/visual-checks/m1 --viewport 800x410
+bun run visual:capture --out docs/visual-checks/m1 --viewport 800x410
 ```
 
 The reference frames and side-by-side comparisons are not included in this repository because they show third-party video. If you have the reference video, set its path as described below, extract the frames, and then compare the captured views with them:
 
 ```powershell
-npm.cmd run visual:reference
-npm.cmd run visual:compare -- --out docs/visual-checks/m1
+bun run visual:reference
+bun run visual:compare --out docs/visual-checks/m1
 ```
 
 The `800x410` viewport keeps the reference aspect ratio while reducing GPU load. The original `1560x800` capture is available when a full-resolution pass is needed.
@@ -194,8 +186,11 @@ Change that path if the reference video is stored elsewhere. If port `5179` is a
 ## Useful files
 
 ```text
-src/                    React shell, data parsers, and hydrology engine
-spike/                  M0 Three.js visual spike
+index.html              The page that opens at the root address
+src/city/               The 3D city, its controls and the storm player
+src/hydrology/          Flood calculations
+src/data/, src/geo/     Data parsers and map coordinates
+scripts/                Flood simulation, calibration and visual checks
 pipeline/               Offline Python data pipeline
 public/data/            Bundled runtime assets
 docs/visual-checks/m1/ M1 low-load captures and metrics

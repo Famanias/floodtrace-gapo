@@ -1,8 +1,8 @@
 /**
  * Runs the flood model for one or more storms and saves the results that the 3D view plays.
  *
- *   npm run simulate                  every storm
- *   npm run simulate -- monsoon-2013  one storm
+ *   bun run simulate               every storm
+ *   bun run simulate monsoon-2013  one storm
  *
  * A storm takes one to two minutes.
  */

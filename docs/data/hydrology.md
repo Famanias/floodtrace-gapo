@@ -1,6 +1,6 @@
 # How the flood simulation works
 
-The 3D demo plays floods that were calculated ahead of time by `npm run simulate`. No flood is placed by hand. Rain falls on the measured shape of the land, and the water goes where the calculation takes it.
+The 3D demo plays floods that were calculated ahead of time by `bun run simulate`. No flood is placed by hand. Rain falls on the measured shape of the land, and the water goes where the calculation takes it.
 
 > This is a prototype for learning. It is not a warning tool, and its settings have not been checked by a hydrologist.
 
@@ -90,8 +90,8 @@ Two faults in it are fixed. Every river used to have the same 2 m³/s dry-weathe
 
 ```sh
 uv run --project pipeline python -m floodtrace_pipeline storms   # rebuild the storm files from storms.toml
-npm run simulate                                                 # all storms, one to two minutes each
-npm run simulate -- monsoon-2013                                 # one storm
+bun run simulate                                                 # all storms, one to two minutes each
+bun run simulate monsoon-2013                                    # one storm
 ```
 
 Results go to `public/data/flood`: `cells.bin` lists the 30 m squares, and each storm has a `.json` with its rain, levels and counts and a `.bin` with the water depth every half hour.

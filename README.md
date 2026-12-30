@@ -18,23 +18,23 @@ It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 mons
 
 **Only planned**
 
-- The main app, with a 2D map. The main page shows only the project name for now.
+- A 2D map beside the 3D view.
 - Sensor, resource and forecast views.
 
-## Open the demo
+## Open the city
 
-You need [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 24 or newer (which includes npm), and a browser with WebGL 2, such as a recent Chrome or Edge.
+You need [Git](https://git-scm.com/), [Bun](https://bun.sh/) 1.3 or newer, and a browser with WebGL 2, such as a recent Chrome or Edge.
 
 > **Full detail is heavy on the graphics card.** It draws about five million triangles. Phones and tablets get a lighter version by themselves. On a slow laptop, add `?quality=light` to the address to get it too.
 
 ```sh
 git clone https://github.com/Famanias/floodtrace-gapo.git
 cd floodtrace-gapo
-npm ci
-npm run dev
+bun install
+bun run dev
 ```
 
-Then open <http://localhost:5173/spike/index.html>. If the terminal shows a different port, use that one.
+Then open <http://localhost:5173>. If the terminal shows a different port, use that one.
 
 - Drag to move, right-drag to turn, and scroll to zoom.
 - The buttons along the bottom are the three things to do: **Explore** the city, visit its **Landmarks**, or play one of the **Storms**. Press the lit button again to hide its panel.
@@ -42,13 +42,13 @@ Then open <http://localhost:5173/spike/index.html>. If the terminal shows a diff
 - The button in the top right corner opens the settings. Frame rate, camera position and what has loaded are there under **Technical details**.
 - Press `Ctrl+C` in the terminal to stop.
 
-### Make a copy for a web page or a phone
+### Build it for a web host
 
 ```sh
-npm run build:web
+bun run build
 ```
 
-This writes a small site to `dist/web` (about 15 MB), with the data packed and every address relative. It needs a web server that can send plain files, and a browser from 2023 or newer. On a phone it draws simpler buildings, fewer trees and softer shadows, and lowers the resolution if frames come slowly. When it is night in Olongapo, this copy opens in afternoon light instead of the current time.
+This writes the finished site to `dist`. Any host for plain files can serve it from the top of an address. To try it on your own computer first, run `bun run preview`.
 
 ![Olongapo City from above, with the river running past dense blocks of buildings](docs/images/city.jpg)
 
@@ -68,15 +68,17 @@ This writes a small site to `dist/web` (about 15 MB), with the data packed and e
 
 1. A Python pipeline downloads public map, terrain and weather data and turns it into files the browser can load. The results are already in `public/data`, so you do not need to run it.
 2. The browser loads those files and draws the city with [Three.js](https://threejs.org/).
-3. The flood calculations are separate TypeScript code in `src/hydrology`. `npm run simulate` runs them ahead of time and saves the results in `public/data/flood`, which `spike/flood` plays back. The [flood notes](docs/data/hydrology.md) explain the method and its limits.
+3. The flood calculations are separate TypeScript code in `src/hydrology`. `bun run simulate` runs them ahead of time and saves the results in `public/data/flood`, which `src/city/flood` plays back. The [flood notes](docs/data/hydrology.md) explain the method and its limits.
 
-The demo code is in `spike`. The main app will use React. Vite runs the project, and the pipeline uses Rasterio and WhiteboxTools, among others.
+The city itself is in `src/city`, starting from `index.html`. Vite runs the project, and the pipeline uses Rasterio and WhiteboxTools, among others.
 
 ## Run the tests
 
 ```sh
-npm test
+bun run test
 ```
+
+Include the word `run`. Plain `bun test` starts a different test runner.
 
 The pipeline has its own tests, which need [uv](https://docs.astral.sh/uv/):
 
@@ -88,7 +90,7 @@ The [setup guide](SETUP_GUIDE.md) covers the pipeline and other tools.
 
 ## The ground
 
-There are no satellite photos in this project. Land cover data says where forest, grass, farmland, buildings and shore are, and code in `spike/ground.ts` draws each surface. The patterns are generated in `spike/groundTextures.ts` when the demo starts.
+There are no satellite photos in this project. Land cover data says where forest, grass, farmland, buildings and shore are, and code in `src/city/ground.ts` draws each surface. The patterns are generated in `src/city/groundTextures.ts` when the demo starts.
 
 ## Data credits
 

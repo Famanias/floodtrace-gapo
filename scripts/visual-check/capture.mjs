@@ -8,13 +8,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const config = JSON.parse(await readFile(path.join(root, 'docs/visual-checks/views.json'), 'utf8'));
 
 function parseArgs(argv) {
-  const args = { page: 'spike', out: '', viewport: '1560x800', metricsOnly: false };
+  const args = { page: 'app', out: '', viewport: '1560x800', metricsOnly: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--metrics-only') args.metricsOnly = true;
     else if (arg === '--page' || arg === '--out' || arg === '--viewport') args[arg.slice(2)] = argv[++i];
   }
-  if (!['spike', 'app', 'stub'].includes(args.page)) throw new Error(`Unknown page: ${args.page}`);
+  if (!['app', 'stub'].includes(args.page)) throw new Error(`Unknown page: ${args.page}`);
   const match = /^([1-9][0-9]*)x([1-9][0-9]*)$/.exec(args.viewport);
   if (!match) throw new Error(`Invalid viewport: ${args.viewport}`);
   args.width = Number(match[1]);
@@ -26,9 +26,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 const outputDir = path.resolve(root, args.out);
 await mkdir(outputDir, { recursive: true });
-const pagePath = args.page === 'spike'
-  ? '/spike/index.html?capture=1'
-  : args.page === 'app' ? '/?capture=1' : '/scripts/visual-check/stub.html?capture=1';
+const pagePath = args.page === 'app' ? '/?capture=1' : '/scripts/visual-check/stub.html?capture=1';
 
 const server = await createServer({ root, server: { port: 5179, strictPort: true } });
 const browser = await chromium.launch({ headless: false, args: ['--ignore-gpu-blocklist'] });
