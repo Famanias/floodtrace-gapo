@@ -19,6 +19,7 @@
 Philippines administrative boundaries (PSA/NAMRIA via OCHA HDX COD-AB), CC BY-IGO.
 
 - **Storm rain (`events/*.json`):** recorded totals from PAGASA, the Olongapo City Comprehensive Development Plan and news reports, each listed with its link in the file. The hour-by-hour pattern, wind, temperature and humidity come from ERA5 hourly data (Copernicus Climate Change Service, [doi:10.24381/cds.adbb2d47](https://doi.org/10.24381/cds.adbb2d47)). Contains modified Copernicus Climate Change Service information 2026. Neither the European Commission nor ECMWF is responsible for any use that may be made of it.
+- **Wind in the trees:** the average speed and direction come from the same ERA5 hours. Gusts are estimated at one and a half times the average, and days without a storm show a made-up light breeze of 10 km/h.
 - **Tide cycles (`hydro/tide-constants.json`):** fitted to sea-level data by Open-Meteo.com (Marine API), CC BY 4.0.
 - **Floods (`flood/*`):** calculated by `npm run simulate` from the files above. They are model estimates, not observations.
 

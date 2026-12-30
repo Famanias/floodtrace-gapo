@@ -6,7 +6,7 @@ import type { AtmosphereState } from '../atmosphere';
 import { createFloodLabels } from './labels';
 import { loadFloodCells, loadRun, loadStormChoices, type LoadedRun } from './load';
 import { createFloodPanel } from './panel';
-import { clockAt, peakFrame, valueAt, weatherAt } from './playback';
+import { clockAt, peakFrame, valueAt, weatherAt, type StormWeather } from './playback';
 import { createStormEffects } from './rain';
 import { CLEAR_SKY, type StormSky } from './stormLight';
 import { createFloodWater, type FloodWater } from './water';
@@ -35,6 +35,8 @@ export interface FloodViewOptions {
   /** Raised and lowered with the tide while a storm is showing. */
   sea: THREE.Object3D;
   setStorm: (sky: StormSky) => void;
+  /** The storm's wind at the time shown, or undefined in calm weather. */
+  setWind?: (wind: Pick<StormWeather, 'windKph' | 'windFromDeg'> | undefined) => void;
   /** Light the scene for a clock time. */
   setClock: (hours: number, dayOfYear?: number) => void;
   goTo: (view: ViewSpec) => void;
@@ -101,6 +103,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     sea.position.y = calmSeaY + valueAt(run.tideM, frame);
     labels.setFrame(frame);
     lightFor(weather);
+    options.setWind?.(weather);
     if (followClock) {
       const clock = clockAt(run, frame);
       if (!(Math.abs(clock.hours - litHours) < CLOCK_STEP_HOURS)) {
@@ -122,6 +125,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     } else {
       sea.position.y = calmSeaY;
       lightFor(CLEAR_SKY);
+      options.setWind?.(undefined);
     }
   };
   const setPlaying = (next: boolean) => {
