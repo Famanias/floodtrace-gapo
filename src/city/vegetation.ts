@@ -5,7 +5,9 @@ import { takePictures } from './plants/pictures';
 import {
   createModelMaterial, createModelShadowMaterial, createPictureMaterial, createPictureShadowMaterial, createPlantUniforms,
 } from './plants/shading';
+import { groundPlanUniforms } from './ground';
 import type { Site } from './plants/site';
+import { Turf, type TurfQuality } from './plants/turf';
 import { growGroundPlants } from './plants/undergrowth';
 import { PlantWind, type Wind } from './plants/wind';
 import { addPatchTrees, PlantList, type Planting } from './settleTrees';
@@ -37,6 +39,8 @@ export interface PlantQuality {
   fillForestM: number;
   /** Grass and undergrowth reach this far. 0 leaves them out. */
   groundPlantsM: number;
+  /** Single blades of grass around the viewer. */
+  turf: TurfQuality;
   /** Pixels per side of each far-away picture, and of each picture of leaves. */
   pictureCell: number;
   leafCell: number;
@@ -240,6 +244,8 @@ export function buildVegetation(
   quality: PlantQuality,
   /** Finish all work at once, for still pictures. */
   hurry = false,
+  /** The drawn ground, whose plan decides where grass grows. Without it there are no blades. */
+  ground?: THREE.Material,
 ): Vegetation {
   const group = new THREE.Group();
   group.name = 'vegetation';
@@ -344,6 +350,9 @@ export function buildVegetation(
     cell.mesh = mesh;
     return cell;
   };
+
+  const turf = ground && quality.turf.reachM > 0 ? new Turf(site, quality.turf, groundPlanUniforms(ground), uniforms) : undefined;
+  if (turf) group.add(turf.group);
 
   const eye = uniforms.uEye.value;
   const listedAt = new THREE.Vector3(Number.NaN, 0, 0);
@@ -478,6 +487,7 @@ export function buildVegetation(
       groundListedAt.copy(eye);
       listGroundPlants();
     }
+    turf?.update(eye, camera, renderer.domElement.height, hurry);
     return moved || grown;
   };
 
@@ -488,7 +498,7 @@ export function buildVegetation(
       let total = drawnFar;
       for (const pool of [...near, ...mid, ...groundPools]) total += pool.drawn;
       for (const { count } of treeCells.values()) total += count;
-      return total;
+      return total + (turf?.drawn ?? 0);
     },
     setWind: (next) => wind.set(next, hurry),
     setSun: (x, y, z) => {

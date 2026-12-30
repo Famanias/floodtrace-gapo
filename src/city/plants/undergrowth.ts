@@ -6,15 +6,15 @@ import type { Site } from './site';
 
 const STEP_M = 1.5;
 
-/** Chance of each small plant on a spot of 1.5 by 1.5 metres. */
+/** Chance of each small plant on a spot of 1.5 by 1.5 metres. Short grass grows blade by blade: see turf.ts. */
 function chances(cover: number): Partial<Record<GroundPlant, number>> {
   switch (cover) {
-    case LANDCOVER.tree: return { [GROUND_PLANT.taro]: 0.34, [GROUND_PLANT.grass]: 0.3, [GROUND_PLANT.cogon]: 0.05 };
-    case LANDCOVER.shrub: return { [GROUND_PLANT.cogon]: 0.34, [GROUND_PLANT.grass]: 0.4, [GROUND_PLANT.taro]: 0.06 };
-    case LANDCOVER.grass: return { [GROUND_PLANT.grass]: 0.66, [GROUND_PLANT.cogon]: 0.14 };
-    case LANDCOVER.crop: return { [GROUND_PLANT.grass]: 0.45, [GROUND_PLANT.taro]: 0.14 };
-    case LANDCOVER.built: return { [GROUND_PLANT.grass]: 0.12, [GROUND_PLANT.taro]: 0.025 };
-    case LANDCOVER.bare: return { [GROUND_PLANT.grass]: 0.05 };
+    case LANDCOVER.tree: return { [GROUND_PLANT.taro]: 0.34, [GROUND_PLANT.grass]: 0.1, [GROUND_PLANT.cogon]: 0.05 };
+    case LANDCOVER.shrub: return { [GROUND_PLANT.cogon]: 0.34, [GROUND_PLANT.grass]: 0.1, [GROUND_PLANT.taro]: 0.06 };
+    case LANDCOVER.grass: return { [GROUND_PLANT.cogon]: 0.05 };
+    case LANDCOVER.crop: return { [GROUND_PLANT.taro]: 0.1 };
+    case LANDCOVER.built: return { [GROUND_PLANT.taro]: 0.025, [GROUND_PLANT.cogon]: 0.015 };
+    case LANDCOVER.bare: return { [GROUND_PLANT.cogon]: 0.03 };
     default: return {};
   }
 }

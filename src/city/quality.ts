@@ -21,6 +21,8 @@ export interface Quality {
   buildingDetail: DetailRange | undefined;
   /** How many times larger the ground mesh's allowed height errors are. */
   groundError: number;
+  /** Pixels per side of each close-up picture of the ground: grass, sand, concrete and so on. */
+  surfaceSize: number;
   plants: PlantQuality;
   roads: RoadOptions;
   /** Poles, wires, lamps and vehicles near the viewer. */
@@ -44,6 +46,7 @@ const FULL: Quality = {
   simpleBuildings: false,
   buildingDetail: { midM: 280, nearM: 150, sliceMs: 3, maxTriangles: 2_500_000 },
   groundError: 1,
+  surfaceSize: 1024,
   plants: {
     nearM: 75,
     midM: 230,
@@ -53,6 +56,7 @@ const FULL: Quality = {
     maxFar: 160_000,
     fillForestM: 7000,
     groundPlantsM: 90,
+    turf: { reachM: 62, tuftsPerM2: 32 },
     pictureCell: 128,
     leafCell: 256,
     smoothEdges: false,
@@ -76,6 +80,7 @@ const LIGHT: Quality = {
   // Phones close pages that hold too much, so keep only the nearest houses.
   buildingDetail: { midM: 140, nearM: 70, sliceMs: 2, maxTriangles: 350_000 },
   groundError: 3,
+  surfaceSize: 512,
   // About 200,000 triangles for all plants together, also in dense forest.
   plants: {
     nearM: 32,
@@ -85,6 +90,7 @@ const LIGHT: Quality = {
     maxFar: 32_000,
     fillForestM: 3500,
     groundPlantsM: 0,
+    turf: { reachM: 0, tuftsPerM2: 0 },
     pictureCell: 64,
     leafCell: 128,
     smoothEdges: true,

@@ -1,4 +1,5 @@
 import { fetchData } from '../../data/fetchData';
+import type { Surfaces } from '../surfaces/paint';
 import { buildModels, siteToScene, type Landmarks, type LandmarkSite } from './build';
 import type { Point } from './kit';
 import { MODELS } from './models';
@@ -39,8 +40,8 @@ export function validateLandmarkSites(raw: unknown): LandmarkSite[] {
 }
 
 /** Build every landmark. With detailed false, small parts are left out so that a phone can draw them. */
-export function buildLandmarks(sites: LandmarkSite[], sample: (x: number, z: number) => number, detailed = true): Landmarks {
-  return buildModels(MODELS, sites, sample, detailed);
+export function buildLandmarks(sites: LandmarkSite[], sample: (x: number, z: number) => number, detailed = true, surfaces?: Pick<Surfaces, 'color' | 'shape'>): Landmarks {
+  return buildModels(MODELS, sites, sample, detailed, surfaces);
 }
 
 let sites: Promise<LandmarkSite[]> | undefined;
@@ -77,6 +78,6 @@ export function landmarkClearings(list: LandmarkSite[]): Array<{ x: number; z: n
 }
 
 /** Load the landmarks. Phones get a simpler version of each when detailed is false. */
-export async function loadLandmarks(sample: (x: number, z: number) => number, detailed = true): Promise<Landmarks> {
-  return buildLandmarks(await loadLandmarkSites(), sample, detailed);
+export async function loadLandmarks(sample: (x: number, z: number) => number, detailed = true, surfaces?: Pick<Surfaces, 'color' | 'shape'>): Promise<Landmarks> {
+  return buildLandmarks(await loadLandmarkSites(), sample, detailed, surfaces);
 }

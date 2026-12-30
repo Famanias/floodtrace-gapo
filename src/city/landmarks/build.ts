@@ -4,6 +4,7 @@ import type { ViewSpec } from '../../geo/view';
 import { ModelBuilder, type Point } from './kit';
 import type { LandmarkModel } from './model';
 import type { LandmarkId } from './models';
+import type { Surfaces } from '../surfaces/paint';
 import { createLandmarkMaterials, type Layer } from './surfaces';
 
 export interface LandmarkSite {
@@ -83,7 +84,7 @@ export function landmarkView(site: LandmarkSite, model: LandmarkModel): ViewSpec
  * Build every landmark. All of them together cost one draw call per layer: solid parts, glass and lamps.
  * With detailed false, small parts are left out so that a phone can draw them.
  */
-export function buildModels(catalog: Partial<Record<LandmarkId, LandmarkModel>>, sites: LandmarkSite[], sample: (x: number, z: number) => number, detailed = true): Landmarks {
+export function buildModels(catalog: Partial<Record<LandmarkId, LandmarkModel>>, sites: LandmarkSite[], sample: (x: number, z: number) => number, detailed = true, surfaces?: Pick<Surfaces, 'color' | 'shape'>): Landmarks {
   const models = new THREE.Group();
   models.name = 'landmarks';
   const names: Landmarks['names'] = [];
@@ -102,7 +103,7 @@ export function buildModels(catalog: Partial<Record<LandmarkId, LandmarkModel>>,
     names.push({ name: model.name, position: new THREE.Vector3(site.x, ground + model.height + 2, site.z) });
   }
 
-  const { byLayer, setNight } = createLandmarkMaterials();
+  const { byLayer, setNight } = createLandmarkMaterials(surfaces);
   for (const [layer, geometries] of merged) {
     const mesh = new THREE.Mesh(joinGeometries(geometries), byLayer[layer]);
     mesh.name = `landmark-${layer}`;

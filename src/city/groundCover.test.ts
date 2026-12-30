@@ -3,8 +3,9 @@ import type { GridInfo } from '../geo/grid';
 import { buildGroundMaps, LANDCOVER, windowMean } from './groundCover';
 
 const SIZE = 9;
-// The grid starts at scene x = 0, on the port side of the beach front limit.
+// The grid starts at the scene's origin, outside the harbour.
 const grid: GridInfo = { crs: 'EPSG:32651', cellSize: 30, width: SIZE, height: SIZE, west: 0, north: 0, originE: 0, originN: 0 };
+const harbourGrid: GridInfo = { ...grid, originN: 2000 };
 const cells = SIZE * SIZE;
 const middle = 4 * SIZE + 4;
 
@@ -50,8 +51,23 @@ describe('ground cover weights', () => {
   it('keeps the port quays paved but gives the Barretto shore a beach', () => {
     const { sea, heights, landcover } = coast(LANDCOVER.built);
     const shore = (4 * SIZE + 3) * 4 + 3;
-    expect(buildGroundMaps(grid, heights, landcover, sea).coverB[shore]).toBe(0);
-    expect(buildGroundMaps({ ...grid, originE: 2000 }, heights, landcover, sea).coverB[shore]).toBeGreaterThan(150);
+    expect(buildGroundMaps(harbourGrid, heights, landcover, sea).coverB[shore]).toBe(0);
+    expect(buildGroundMaps(grid, heights, landcover, sea).coverB[shore]).toBeGreaterThan(150);
+  });
+
+  it('keeps lawns beside the harbour green, without sand or planted rows', () => {
+    for (const cover of [LANDCOVER.grass, LANDCOVER.crop]) {
+      const { sea, heights, landcover } = coast(cover);
+      expect(weights(buildGroundMaps(harbourGrid, heights, landcover, sea), 4 * SIZE + 3)).toEqual([0, 255, 0, 0, 0, 0, 0, 0]);
+    }
+  });
+
+  it('takes farmland among houses for empty lots, and leaves the rest to the farmers', () => {
+    const landcover = new Uint8Array(cells).fill(LANDCOVER.crop);
+    const heights = new Float32Array(cells).fill(5);
+    expect(weights(buildGroundMaps(grid, heights, landcover), middle)[2]).toBe(255);
+    for (let row = 0; row < SIZE; row++) landcover.fill(LANDCOVER.built, row * SIZE, row * SIZE + 3);
+    expect(weights(buildGroundMaps(grid, heights, landcover), middle)[1]).toBe(255);
   });
 
   it('marks ridges as higher and drier than valleys', () => {

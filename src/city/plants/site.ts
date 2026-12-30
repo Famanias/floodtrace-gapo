@@ -6,6 +6,8 @@ import type { Obstacles } from './obstacles';
 /** Trunks keep this far from the edge of a road, which leaves room for the pavement and the power poles. */
 export const ROADSIDE_M = 2.5;
 const SHORE_REACH_M = 55;
+/** Larger roads have a kerb and a pavement this wide. */
+const PAVEMENT_M = 1.65;
 
 /** Answers what the mapped data says about a spot: its land cover, the sea, rivers, roads and buildings. */
 export class Site {
@@ -56,6 +58,13 @@ export class Site {
   /** Metres to the nearest road edge, Infinity beyond 12. */
   roadside(x: number, z: number): number {
     return this.roads?.edgeDistance(x, z) ?? Infinity;
+  }
+
+  /** Whether a carriageway or its pavement covers the spot. */
+  paved(x: number, z: number): boolean {
+    const { roads } = this;
+    if (!roads) return false;
+    return roads.edgeDistance(x, z, ({ roadClass }) => roadClass !== 'local') < PAVEMENT_M || roads.edgeDistance(x, z) < 0.05;
   }
 
   inBuilding(x: number, z: number): boolean {

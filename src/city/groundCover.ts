@@ -26,8 +26,15 @@ export interface GroundMaps {
 
 const BEACH_MAX_ELEVATION_M = 4;
 const BEACH_MAX_SLOPE = 0.16;
-/** West of this scene x the built-up shore (Kalaklan, Barretto, Subic) is beach front. East of it are the port's quays. */
-export const BEACH_FRONT_MAX_X = -1500;
+/**
+ * The harbour front, from the marina at the river mouth to the port, in scene metres. Its shore is quays, piers and
+ * boulders with lawns behind them. Everywhere else, low land at the sea is a beach.
+ */
+export const HARBOUR = { minX: -1850, minZ: 600, maxX: 3200, maxZ: 5200 } as const;
+const inHarbour = (x: number, z: number): boolean => x > HARBOUR.minX && x < HARBOUR.maxX && z > HARBOUR.minZ && z < HARBOUR.maxZ;
+/** Mapped farmland with this share of houses around it is a lawn or an empty lot. */
+const TOWN_SHARE = 0.18;
+const TOWN_RADIUS_CELLS = 4;
 const RELIEF_RADIUS_CELLS = 6;
 const RELIEF_RANGE_M = 35;
 
@@ -83,6 +90,7 @@ export function buildGroundMaps(grid: GridInfo, heights: Float32Array, landcover
   const coverB = new Uint8Array(count * 4);
   const site = new Uint8Array(count * 4);
   const mean = windowMean(heights, width, height, RELIEF_RADIUS_CELLS);
+  const town = windowMean(Float32Array.from({ length: count }, (_, i) => (landcover?.[i] === LANDCOVER.built ? 1 : 0)), width, height, TOWN_RADIUS_CELLS);
   const at = (row: number, col: number) =>
     heights[Math.max(0, Math.min(height - 1, row)) * width + Math.max(0, Math.min(width - 1, col))] ?? 0;
 
@@ -94,6 +102,8 @@ export function buildGroundMaps(grid: GridInfo, heights: Float32Array, landcover
       const slopeZ = (at(row + 1, col) - at(row - 1, col)) / (2 * cellSize);
       const slope = Math.hypot(slopeX, slopeZ);
 
+      const harbour = inHarbour(grid.west + (col + 0.5) * cellSize - grid.originE, grid.originN - (grid.north - (row + 0.5) * cellSize));
+
       let forest = 0;
       let grass = 0;
       let crop = 0;
@@ -104,7 +114,7 @@ export function buildGroundMaps(grid: GridInfo, heights: Float32Array, landcover
       switch (landcover?.[i]) {
         case LANDCOVER.tree: forest = 1; break;
         case LANDCOVER.shrub: forest = 0.45; grass = 0.55; break;
-        case LANDCOVER.crop: crop = 1; break;
+        case LANDCOVER.crop: harbour || (town[i] ?? 0) > TOWN_SHARE ? (grass = 1) : (crop = 1); break;
         case LANDCOVER.built: built = 1; break;
         case LANDCOVER.bare: bare = 1; break;
         case LANDCOVER.water: water = 1; break;
@@ -116,9 +126,7 @@ export function buildGroundMaps(grid: GridInfo, heights: Float32Array, landcover
       // Beaches: low, gentle land that touches the sea, except along the port.
       let sand = 0;
       const isSea = sea?.[i] === 1;
-      const x = grid.west + (col + 0.5) * cellSize - grid.originE;
-      const beachFront = x < BEACH_FRONT_MAX_X || (built === 0 && water === 0);
-      if (sea && !isSea && beachFront && wetland === 0 && elevation < BEACH_MAX_ELEVATION_M && slope < BEACH_MAX_SLOPE) {
+      if (sea && !isSea && !harbour && wetland === 0 && elevation < BEACH_MAX_ELEVATION_M && slope < BEACH_MAX_SLOPE) {
         if (touchesSea(sea, width, height, row, col)) sand = 0.75;
       }
       const rest = 1 - sand;

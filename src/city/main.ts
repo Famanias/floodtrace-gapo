@@ -8,6 +8,8 @@ import { viewToCamera, type CameraPose, type ViewSpec } from '../geo/view';
 import { applyView, clampAboveTerrain, flightMs, flightPose, groundShift } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
+import { setGroundWet } from './ground';
+import { paintSurfaces } from './surfaces/paint';
 import { createClouds } from './clouds';
 import { CloudShadows } from './clouds/shadows';
 import { FAIR_WEATHER } from './clouds/weather';
@@ -160,6 +162,8 @@ async function start() {
   const clouds = createClouds(renderer, quality.clouds, { shadows: cloudShadows, still: capture });
   scene.add(clouds.object);
 
+  const surfaces = paintSurfaces(renderer, quality.surfaceSize, 4);
+  renderer.domElement.addEventListener('webglcontextrestored', surfaces.paint);
   // Without the file there are no walls to fit the ground to; the layer below reports the failure.
   const bankRuns = await loadBankRuns().catch(() => []);
   const terrain = createTerrain(
@@ -170,6 +174,7 @@ async function start() {
     data.sea.ok ? data.sea.value : undefined,
     roadLines.lines,
     quality.groundError,
+    surfaces,
   );
   if (quality.dropMeshCopies) dropMeshCopies(terrain);
   scene.add(terrain);
@@ -233,6 +238,7 @@ async function start() {
     // Storm clouds darken the day a little, but not enough to switch the street lamps on.
     const lampsOn = THREE.MathUtils.smoothstep(atmosphere.state.lighting.nightFactor, 0.35, 0.85);
     setRoadsWeather(roads, { wet: roadWetness, night: lampsOn });
+    setGroundWet(terrain.material, roadWetness);
     roadside?.setNight(lampsOn);
     // Drivers switch their lamps on in heavy rain too. Cloud takes the edge off every shadow.
     const { keyLightDirection, keyLightIntensity, hemiIntensity } = atmosphere.state.lighting;
@@ -516,7 +522,7 @@ async function start() {
         loadSite(ground, data.landcover.ok ? data.landcover.value : undefined, data.sea.ok ? data.sea.value : undefined, roadIndex),
       ]);
       const planting = await settleTrees(raw.tiles, raw.instances, site, { gardens: true, fillWithinM: quality.plants.fillForestM });
-      return buildVegetation(renderer, planting, site, quality.plants, capture);
+      return buildVegetation(renderer, planting, site, quality.plants, capture, terrain.material);
     },
     (loaded) => {
       vegetation.add(loaded.group);
@@ -537,7 +543,7 @@ async function start() {
     setBuildingsNightFactor(buildings, atmosphere.state.lighting.nightFactor);
     layerStatus['building heights'] = describeHeights(loaded);
   });
-  loadLayer('landmarks', () => loadLandmarks(sample, !quality.simpleBuildings), (loaded) => {
+  loadLayer('landmarks', () => loadLandmarks(sample, !quality.simpleBuildings, surfaces), (loaded) => {
     landmarkRuntime = loaded;
     moveChildren(landmarks, loaded.models);
     landmarkNames.set(loaded.names);
@@ -556,7 +562,7 @@ async function start() {
         loadPiers(ground, roadLines.lines),
       ]);
       const { lines } = roadLines;
-      const surface = createRoads(lines, roadIndex, ground, landcover, { ...quality.roads, occupied });
+      const surface = createRoads(lines, roadIndex, ground, landcover, { ...quality.roads, occupied, surfaces });
       const junctions = findJunctions(lines, occupied).lines;
       const network = buildTrafficNetwork(lines, junctions);
       const furniture = createRoadside(lines, roadIndex, ground, landcover, {

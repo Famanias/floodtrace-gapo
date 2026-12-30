@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { sceneToGrid } from '../geo/grid';
 import type { Ground } from '../geo/ground';
 import type { RoadWeather } from './roadMaterial';
-import { createRoadMaterial, setRoadWeather, SURFACE } from './roadMaterial';
+import { createRoadMaterial, setRoadWeather, SURFACE, type RoadMaterialOptions } from './roadMaterial';
 import type { Corner, CornerFoot, LineJunctions, Occupied } from './roadJunctions';
 import { breaksAlong, edgeOpen, findJunctions, placeAt } from './roadJunctions';
 import { findRoadHeights } from './roadDecks';
@@ -469,6 +469,8 @@ export interface RoadOptions {
   details?: boolean;
   /** Lane paint and slab joints. Default true. */
   paint?: boolean;
+  /** The painted close-up surfaces, for stains, cracks and stones. */
+  surfaces?: RoadMaterialOptions['surfaces'];
   /** Leave out roads that start outside the fine city square. Default false. */
   cityOnly?: boolean;
   /** Whether a building stands at a point, so that corners and pavements leave room for it. */
@@ -550,7 +552,7 @@ export function buildRoadGeometries(
 export function createRoads(lines: RoadLine[], index: RoadIndex, ground: Ground, landcover?: Uint8Array, options?: RoadOptions): THREE.Group {
   const group = new THREE.Group();
   group.name = 'roads';
-  const material = createRoadMaterial({ paint: options?.paint });
+  const material = createRoadMaterial({ paint: options?.paint, surfaces: options?.surfaces });
   group.userData.roadMaterial = material;
   for (const geometry of buildRoadGeometries(lines, index, ground, landcover, options)) {
     const mesh = new THREE.Mesh(geometry, material);

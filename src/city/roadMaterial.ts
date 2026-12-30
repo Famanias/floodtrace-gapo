@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Surfaces } from './surfaces/paint';
+import { SURFACE_READ } from './surfaces/read';
 
 /** Values of the `kind` part of the aRoad attribute. */
 export const SURFACE = { major: 0, minor: 1, local: 2, sidewalk: 3, structure: 4 } as const;
@@ -6,6 +8,8 @@ export const SURFACE = { major: 0, minor: 1, local: 2, sidewalk: 3, structure: 4
 export interface RoadMaterialOptions {
   /** Lane lines, arrows, zebra crossings and painted kerbs. Default true. */
   paint?: boolean;
+  /** The painted close-up surfaces. They give roads their stains, cracks and stones. */
+  surfaces?: Pick<Surfaces, 'color' | 'shape'>;
 }
 
 export interface RoadWeather {
@@ -470,7 +474,53 @@ vec2 roadLamp(float k, vec4 road, vec3 toLeft, vec3 forward, vec3 up, vec3 eye, 
   return vec2(pool, lobe * lobe * fresnel * (1.0 - smoothstep(40.0, 70.0, abs(local.y))));
 }`;
 
-const PARS = `${HELPERS}${ASPHALT}${CONCRETE}${PAINT}${LAMPS}`;
+/** Stains, cracks, patches and stones from the painted surfaces. They stay visible from much farther than the fine lines above. */
+const WEATHERED = `
+#ifdef ROAD_SURFACES
+${SURFACE_READ}
+void roadWeathered(inout RoadLook look, float kind, vec2 p, vec2 gx, vec2 gy, vec4 road, vec2 rx, vec2 ry) {
+  // Paving far away is finer than a pixel.
+  float seen = 1.0 - smoothstep(0.8, 2.5, rPixel);
+  if (seen <= 0.0) return;
+  float broken = roadNoise(p * 0.11) * 6.0 + roadNoise(p * 0.031 + 40.0) * 5.0;
+  Surface stains = readScattered(LAYER_YARD, p / 13.0, gx / 13.0, gy / 13.0, broken * 0.5);
+  float stain = dot(surfaceAccent(stains.color, LAYER_YARD), vec3(0.3, 0.5, 0.2));
+  if (kind < 1.5) {
+    Surface near = readScattered(LAYER_ASPHALT, p / 4.0, gx / 4.0, gy / 4.0, broken);
+    // The same surface again, three times as large, for long cracks and big patches.
+    const mat2 turned = mat2(0.7986, 0.6018, -0.6018, 0.7986);
+    Surface wide = readScattered(LAYER_ASPHALT, turned * p / 13.0, turned * gx / 13.0, turned * gy / 13.0, broken + 3.0);
+    float large = smoothstep(0.004, 0.03, rPixel);
+    // Traffic wears a street evenly, so its spots are fainter than those on a yard, but cracks stay dark.
+    vec3 accent = pow(surfaceAccent(near.color, LAYER_ASPHALT), vec3(0.75)) * pow(surfaceAccent(wide.color, LAYER_ASPHALT), vec3(0.25 + 0.2 * large));
+    look.color *= mix(vec3(1.0), accent * mix(1.0, stain, 0.22), 0.85 * seen);
+    look.slope -= near.tilt * 0.8;
+  } else if (kind < 2.5) {
+    // One slab of the picture on each slab of the road, mirrored and swapped so that no two neighbours match.
+    vec2 slab = vec2(road.x / 3.0, road.y / 4.5);
+    vec2 id = floor(slab);
+    vec2 inside = slab - id;
+    vec2 flip = step(vec2(0.5), vec2(surfaceHash(id + 2.3), surfaceHash(id + 9.1)));
+    vec2 pick = step(vec2(0.5), vec2(surfaceHash(id + 4.7), surfaceHash(id + 6.9)));
+    vec2 uv = (pick + mix(inside, 1.0 - inside, flip)) * 0.5;
+    Surface poured = readSurface(LAYER_CONCRETE, uv, rx / vec2(6.0, 9.0), ry / vec2(6.0, 9.0));
+    vec3 accent = surfaceAccent(poured.color, LAYER_CONCRETE);
+    if (rInLane < 1.0) {
+      Surface loose = readScattered(LAYER_CONCRETE, p / 6.0, gx / 6.0, gy / 6.0, broken);
+      accent = mix(surfaceAccent(loose.color, LAYER_CONCRETE), accent, rInLane);
+    }
+    look.color *= mix(vec3(1.0), accent * mix(1.0, stain, 0.6), 0.9 * seen) * mix(1.0, 0.9, seen);
+    look.height += (poured.height - 0.5) * 0.03 * rThin * rInLane;
+  } else if (kind < 3.5) {
+    Surface grit = readScattered(LAYER_ASPHALT, p / 4.0, gx / 4.0, gy / 4.0, broken);
+    float speck = dot(surfaceAccent(grit.color, LAYER_ASPHALT), vec3(0.33));
+    look.color *= mix(1.0, mix(1.0, stain, 0.7) * mix(1.0, speck, 0.4), 0.9 * seen);
+    look.slope -= grit.tilt * 0.4;
+  }
+}
+#endif`;
+
+const PARS = `${HELPERS}${ASPHALT}${CONCRETE}${PAINT}${LAMPS}${WEATHERED}`;
 
 const COLOR = `
 float roadKind = floor(vRoad.w + 0.5);
@@ -496,16 +546,28 @@ rOpen = smoothstep(0.0, 1.0, vJunction.w);
 rInLane = smoothstep(-0.5, 2.0, vJunction.x);
 
 RoadLook look = RoadLook(vec3(0.0), 0.9, 0.0, vec2(0.0), 0.0, 0.0);
+#ifdef ROAD_SURFACES
+  vec2 roadGx = dFdx(roadXZ);
+  vec2 roadGy = dFdy(roadXZ);
+  vec2 roadRx = dFdx(vRoad.xy);
+  vec2 roadRy = dFdy(vRoad.xy);
+  #define ROAD_WEAR roadWeathered(look, roadKind, roadXZ, roadGx, roadGy, vRoad, roadRx, roadRy);
+#else
+  #define ROAD_WEAR
+#endif
 if (roadKind < 1.5) {
   roadAsphalt(look, roadXZ, vRoad.x, vRoad.y, vRoad.z, roadKind < 0.5);
+  ROAD_WEAR
   roadGutter(look, roadXZ, vRoad.x, vRoad.y);
 #ifdef ROAD_PAINT
   roadPaint(look, roadXZ, vRoad.x, vRoad.y, vRoad.z, roadKind < 0.5);
 #endif
 } else if (roadKind < 2.5) {
   roadConcrete(look, roadXZ, vRoad.x, vRoad.y, vRoad.z);
+  ROAD_WEAR
 } else if (roadKind < 3.5) {
   roadSidewalk(look, roadXZ, vRoad.x, vRoad.y, vRoad.z);
+  ROAD_WEAR
 } else {
   roadStructure(look, vRoadWorld, vRoad.y, 1.0 - smoothstep(0.3, 0.8, roadLevel));
 }
@@ -581,14 +643,15 @@ export const REPLACED_CHUNKS = {
 type WeatherUniforms = { uWet: { value: number }; uNight: { value: number } };
 
 /** One material for carriageways, kerbs and bridges. Everything on it is computed; there are no image files. */
-export function createRoadMaterial({ paint = true }: RoadMaterialOptions = {}): THREE.MeshStandardMaterial {
+export function createRoadMaterial({ paint = true, surfaces }: RoadMaterialOptions = {}): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
   material.name = 'roads';
   if (paint) material.defines = { ...material.defines, ROAD_PAINT: '' };
+  if (surfaces) material.defines = { ...material.defines, ROAD_SURFACES: '' };
   const uniforms: WeatherUniforms = { uWet: { value: 0 }, uNight: { value: 0 } };
   material.userData.roadWeather = uniforms;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, surfaces && { uSurfaceColor: { value: surfaces.color }, uSurfaceShape: { value: surfaces.shape } });
     const after = (source: string, chunk: string, code: string) => source.replace(chunk, `${chunk}\n${code}`);
     const [vertexCommon, beginVertex] = REPLACED_CHUNKS.vertex;
     shader.vertexShader = after(after(shader.vertexShader, vertexCommon, VERTEX_PARS), beginVertex, VERTEX);
