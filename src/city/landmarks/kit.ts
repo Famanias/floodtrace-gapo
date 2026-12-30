@@ -570,8 +570,8 @@ export class ModelBuilder {
     });
   }
 
-  /** Add a smooth-shaded mesh that already has positions (in u, y, -v), normals and colors. */
-  mesh(surface: Surface, geometry: THREE.BufferGeometry): void {
+  /** Add a smooth-shaded mesh that already has positions (in u, y, -v), normals and colors. With plan, the pattern lies flat on the ground. */
+  mesh(surface: Surface, geometry: THREE.BufferGeometry, plan = false): void {
     const [position, normal, color] = (['position', 'normal', 'color'] as const).map((name) => geometry.getAttribute(name)) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
     const buffer = this.buffer(surface);
     const kind = surface in SOLIDS ? SOLIDS[surface as Solid] : 10000;
@@ -581,7 +581,7 @@ export class ModelBuilder {
       const i = geometry.index ? geometry.index.getX(n) : n;
       const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
       tint.setRGB(color.getX(i), color.getY(i), color.getZ(i));
-      this.corner(buffer, [x, -z, y], [normal.getX(i), -normal.getZ(i), normal.getY(i)], tint, [x - z, y, kind, Math.abs(normal.getY(i))]);
+      this.corner(buffer, [x, -z, y], [normal.getX(i), -normal.getZ(i), normal.getY(i)], tint, [plan ? x : x - z, plan ? -z : y, kind, Math.abs(normal.getY(i))]);
     }
   }
 

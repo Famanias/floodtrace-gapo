@@ -17,9 +17,11 @@ from .gapfill import FIRST_ID
 from .grid import Grid, lonlat_to_utm
 
 # angle: how far the building's long axis is turned from east towards north, in degrees, read off its outline.
+# move: metres east and south that the model stands from the mapped place.
 # osm: the building whose outline is used. hide: every OpenStreetMap building the model replaces.
 OUTLINED = {
-    "marina-lighthouse": {"osm": 540967257, "angle": 0.0},
+    # Mapped 6 m from the hotel's wall, which leaves no room for the tower's round garden. An aerial photo shows it farther away.
+    "marina-lighthouse": {"osm": 540967257, "angle": 0.0, "move": (-4.33, 4.98)},
     "spanish-gate": {"osm": 29252684, "angle": -0.7},
     # The two extra ids are its bell towers.
     "st-joseph-church": {"osm": 103259772, "angle": 43.4, "hide": [103259772, 1420957195, 1420957196]},
@@ -36,7 +38,7 @@ OUTLINED = {
 # Garden and forecourt that a model draws around itself, as (u0, u1, v0, v1) in its own frame. City trees stay out of it.
 GROUNDS = {
     "ulo-ng-apo": (-7, 7, -7, 7),
-    "kalaklan-lighthouse": (-10, 10, -10, 36),
+    "kalaklan-lighthouse": (-10, 10, -10, 10),
     "marina-lighthouse": (-11, 11, -11, 11),
     "spanish-gate": (-10.4, 11, -13.5, 13.5),
     "st-joseph-church": (-37, 30, -14, 14),
@@ -67,6 +69,12 @@ DRAWN = {
     "marikit-park-jet": {
         "x": -378.55, "z": 120.35, "angle": 132.6, "grounds": (-17, 17, -12, 12),
         "outline": [],
+        "hide": [],
+    },
+    # The rock that carries Kalaklan Lighthouse, the ridge behind it and the breakwater, in the lighthouse's own frame.
+    "kalaklan-headland": {
+        "x": -1977.64, "z": 1629.55, "angle": 0.0, "grounds": (-27, 14, -18, 104),
+        "outline": [[-87, -17], [-85, -5], [-48, 2], [-20, 8], [-27, 50], [-27, 104], [-10, 112], [-29, 142], [-21, 144], [-4, 112], [6, 104], [13, 50], [16, 0], [8, -16], [-12, -20], [-46, -11]],
         "hide": [],
     },
     # The oval, the college and the schools around it.
@@ -140,7 +148,10 @@ def landmarks(cfg: dict | None = None) -> None:
         missing = [i for i in hide if i < FIRST_ID and i not in shapes]
         if missing:
             raise RuntimeError(f"{name}: OpenStreetMap buildings {missing} are not in buildings.gpkg")
-        sites.append(outline_site(name, shapes[site["osm"]], site["angle"], hide, grid))
+        placed = outline_site(name, shapes[site["osm"]], site["angle"], hide, grid)
+        east, south = site.get("move", (0, 0))
+        placed.update(x=round(placed["x"] + east, 2), z=round(placed["z"] + south, 2))
+        sites.append(placed)
     for site in sites:
         site["grounds"] = list(GROUNDS[site["id"]])
     sites += [{"id": name, "x": site["x"], "z": site["z"], "angleDeg": site["angle"], "outline": site["outline"],
