@@ -36,4 +36,10 @@ describe('storm playback', () => {
     expect(clockAt(run, 0)).toMatchObject({ day: 'Fri 28 Aug 2026', time: '22:00', hours: 22, dayOfYear: 240 });
     expect(clockAt(run, 4)).toMatchObject({ day: 'Sat 29 Aug 2026', time: '00:00', hours: 0, dayOfYear: 241 });
   });
+
+  it('counts days instead of naming a date for a preset', () => {
+    const preset = { ...run, preset: '47 mm in a day' };
+    expect(clockAt(preset, 0)).toMatchObject({ day: 'Day 1', time: '22:00', dayOfYear: 240 });
+    expect(clockAt(preset, 4)).toMatchObject({ day: 'Day 2', time: '00:00' });
+  });
 });

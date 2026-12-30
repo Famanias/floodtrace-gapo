@@ -175,6 +175,14 @@ export function installFlood(options: FloodViewOptions): FloodView {
 
   const panel = createFloodPanel(PLACES, {
     onStorm: (id) => { void selectStorm(id).catch((error: unknown) => console.warn('storm unavailable', error)); },
+    onPreset: (id) => {
+      void selectStorm(id).then(() => {
+        if (run?.id !== id || wantedStorm !== id) return; // another storm was picked while this one loaded
+        setActive(true);
+        setPlaying(true);
+        show();
+      }).catch((error: unknown) => console.warn('storm unavailable', error));
+    },
     onPlay: () => {
       if (!run) return;
       if (!playing && frame >= run.frames - 1) frame = 0;

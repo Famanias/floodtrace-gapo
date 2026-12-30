@@ -16,6 +16,8 @@ export interface PlaceButton { id: string; label: string }
 
 export interface PanelHandlers {
   onStorm: (id: string) => void;
+  /** A quick preset opens and plays at once. */
+  onPreset: (id: string) => void;
   onPlay: () => void;
   onSeek: (frame: number) => void;
   onSpeed: (hoursPerSecond: number) => void;
@@ -37,6 +39,7 @@ export interface FloodPanel {
 }
 
 const TEMPLATE = `
+  <div class="flood-presets" data-part="presets" role="group" aria-label="Quick presets" hidden></div>
   <div class="flood-bar">
     <button type="button" class="flood-play" data-part="play" aria-label="Play the storm" disabled></button>
     <div class="flood-heading">
@@ -112,6 +115,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   const speed = part<HTMLButtonElement>('speed');
   const clear = part<HTMLButtonElement>('clear');
   const more = part<HTMLButtonElement>('more');
+  const presets = part('presets');
   const gauges = part('gauges');
   const legend = part('legend');
   const barangayRows = part('barangays');
@@ -282,11 +286,31 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   return {
     element,
     setChoices: (choices, selected) => {
-      storm.replaceChildren(...choices.map(({ id, name }) => new Option(name, id, id === selected, id === selected)));
+      const group = (label: string, members: readonly StormChoice[]) => {
+        const element = document.createElement('optgroup');
+        element.label = label;
+        element.append(...members.map(({ id, name }) => new Option(name, id, id === selected, id === selected)));
+        return element;
+      };
+      const quick = choices.filter(({ preset }) => preset !== undefined);
+      storm.replaceChildren(group('Real storms', choices.filter(({ preset }) => preset === undefined)));
+      if (quick.length > 0) storm.append(group('Quick presets', quick));
+      presets.hidden = quick.length === 0;
+      presets.replaceChildren(...quick.map(({ id, name, preset }) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.storm = id;
+        const amount = document.createElement('span');
+        amount.textContent = preset ?? '';
+        button.append(name, amount);
+        button.addEventListener('click', () => handlers.onPreset(id));
+        return button;
+      }));
     },
     setRun: (next) => {
       run = next;
       storm.value = next.id;
+      for (const button of presets.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.storm === next.id));
       shownAt = Number.NaN;
       scrubber.max = String(next.frames - 1);
       scrubber.disabled = false;

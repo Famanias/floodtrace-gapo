@@ -24,6 +24,8 @@ interface StormPlan {
   hours?: number;
   /** Hours before `from` that are simulated but not saved, so that the rivers and hills already hold the earlier rain. */
   warmUp?: number;
+  /** For a quick preset: its rain in a few words. */
+  preset?: string;
   assumptions: string[];
   /** Bridge levels reported in the news: local time, then Del Rosario, Sta. Rita and Kalaklan. */
   reported?: [string, number, number, number][];
@@ -32,6 +34,20 @@ interface StormPlan {
 const PATTERN = 'The storm total is recorded. How it fell hour by hour is estimated from weather model data.';
 
 const STORMS: Record<string, StormPlan> = {
+  'light-rain': {
+    preset: '47 mm in a day',
+    assumptions: [
+      'The day\'s total was measured at the Kalaklan station on 26 August 2026. How it fell hour by hour is assumed: showers all day, never heavy.',
+      'The ground is wet, as it usually is in the monsoon months.',
+    ],
+  },
+  'heavy-monsoon': {
+    preset: '569.5 mm in two days',
+    assumptions: [
+      'Both daily totals were measured at the Kalaklan station on 28 and 29 August 2026. How the rain fell hour by hour is estimated from weather model data.',
+      'The ground is wet but no storm came just before. In the real flood 118 mm fell the day before, so its rivers started higher. That flood is in the list as 28 August 2026.',
+    ],
+  },
   'monsoon-2026-08-28': {
     from: 18,
     hours: 40,
@@ -174,7 +190,7 @@ for (const id of ids) {
   const frameMinutes = CITY_MODEL.frameSeconds / 60;
   const start = event.weather.time[from];
   const run: FloodRun = {
-    id, name: event.name, start, frameMinutes, frames: frames.length,
+    id, name: event.name, ...(plan.preset && { preset: plan.preset }), start, frameMinutes, frames: frames.length,
     rainfallMm: slice(event.weather.rainfallMm), windKph: slice(event.weather.windKph), windDirDeg: slice(event.weather.windDirDeg),
     tideM, floodedKm2,
     gauges: bridges.map((bridge, index) => ({
@@ -196,5 +212,5 @@ for (const id of ids) {
 await writeFile(`${DATA}/flood/index.json`, `${JSON.stringify(
   await Promise.all(Object.keys(STORMS).filter((id) => existsSync(`${DATA}/flood/${id}.json`)).map(async (id) => {
     const run = JSON.parse(await readFile(`${DATA}/flood/${id}.json`, 'utf8')) as FloodRun;
-    return { id, name: run.name };
+    return { id, name: run.name, preset: run.preset };
   })), null, 2)}\n`);

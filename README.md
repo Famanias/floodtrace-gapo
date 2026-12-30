@@ -6,7 +6,7 @@ A 3D flood replay prototype for Olongapo City, Philippines. The "gapo" in the re
 
 ![3D view of Olongapo City and Subic Bay, with green mountains behind the city](docs/images/overview.jpg)
 
-It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 monsoon floods, and shows how the water could spread through the city street by street.
+It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 monsoon floods, and shows how the water could spread through the city street by street. Two quick presets, light rain and heavy monsoon rain, show what a day of ordinary rain and a flood-sized downpour do.
 
 ## Status
 
@@ -14,7 +14,7 @@ It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 mons
 
 - A 3D demo of the city with terrain, buildings, landmarks, roads, bridges, rivers, trees, sea and time-of-day lighting. Every shape and surface is drawn by code in this repository, with no 3D models or photos from elsewhere.
 - Clouds that drift with the wind: white heaps with moving shadows on a fair day, and a low, dark, torn sheet in a typhoon. They are drawn by code in `src/city/clouds`. Each storm's rain and wind records decide how closed, low and fast its clouds are, but the shape and place of every cloud is made up.
-- A storm player. Pick a storm and press play to see the rain, the rivers rise and the streets fill, with bridge levels and the barangays in water over time.
+- A storm player. Pick a storm and press play, or press a quick preset to start it at once, to see the rain, the rivers rise and the streets fill, with bridge levels and the barangays in water over time.
 - Flood calculations behind the player, for rainfall, rivers, tides and street water. The [flood notes](docs/data/hydrology.md) compare them with reported floods and list what they get wrong. Some settings are assumptions.
 
 **Only planned**

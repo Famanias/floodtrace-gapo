@@ -29,7 +29,9 @@ export interface FloodBarangay {
 export interface FloodRun {
   id: string;
   name: string;
-  /** Local start time with its UTC offset. */
+  /** Set for a quick preset, which has no date of its own: its rain in a few words. */
+  preset?: string;
+  /** Local start time with its UTC offset. For a preset it only sets the tide and the sun. */
   start: string;
   frameMinutes: number;
   frames: number;
@@ -148,6 +150,12 @@ export function keyMoments(run: FloodRun): RunMoment[] {
   }
   const total = run.tideM.map((_, frame) => run.barangays.reduce((sum, barangay) => sum + barangay.inWater[frame], 0));
   const peak = total.reduce((best, value, frame) => (value > total[best] ? frame : best), 0);
-  if (total[peak] > total[0]) moments.push({ frame: peak, text: `Flood peaks with about ${(Math.round(total[peak] / 50) * 50).toLocaleString('en-US')} mapped buildings in water` });
+  // Rounded to fifties, fewer than this would read as no buildings at all.
+  if (total[peak] > total[0] && total[peak] >= 25) moments.push({ frame: peak, text: `Flood peaks with about ${(Math.round(total[peak] / 50) * 50).toLocaleString('en-US')} mapped buildings in water` });
+  const highest = run.gauges.map((gauge) => ({ name: gauge.name, levelM: Math.max(...gauge.levelM), frame: gauge.levelM.indexOf(Math.max(...gauge.levelM)) }))
+    .sort((a, b) => b.levelM - a.levelM)[0];
+  if (highest && gaugeStatus(highest.levelM) === 'Normal') {
+    moments.push({ frame: highest.frame, text: `Rivers stay low. ${highest.name} peaks at ${highest.levelM.toFixed(1)} m` });
+  }
   return moments.sort((a, b) => a.frame - b.frame);
 }

@@ -24,6 +24,11 @@
 #flood-panel :focus-visible { outline: 2px solid #9ec5f4; outline-offset: 2px; }
 .flood-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+.flood-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#flood-panel .flood-presets button { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; text-align: left; }
+.flood-presets span { font-size: 11px; color: var(--soft); }
+#flood-panel .flood-presets [aria-pressed='true'] { background: rgba(57, 135, 229, 0.3); border-color: #3987e5; }
+
 .flood-bar { display: flex; align-items: center; gap: 14px; }
 #flood-panel .flood-play {
   flex: none;
