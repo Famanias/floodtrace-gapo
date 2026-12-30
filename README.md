@@ -67,6 +67,10 @@ This writes the finished site to `dist`. Any host for plain files can serve it f
 
 *Map data in all screenshots © OpenStreetMap contributors.*
 
+### The landing page
+
+`public/landing.html` is a one-file page that introduces the project, with a 3D model of the city that floods under a typhoon you can drag. It is served next to the app at `/landing.html`. [landing/README.md](landing/README.md) says how it is built.
+
 ## How it works
 
 1. A Python pipeline downloads public map, terrain and weather data and turns it into files the browser can load. The results are already in `public/data`, so you do not need to run it.

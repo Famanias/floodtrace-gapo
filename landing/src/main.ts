@@ -229,7 +229,7 @@ class Page {
       this.storm = n;
       const storm = this.pack.storms[n]!;
       buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === n)));
-      [...bars.children].forEach((bar, k) => (bar as HTMLElement).style.setProperty('--h', String((storm.rain[k] ?? 0) / most)));
+      [...bars.children].forEach((bar, k) => { (bar as HTMLElement).style.setProperty('--h', String((storm.rain[k] ?? 0) / most)); bar.classList.toggle('none', k >= storm.hours); });
       $('#rainfall').textContent = `${storm.totalMm} mm of rain in ${storm.hours} hours`;
       const [from, began, mine] = [shown, performance.now(), ++run];
       const tick = () => {
@@ -260,10 +260,10 @@ class Page {
       this.flight.from = { ...this.markView() };
       this.flight.t = this.still ? 1 : 0;
       const name = $('#name');
-      if (!this.still) name.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(30%)', opacity: 0, fontStretch: '50%' }], { duration: 260, easing: 'ease-in', fill: 'forwards' }).finished.then((a) => {
+      if (!this.still) name.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(30%) scaleX(.6)', opacity: 0 }], { duration: 260, easing: 'ease-in', fill: 'forwards' }).finished.then((a) => {
         this.nameMark();
         a.cancel();
-        name.animate([{ transform: 'translateY(45%)', opacity: 0, fontStretch: '50%' }, { transform: 'none', opacity: 1 }], { duration: 800, delay: 500, easing: 'cubic-bezier(.2,.9,.2,1)', fill: 'backwards' });
+        name.animate([{ transform: 'translateY(45%) scaleX(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 800, delay: 500, easing: 'cubic-bezier(.2,.9,.2,1)', fill: 'backwards' });
       }, () => undefined);
       this.mark = next;
       if (this.still) this.nameMark();
@@ -277,7 +277,7 @@ class Page {
     const t = TOUR[this.mark]!;
     const name = $('#name');
     name.textContent = $('#spoken').textContent = t.name;
-    name.style.fontSize = t.name.length > 12 ? 'min(10.4vw, 11.5rem)' : '';
+    name.style.fontSize = t.name.length > 12 ? 'min(9vw, 10rem)' : '';
     $('#line').textContent = t.line;
   }
 
@@ -304,22 +304,25 @@ class Page {
     requestAnimationFrame(this.frame);
     if (document.hidden) return;
     if (this.still && now > this.awake) { this.last = 0; return; }
-    const seconds = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60;
+    const elapsed = this.last ? (now - this.last) / 1000 : 1 / 60;
+    const seconds = Math.min(0.05, elapsed);
     if (this.last) this.pace(now - this.last);
     this.last = now;
     const began = performance.now();
-    this.draw(seconds);
+    this.draw(seconds, elapsed);
     this.engine.frameMs = performance.now() - began;
   };
 
   /** Step the quality down when the machine can't keep up. It never goes back up, so it can't flicker. */
   private pace(ms: number): void {
-    if (this.still || query.has('tier') || ms > 900) return;
+    if (this.still || query.has('tier') || ms > 8000) return;
+    // Very slow machines are found out after a few pictures.
+    const crawling = ms > 250;
     this.settled += 1;
-    if (this.settled < 25) return;
+    if (this.settled < (crawling ? 5 : 25)) return;
     this.frames.push(ms);
-    if (this.frames.length < 36) return;
-    const typical = this.frames.sort((a, b) => a - b)[18]!;
+    if (this.frames.length < (crawling ? 7 : 36)) return;
+    const typical = this.frames.sort((a, b) => a - b)[this.frames.length >> 1]!;
     this.frames.length = 0;
     if (typical < 21) return;
     const { engine } = this;
@@ -331,9 +334,10 @@ class Page {
     this.settled = 0;
   }
 
-  draw(seconds: number): void {
+  draw(seconds: number, elapsed = seconds): void {
     const { engine, story, toy, still } = this;
     const { water, storm } = engine;
+    engine.patient = still;
     const cut = still;
     this.y = cut ? scrollY : this.y + (scrollY - this.y) * (1 - Math.exp(-seconds * 7));
     const { y } = this;
@@ -395,8 +399,10 @@ class Page {
     const six = story.past('six', y);
     const live = look.saved < 1 && river < 0.2;
     if (live) {
-      const rounds = engine.tier.water;
-      water.run(rounds, (TOY_RAIN_MM_H * look.cloud * 6) / rounds, 1.3e-5, 0.4);
+      // A slow machine takes fewer, wetter steps, so the flood comes just as soon.
+      const pace = clamp(elapsed * 60, 0.5, 9);
+      const rounds = Math.min(14, Math.max(2, Math.round(engine.tier.water * Math.min(pace, 3))));
+      water.run(rounds, Math.min(6000, (TOY_RAIN_MM_H * look.cloud * 6 * pace) / rounds), 1.3e-5, 0.4);
       water.rained = Math.min(1, water.rained + seconds / 14);
     } else if (river > 0.2 && water.rained > 0) { water.reset(); this.clearLabels(); }
     water.playback = look.saved;
@@ -481,7 +487,15 @@ class Page {
       }
       if (!label) return;
       if (on) {
-        const [x, z] = [ox + (s.x / s.n) * 30, oz + (s.z / s.n) * 30];
+        // The middle of the flooded cells may be dry, or in the bay. The label goes to the flooded cell closest to it.
+        const [mx, mz] = [s.x / s.n, s.z / s.n];
+        let [best, col, row] = [Infinity, mx, mz];
+        for (let c = 0; c < where.length; c += 1) if (where[c] === i && bytes[c * 4]! >= 38) {
+          const [cx, cz] = [c % FLOOD_CELLS, Math.floor(c / FLOOD_CELLS)];
+          const d = (cx - mx) ** 2 + (cz - mz) ** 2;
+          if (d < best) [best, col, row] = [d, cx, cz];
+        }
+        const [x, z] = [ox + col * 30, oz + row * 30];
         const k = label.on ? 0.3 : 1;
         label.x += (x - label.x) * k;
         label.z += (z - label.z) * k;
@@ -528,6 +542,7 @@ class Page {
     const { place } = this;
     canvas.classList.toggle('grab', place !== 'other');
     $('.bar').classList.toggle('on', story.past('storm', scrollY) > 0.6 && story.past('night', scrollY) < -0.4);
+    root.classList.toggle('end', story.past('night', scrollY) > 0.06);
     root.classList.toggle('paper', (story.past('six', scrollY) > -0.12 && story.past('eye', scrollY) < -0.3) || (story.past('eye', scrollY) > 0.42 && story.past('eye', scrollY) < 1.15));
 
     $('.foot').style.opacity = (1 - smooth(0.12, 0.5, story.past('storm', scrollY))).toFixed(3);
@@ -551,7 +566,7 @@ class Page {
     const lines = document.querySelectorAll<HTMLElement>('.calm');
     [smooth(0.32, 0.55, eye) * (1 - smooth(1.02, 1.2, eye)), smooth(1.35, 1.55, eye) * (1 - smooth(2.1, 2.35, eye))].forEach((o, i) => {
       lines[i]!.style.opacity = o.toFixed(3);
-      if (!this.still) { lines[i]!.style.fontStretch = `${(58 + 34 * o).toFixed(1)}%`; }
+      if (!this.still) lines[i]!.style.transform = `scaleX(${(0.72 + 0.28 * o).toFixed(3)})`;
     });
     void seconds;
   }

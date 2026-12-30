@@ -31,7 +31,7 @@ export const TIERS: Tier[] = [
   { name: 'good', dpr: 1.5, cloud: 0.4, steps: 38, shadow: 4096, water: 6, blur: true },
   { name: 'medium', dpr: 1.15, cloud: 0.38, steps: 32, shadow: 2048, water: 4, blur: true },
   { name: 'light', dpr: 1, cloud: 0.3, steps: 24, shadow: 2048, water: 3, blur: false },
-  { name: 'least', dpr: 0.7, cloud: 0.28, steps: 18, shadow: 1024, water: 2, blur: false },
+  { name: 'least', dpr: 0.75, cloud: 0.34, steps: 22, shadow: 1024, water: 2, blur: false },
 ];
 
 /** Side of the sharp street plan, in metres. */
@@ -179,6 +179,8 @@ export class Engine {
   private readonly shadowSun = new THREE.Vector3();
   /** How long the last picture took. Building work in between may take as long, and no longer. */
   frameMs = 0;
+  /** True when pictures are drawn one at a time, so that each may take longer. */
+  patient = false;
   width = 1;
   height = 1;
   seed = 0;
@@ -439,7 +441,7 @@ export class Engine {
     renderer.render(scene, camera);
     const c = storm.cloud.uniforms;
     c.uSceneDepth!.value = picture.depthTexture;
-    storm.steps.value = this.tier.steps;
+    storm.steps.value = this.patient ? 42 : this.tier.steps;
     storm.cloud.render(renderer, clouds);
     const u = composite.uniforms;
     u.uScene!.value = picture.texture;

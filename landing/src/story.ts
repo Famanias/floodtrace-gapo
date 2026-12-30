@@ -47,22 +47,22 @@ const c = (hex: string) => new THREE.Color(hex);
 const DAY: Look = {
   high: c('#2f69dc'), low: c('#1b4cb6'), sun: c('#ffe3b8'), sunPower: 4.2, sky: c('#a9c9ff'), skyPower: 1.6, sunBearing: 228, sunHeight: 49,
   night: 0, overcast: 0, air: 0, airColor: c('#6d8fc0'), exposure: 1, floor: 1,
-  cloud: 1, led: 0, stormX: 0, stormZ: 0, eye: 235, closeRain: 0, saved: 0, mark: 0, traffic: 1, wet: 0,
+  cloud: 1, led: 0, stormX: 0, stormZ: 0, eye: 235, closeRain: 0, saved: 0, mark: 0.8, traffic: 1, wet: 0,
 };
 const GREY: Look = {
   ...DAY, high: c('#6c7a85'), low: c('#4a5760'), sun: c('#e8ecf2'), sunPower: 3.1, sky: c('#b9c8d4'), skyPower: 2.6, sunBearing: 200, sunHeight: 55,
   overcast: 0.62, air: 0.0002, airColor: c('#56636d'), exposure: 1.08, floor: 0.6,
-  cloud: 0, led: 1, stormX: SANTA_RITA.x - 100, stormZ: SANTA_RITA.z, closeRain: 0.45, saved: 1, traffic: 0, wet: 1,
+  cloud: 0, led: 1, stormX: SANTA_RITA.x - 100, stormZ: SANTA_RITA.z, closeRain: 0.45, saved: 1, mark: 0, traffic: 0, wet: 1,
 };
 const PEAK: Look = { ...GREY, high: c('#525f6a'), low: c('#37424b'), sunPower: 2.8, skyPower: 2.2, overcast: 0.86, air: 0.00042, airColor: c('#424e58'), closeRain: 1 };
 const PAPER: Look = {
   ...DAY, high: c('#eef2f6'), low: c('#c9d5e0'), sun: c('#fff0d8'), sunPower: 4, sky: c('#cfdef2'), skyPower: 1.8, floor: 0.55, cloud: 0, led: 1, stormX: 1500, stormZ: -800, saved: 1, mark: 1, traffic: 0,
 };
-const EYE: Look = { ...DAY, high: c('#4b9be8'), low: c('#2a6fd0'), sun: c('#ffeccb'), sunPower: 4.4, sky: c('#b8d6ff'), skyPower: 1.7, sunBearing: 200, sunHeight: 80, led: 1, stormX: -215, stormZ: -20, eye: 300 };
+const EYE: Look = { ...DAY, high: c('#4b9be8'), low: c('#2a6fd0'), sun: c('#ffeccb'), sunPower: 4.4, sky: c('#b8d6ff'), skyPower: 1.7, sunBearing: 200, sunHeight: 80, led: 1, stormX: -215, stormZ: -20, eye: 300, mark: 0 };
 const SUNNY: Look = { ...EYE, high: c('#3f93e6'), low: c('#9fd0f7'), cloud: 0, sunBearing: 236, sunHeight: 44, air: 0.00004, airColor: c('#8fc4f2') };
 const NIGHT: Look = {
   ...DAY, high: c('#070f2b'), low: c('#14234f'), sun: c('#92b4ff'), sunPower: 0.4, sky: c('#5878c8'), skyPower: 0.34, sunBearing: 210, sunHeight: 42, night: 1, exposure: 1.2, floor: 0.6,
-  cloud: 0, led: 1, stormX: -3400, stormZ: 2600,
+  cloud: 0, led: 1, stormX: -3400, stormZ: 2600, mark: 0,
 };
 
 /** A moment in the story: a section of the page, and how many screens past its top. */
@@ -80,8 +80,8 @@ const SHOTS: Array<Key<Shot>> = [
   { section: 'river', screens: 1.7, value: { at: [1780, 4, -1440], bearing: 166, pitch: 19, distance: 330, fov: 42, shift: [0, -0.02], soft: 0.4 } },
   { section: 'river', screens: 2.8, value: { at: [1800, 4, -1480], bearing: 176, pitch: 24, distance: 330, fov: 42, shift: [0, 0], soft: 0.4 } },
   { section: 'river', screens: RIVER_SCREENS, value: { at: [1800, 4, -1480], bearing: 180, pitch: 30, distance: 460, fov: 42, shift: [0, 0], soft: 0.4 } },
-  { section: 'six', screens: 0, value: { at: [250, 0, -100], bearing: 163, pitch: 48, distance: 8900, fov: 32, shift: [0.2, -0.03], soft: 0.9, tall: { shift: [0, 0.2], back: 0.8 } } },
-  { section: 'six', screens: 1, value: { at: [250, 0, -100], bearing: 155, pitch: 50, distance: 8600, fov: 32, shift: [0.2, -0.03], soft: 0.9, tall: { shift: [0, 0.2], back: 0.8 } } },
+  { section: 'six', screens: 0, value: { at: [250, 0, -100], bearing: 163, pitch: 48, distance: 8900, fov: 32, shift: [0.235, -0.03], soft: 0.9, tall: { shift: [0, 0.215], back: 0.86 } } },
+  { section: 'six', screens: 1, value: { at: [250, 0, -100], bearing: 155, pitch: 50, distance: 8600, fov: 32, shift: [0.235, -0.03], soft: 0.9, tall: { shift: [0, 0.215], back: 0.86 } } },
   { section: 'eye', screens: 0, value: { at: [-205, 0, -20], bearing: 190, pitch: 80, distance: 4300, fov: 44, shift: [0, 0], soft: 0 } },
   { section: 'eye', screens: 0.9, value: { at: [-215, 0, -20], bearing: 204, pitch: 86, distance: 1750, fov: 58, shift: [0, 0], soft: 0 } },
   { section: 'eye', screens: 1.7, value: { at: [-225, 0, -30], bearing: 208, pitch: 74, distance: 560, fov: 58, shift: [0, 0], soft: 0.2 } },
@@ -165,7 +165,11 @@ export class Story {
     if (this.aspect >= 1.35) return value;
     const tall = this.aspect < 1;
     const back = value.tall?.back ?? (value.distance > 1500 ? 0.62 : 0.2);
-    return { ...value, distance: value.distance * (1.45 / this.aspect) ** back, shift: tall ? (value.tall?.shift ?? [0, value.shift[1]]) : value.shift };
+    // A tablet held upright has less room above and below the model than a phone.
+    const wide = Math.max(0, this.aspect - 0.48);
+    const [lower, away] = key.section === 'storm' ? [0.36 * wide, 1 + 0.8 * wide] : key.section === 'six' ? [0.1 * wide, 1 + 0.75 * wide] : [0, 1];
+    const [x, y] = value.tall?.shift ?? [0, value.shift[1]];
+    return { ...value, distance: value.distance * away * (1.45 / this.aspect) ** back, shift: tall ? [x, y - lower] : value.shift };
   }
 
   /** Screens scrolled past the top of a section. */

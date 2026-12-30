@@ -332,13 +332,13 @@ export class Water {
       uPlayback: { value: 0 }, uSwap: { value: 1 }, uSavedBox: { value: new THREE.Vector3(ox - 15, oz - 15, FLOOD_CELLS * 30) },
     });
     this.readPass = new Pass(`${PLACE_GLSL}\nuniform sampler2D gWater, uRest; uniform vec3 uSavedBox; out vec4 o;
-void main() { vec2 xz = uSavedBox.xy + vUv * uSavedBox.z; vec2 uv = fineUv(xz); float wet = texture(uRest, uv).g; o = vec4(clamp(texture(gWater, uv).g / 2.0, 0.0, 1.0) * step(wet, 0.05), 0, 0, 1); }`,
+void main() { vec2 xz = uSavedBox.xy + vUv * uSavedBox.z; vec2 uv = fineUv(xz); float wet = texture(uRest, uv).g; vec2 w = texture(gWater, uv).rg; o = vec4(clamp(w.g / 2.0, 0.0, 1.0) * step(wet, 0.05) * step(0.5, w.r - w.g), 0, 0, 1); }`,
     { gWater: { value: this.level.texture }, uRest: shared.uRest, uSavedBox: this.levelPass.uniforms.uSavedBox! });
     this.startPass = new Pass('uniform sampler2D uRest; out vec4 o; void main() { o = vec4(texelFetch(uRest, ivec2(gl_FragCoord.xy), 0).r, 0, 0, 1); }', { uRest: shared.uRest });
     this.reset();
     G.gWater.value = this.level.texture;
 
-    const mask = new THREE.DataTexture(Uint8Array.from(land.mask, (m, i) => (m === 255 || (m < 100 && land.h[i]! < -1.2) ? 255 : 0)), FINE, FINE, THREE.RedFormat, THREE.UnsignedByteType, undefined, undefined, undefined, THREE.LinearFilter, THREE.LinearFilter);
+    const mask = new THREE.DataTexture(Uint8Array.from(land.mask, (m, i) => (m === 255 || (m < 200 && land.h[i]! < 0.1) ? 255 : 0)), FINE, FINE, THREE.RedFormat, THREE.UnsignedByteType, undefined, undefined, undefined, THREE.LinearFilter, THREE.LinearFilter);
     mask.unpackAlignment = 1;
     mask.needsUpdate = true;
     const material = new THREE.ShaderMaterial({

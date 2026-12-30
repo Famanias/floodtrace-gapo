@@ -256,7 +256,7 @@ const GROUND_COLOR = /* glsl */ `
   float h = texture2D(gHeight, huv).r;
   vec3 sand = mix(vec3(0.5, 0.41, 0.27), vec3(0.62, 0.53, 0.38), small);
   ground = mix(ground, sand, (1.0 - smoothstep(0.7, 2.1, h + mid)) * (1.0 - paved) * (1.0 - road));
-  ground = mix(ground, vec3(0.11, 0.1, 0.07), 1.0 - smoothstep(-1.2, 0.3, h));
+  ground = mix(ground, vec3(0.11, 0.1, 0.07), 1.0 - smoothstep(-2.0, -0.6, h));
 
   // The forest closes into crowns, each lit from its own side.
   if (forest > 0.01) {

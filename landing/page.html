@@ -29,7 +29,8 @@
       <p class="lead">See which streets go under first.</p>
       <p>FloodTrace Gapo is a 3D model of the city that replays its real floods, hour by hour.</p>
       <p class="act"><a class="btn app" href="./"><span>Open the 3D city</span></a></p>
-      <p class="fine" id="state">This storm is a toy. Six real ones are further down.</p>
+      <p class="fine live" id="state">This storm is a toy. Six real ones are further down.</p>
+      <p class="fine unlive">These are pictures of the model. To move the storm yourself, open the page in a browser with scripts and WebGL switched on.</p>
     </div>
   </section>
 
@@ -37,7 +38,7 @@
     <div class="stage">
       <div class="told">
         <h2>The river came over on 28 August 2026</h2>
-        <p>Santa Rita, hour by hour, in our simulation. Scroll to let the day pass.</p>
+        <p>Santa Rita, hour by hour, in our simulation. <span class="live">Scroll to let the day pass.</span></p>
       </div>
       <dl class="now">
         <div class="clock"><dt>Time</dt><dd id="clock">8:00 PM</dd></div>
@@ -56,7 +57,7 @@
     <div class="stage">
       <div class="told">
         <h2>Six real storms</h2>
-        <p>Pick one. The model floods to its worst hour.</p>
+        <p><span class="live">Pick one. The model floods to its worst hour.</span></p>
       </div>
       <ul class="storms"><!--STORMS--></ul>
       <div class="facts" aria-live="polite">

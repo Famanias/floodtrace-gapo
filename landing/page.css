@@ -44,6 +44,8 @@ main > section { position: relative; }
 .js .bar .btn { transform: translateY(-160%); transition: transform .5s var(--settle), color .25s, font-stretch .5s var(--settle); }
 .js .bar.on .btn { transform: none; }
 .paper .brand { color: var(--deep); }
+.brand { transition: font-stretch .5s var(--settle), color .4s, opacity .3s; }
+.end .brand { opacity: 0; pointer-events: none; }
 
 #storm { min-height: 100vh; min-height: 100svh; padding: clamp(74px, 11vh, 120px) var(--side) 28px; display: flex; flex-direction: column; justify-content: space-between; }
 .js #storm { min-height: 130lvh; }
@@ -51,7 +53,7 @@ main > section { position: relative; }
 h1 { position: relative; z-index: 1; font-size: clamp(3.3rem, 11.6vw, 13.5rem); font-stretch: 78%; }
 h1 .line { display: block; white-space: nowrap; }
 h1 i { display: inline-block; font-style: normal; will-change: transform; }
-.foot { position: relative; z-index: 3; max-width: 21em; pointer-events: none; }
+.foot { position: relative; z-index: 3; max-width: 19em; pointer-events: none; }
 .foot a { pointer-events: auto; }
 .lead { font-size: 1.5em; font-weight: 700; line-height: 1.12; margin-bottom: .4em; }
 .act { margin-top: 1.1em; }
@@ -77,8 +79,8 @@ h1 i { display: inline-block; font-style: normal; will-change: transform; }
 .told p { max-width: 22em; }
 .told h2 { max-width: 9.5em; font-size: clamp(2.5rem, 5.2vw, 5.6rem); font-stretch: 88%; margin-bottom: .32em; }
 .js h2 .w { display: inline-block; overflow: clip; overflow-clip-margin: .1em; vertical-align: top; }
-.js h2 .w > span { display: inline-block; transform: translateY(115%) rotate(5deg); transform-origin: 0 100%; font-stretch: 50%; transition: transform .8s var(--settle), font-stretch 1s var(--settle); transition-delay: calc(var(--i) * 55ms); }
-.js .seen h2 .w > span { transform: none; font-stretch: inherit; }
+.js h2 .w > span { display: inline-block; transform: translateY(115%) rotate(5deg) scaleX(.6); transform-origin: 0 100%; transition: transform .9s var(--settle); transition-delay: calc(var(--i) * 55ms); }
+.js .seen h2 .w > span { transform: none; }
 .js .told p, .js .now, .js .staff, .js .facts { opacity: 0; transform: translateY(24px); transition: opacity .6s .2s, transform .8s .2s var(--settle); }
 .js .seen .told p, .js .seen .now, .js .seen .staff, .js .seen .facts { opacity: 1; transform: none; }
 
@@ -103,18 +105,21 @@ h1 i { display: inline-block; font-style: normal; will-change: transform; }
 .js #six { height: 230lvh; }
 #six .stage { display: flex; flex-direction: column; gap: clamp(14px, 3vh, 34px); }
 .storms { list-style: none; padding: 0; display: grid; gap: .1em; justify-items: start; font-size: clamp(1.7rem, 5.1svh, 3.3rem); }
-.storms button, .storms .plain { --full: 0%; display: flex; align-items: baseline; gap: .35em; padding: .05em 0 .1em; border: 0; background: none; font: inherit; font-weight: 830; font-stretch: 70%; line-height: 1.02; text-align: left; color: var(--deep); cursor: pointer; transition: font-stretch .5s var(--settle), translate .5s var(--settle); }
+.storms button { --full: 0%; --high-water: calc(27% + var(--rose) * .74); display: flex; align-items: baseline; gap: .35em; padding: .05em 0 .1em; border: 0; background: none; font: inherit; font-weight: 830; font-stretch: 70%; line-height: 1.02; text-align: left; color: var(--deep); cursor: pointer; transition: font-stretch .5s var(--settle), translate .5s var(--settle); }
 .storms .who { background: linear-gradient(0deg, #2f86ff var(--full), #10295f calc(var(--full) + 1%)); background-clip: text; -webkit-background-clip: text; color: transparent; transition: --full .7s var(--settle); }
 @property --full { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
 .storms .day { font-size: .4em; font-weight: 640; font-stretch: 90%; opacity: .85; }
 .storms button:hover, .storms button:focus-visible { font-stretch: 92%; translate: 10px 0; }
-.storms button[aria-pressed=true] { font-stretch: 112%; --full: var(--rose); }
-.storms button:hover .who { --full: var(--rose); }
-.facts { margin-top: auto; max-width: 27em; }
+.storms button[aria-pressed=true] { font-stretch: 112%; --full: var(--high-water); }
+.storms button:hover .who { --full: var(--high-water); }
+.facts { margin-top: auto; max-width: 16.5em; }
+p { text-wrap: pretty; }
+.fine { text-wrap: balance; }
 .count { display: flex; align-items: center; gap: .7em; line-height: 1.15; }
 .count output { font-size: clamp(3rem, 6vw, 6rem); font-weight: 860; font-stretch: 80%; line-height: .9; font-variant-numeric: tabular-nums; }
-.count span { max-width: 11em; }
+.count span { max-width: 9.5em; }
 .rain { display: flex; align-items: flex-end; gap: 2px; height: clamp(44px, 9svh, 84px); margin: 14px 0 6px; }
+.rain i.none { flex: .0001; min-height: 0; margin-left: -2px; }
 .rain i { flex: 1; background: var(--water); border-radius: 2px 2px 0 0; height: calc(var(--h) * 100%); min-height: 2px; transform-origin: bottom; transition: height .6s var(--settle); transition-delay: calc(var(--k) * 9ms); }
 
 .js #eye { height: 340lvh; }
@@ -154,13 +159,20 @@ footer a:hover { text-underline-offset: .38em; }
   #six .stage { gap: 10px; padding-top: 72px; }
   #six .told p { display: none; }
   .storms { font-size: clamp(1.35rem, 3.7svh, 2.4rem); margin-top: auto; }
-  .facts { margin-top: 0; }
+  .facts { margin-top: 0; max-width: 27em; }
   .count output { font-size: 2.9rem; }
   .rain { height: 5.5svh; margin-top: 8px; }
 }
 
 /* Without a script or without 3D the page is a plain, complete story with pictures. */
-html:not(.js) .needs, .flat .needs { display: none; }
+html:not(.js) .live, .flat .live, .js:not(.flat) .unlive { display: none; }
+.flat h2 .w > span { transform: none !important; }
+.flat :is(.told p, .now, .staff, .facts) { opacity: 1 !important; transform: none !important; }
+.flat .name, html:not(.js) .name { position: absolute; left: 0; right: 0; }
+.flat .bar .btn { transform: none !important; }
+html:not(.js) .facts, .flat .facts { display: none; }
+html:not(.js) .day .spoken, .flat .day .spoken { position: static; clip-path: none; }
+html:not(.js) .storms button, .flat .storms button { pointer-events: none; font-stretch: 78%; --full: var(--high-water); }
 html:not(.js) #storm, .flat #storm { background: center / cover var(--pic-storm); }
 html:not(.js) #river, .flat #river { background: center / cover var(--pic-river); }
 html:not(.js) #six, .flat #six { background: center / cover var(--pic-six); }
@@ -175,6 +187,11 @@ html:not(.js) :is(#model, #hint, #labels, .turns, .rain), .flat :is(#model, #hin
 .flat #storm { min-height: 100svh; }
 .sky::after { content: ''; position: absolute; inset: 0; background: center / cover var(--pic-storm); opacity: 0; transition: opacity .8s; }
 .js:not(.flat) .sky.wait::after { opacity: 1; }
+
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  html:not(.js) #six, .flat #six { background: var(--pic-six) 70% 90px / auto 44svh no-repeat, linear-gradient(#e9eef3, #ccd8e2); }
+  html:not(.js) .storms, .flat .storms { font-size: 1.5rem; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01s !important; transition-delay: 0s !important; }
