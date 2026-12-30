@@ -43,7 +43,7 @@ bun run dev
 
 Open the URL printed by Vite, normally `http://localhost:5173`. The 3D city opens there.
 
-The installed Vite version has a known security flaw, so do not add `--host`, which opens the server to the network, until Vite is 8.3.7 or newer.
+Do not add `--host` unless you need it: it opens the server to everyone on your network. Vite before 8.3.7 has a critical security flaw there (CVE-2026-140097), so run `bun install` after pulling to get the fixed version.
 
 ## Run checks
 

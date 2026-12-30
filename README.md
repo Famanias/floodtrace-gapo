@@ -49,7 +49,7 @@ Then open <http://localhost:5173>. If the terminal shows a different port, use t
 bun run build
 ```
 
-This writes the finished site to `dist`. Any host for plain files can serve it from the top of an address. To try it on your own computer first, run `bun run preview`.
+This writes the finished site to `dist`. Any host for plain files can serve it from the top of an address. On Cloudflare Pages or Netlify, set the build command to `bun install && bun run build` and the output folder to `dist`. To try it on your own computer first, run `bun run preview`.
 
 ![Olongapo City from above, with the river running past dense blocks of buildings](docs/images/city.jpg)
 
@@ -95,14 +95,14 @@ There are no satellite photos in this project. Land cover data says where forest
 
 ## Data credits
 
-Each source has its own terms:
+Each source has its own terms. The app shows these credits under **About and credits**, from the list in `src/city/ui/about.ts`, so change both together.
 
 | Data | Source | License or notice |
 |---|---|---|
 | Buildings, roads, waterways, places | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | ODbL 1.0 |
 | Extra building footprints | [Overture Maps](https://docs.overturemaps.org/attribution), from Google Open Buildings and Microsoft Global ML Building Footprints | ODbL 1.0; Google data CC BY 4.0 |
 | Building heights (estimates), and the check on extra buildings | Google Open Buildings 2.5D Temporal | CC BY 4.0 |
-| Terrain height | Copernicus DEM GLO-30 | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved |
+| Terrain height | Copernicus DEM GLO-30 | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30 |
 | Land cover | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | CC BY 4.0 |
 | Barangay boundaries | PSA/NAMRIA via OCHA HDX COD-AB | CC BY-IGO |
 | Rain totals | PAGASA, the Olongapo City development plan and news reports, listed with each storm in `pipeline/storms.toml` | Facts quoted with their source |
