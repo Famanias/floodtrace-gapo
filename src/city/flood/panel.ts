@@ -2,8 +2,9 @@ import './panel.css';
 import { gaugeStatus, keyMoments, type FloodRun } from '../../hydrology/floodRun';
 import { createCharts, GAUGE_COLOURS } from './charts';
 import type { StormChoice } from './load';
-import { createCustomForm } from './customForm';
-import { CUSTOM_ID, type CustomRain } from '../../hydrology/customStorm';
+import { createRainForm, createTyphoonForm } from './customForm';
+import type { CustomStorm } from './simulate';
+import { CUSTOM_ID } from '../../hydrology/customStorm';
 import { buildingsInWater, clockAt, floodedBarangays, rainInWords, rainSoFar, valueAt, weatherAt } from './playback';
 import { friendlyTime } from '../ui/clock';
 import { DEPTH_CLASSES } from './water';
@@ -20,8 +21,8 @@ export interface PanelHandlers {
   onStorm: (id: string) => void;
   /** A quick preset opens and plays at once. */
   onPreset: (id: string) => void;
-  /** Calculate a flood from rain that the person set. */
-  onCustom: (settings: CustomRain) => void;
+  /** Calculate a flood from the rain or the typhoon that the person set. */
+  onCustom: (storm: CustomStorm) => void;
   onCustomCancel: () => void;
   onPlay: () => void;
   onSeek: (frame: number) => void;
@@ -127,18 +128,23 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   const legend = part('legend');
   const barangayRows = part('barangays');
   const moments = part('moments');
-  const custom = createCustomForm({ onRun: handlers.onCustom, onCancel: handlers.onCustomCancel });
-  presets.after(custom.element);
-  const customButton = document.createElement('button');
-  customButton.type = 'button';
-  customButton.textContent = 'Set your own rain';
-  customButton.setAttribute('aria-controls', custom.element.id);
-  customButton.setAttribute('aria-expanded', 'false');
-  const openCustom = (open: boolean) => {
-    custom.element.hidden = !open;
-    customButton.setAttribute('aria-expanded', String(open));
-  };
-  customButton.addEventListener('click', () => openCustom(custom.element.hidden !== false));
+  const custom = { onRun: handlers.onCustom, onCancel: handlers.onCustomCancel };
+  const customs = [{ label: 'Set your own rain', form: createRainForm(custom) }, { label: 'Set your own typhoon', form: createTyphoonForm(custom) }];
+  presets.after(...customs.map(({ form }) => form.element));
+  /** Open one form and close the other. */
+  const openCustom = (open: number | undefined) => customs.forEach(({ form }, index) => {
+    form.element.hidden = index !== open;
+    customButtons[index].setAttribute('aria-expanded', String(index === open));
+  });
+  const customButtons = customs.map(({ label, form }, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.setAttribute('aria-controls', form.element.id);
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => openCustom(form.element.hidden === false ? undefined : index));
+    return button;
+  });
   const charts = createCharts(handlers.onSeek);
   part('charts').append(charts.element);
 
@@ -316,7 +322,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       const quick = choices.filter(({ id, preset }) => id !== CUSTOM_ID && preset !== undefined);
       storm.replaceChildren(group('Real storms', choices.filter(({ preset }) => preset === undefined)));
       if (quick.length > 0) storm.append(group('Quick presets', quick));
-      if (own.length > 0) storm.append(group('Your rain', own));
+      if (own.length > 0) storm.append(group('Your storm', own));
       presets.hidden = false;
       presets.replaceChildren(...quick.map(({ id, name, preset }) => {
         const button = document.createElement('button');
@@ -327,7 +333,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
         button.append(name, amount);
         button.addEventListener('click', () => handlers.onPreset(id));
         return button;
-      }), customButton);
+      }), ...customButtons);
     },
     setRun: (next) => {
       run = next;
@@ -343,7 +349,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       buildAbout(next);
       charts.setRun(next);
       // The settings have done their work, and would cover the flood they made.
-      if (next.id === CUSTOM_ID) openCustom(false);
+      if (next.id === CUSTOM_ID) openCustom(undefined);
     },
     setFrame: (frame) => {
       scrubber.value = String(frame);
@@ -364,6 +370,6 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       target.textContent = message;
       target.hidden = message === '';
     },
-    setCustomProgress: custom.setProgress,
+    setCustomProgress: (done) => { for (const { form } of customs) form.setProgress(done); },
   };
 }

@@ -1,10 +1,11 @@
 import { fetchData } from '../../data/fetchData';
 import { parseBarangayNames, parseTideConstants, unpackBarangayRaster, unpackHydroRaster } from '../../data/parse';
 import { parseGrid } from '../../geo/grid';
-import { customStorm, type CustomRain } from '../../hydrology/customStorm';
+import { CUSTOM_ID, customStorm } from '../../hydrology/customStorm';
 import { prepareCity, runStorm, type City } from '../../hydrology/stormRun';
+import { typhoonStorm } from '../../hydrology/typhoonStorm';
 import type { TideConstants } from '../../types/flood';
-import type { WorkerReply } from './simulate';
+import type { CustomStorm, WorkerReply } from './simulate';
 
 /** Calculates a flood away from the page, so that the view keeps moving. */
 
@@ -33,12 +34,14 @@ async function load(): Promise<{ city: City; tide: TideConstants }> {
 
 const reply = (message: WorkerReply, transfer: Transferable[] = []) => { self.postMessage(message, { transfer }); };
 
-self.addEventListener('message', (event: MessageEvent<CustomRain>) => {
+self.addEventListener('message', (event: MessageEvent<CustomStorm>) => {
   void (async () => {
     try {
       loading ??= load();
       const { city, tide } = await loading;
-      const { storm, label } = customStorm(event.data, tide);
+      const chosen = event.data;
+      const { storm, label } = chosen.kind === 'rain' ? customStorm(chosen.settings, tide)
+        : typhoonStorm(chosen.settings, tide, { id: CUSTOM_ID, name: `Your typhoon: ${chosen.name}`, preset: chosen.name });
       const hours = storm.rainfallMm.length;
       const { run, frames } = runStorm(city, storm, label, 0, (hour) => { reply({ kind: 'progress', done: hour / hours }); });
       reply({ kind: 'done', run, frames }, frames.map((frame) => frame.buffer));

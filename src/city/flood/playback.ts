@@ -1,4 +1,4 @@
-import type { FloodRun } from '../../hydrology/floodRun';
+import type { FloodRun, TyphoonPath } from '../../hydrology/floodRun';
 
 /** Pure lookups into a flood run at a fractional frame number. */
 
@@ -100,4 +100,11 @@ export function clockAt(run: FloodRun, frame: number): LocalClock {
     hours: local.getUTCHours() + local.getUTCMinutes() / 60,
     dayOfYear: Math.floor((local.getTime() - Date.UTC(local.getUTCFullYear(), 0, 1)) / (24 * 60 * MINUTE_MS)) + 1,
   };
+}
+
+/** Where a typhoon is and how it feels in the city, at an hour of its run. */
+export function stormInWords({ hours }: TyphoonPath, hour: number): string {
+  const { distanceKm, windKph, gustKph } = hours[Math.min(hours.length - 1, Math.max(0, Math.round(hour)))];
+  const where = distanceKm < 15 ? 'The centre is over the city' : `The centre is ${distanceKm} km away`;
+  return `${where}, with ${windKph} km/h wind near it. Gusts in the city reach ${gustKph} km/h.`;
 }

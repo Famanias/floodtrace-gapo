@@ -42,7 +42,7 @@ export function prepareCity(inputs: CityInputs & { barangayNames: readonly strin
 }
 
 /** What the run says about itself. Its weather lists start where the saved part starts. */
-export type RunLabel = Pick<FloodRun, 'id' | 'name' | 'preset' | 'start' | 'rainfallMm' | 'windKph' | 'windDirDeg' | 'assumptions' | 'sources'> & {
+export type RunLabel = Pick<FloodRun, 'id' | 'name' | 'preset' | 'start' | 'rainfallMm' | 'windKph' | 'windDirDeg' | 'assumptions' | 'sources' | 'typhoon'> & {
   /** Reported levels for each bridge id. */
   reported?: Record<string, FloodGauge['reported']>;
 };
@@ -121,7 +121,7 @@ export function runStorm(city: City, storm: CityStorm, label: RunLabel, warmUpHo
       rainfallMm: label.rainfallMm, windKph: label.windKph, windDirDeg: label.windDirDeg, tideM, floodedKm2,
       gauges: bridges.map(({ id, name, lngLat, levelM }) => ({ id, name, lngLat, levelM, reported: label.reported?.[id] ?? [] })),
       barangays: barangayNames.map((name, index) => ({ name, floodCentre: centreOf(centres[index]), buildings: buildings[index], inWater: inWater[index] })),
-      assumptions: label.assumptions, sources: label.sources,
+      assumptions: label.assumptions, sources: label.sources, ...(label.typhoon && { typhoon: label.typhoon }),
     },
     frames,
   };

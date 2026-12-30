@@ -1,15 +1,16 @@
 import type * as THREE from 'three';
 import type { Ground } from '../../geo/ground';
 import type { ViewSpec } from '../../geo/view';
-import { CUSTOM_ID, type CustomRain } from '../../hydrology/customStorm';
+import { CUSTOM_ID } from '../../hydrology/customStorm';
 import type { FloodRun } from '../../hydrology/floodRun';
 import type { AtmosphereState } from '../atmosphere';
 import { createFloodLabels } from './labels';
 import { loadFloodCells, loadRun, loadStormChoices, type LoadedRun, type StormChoice } from './load';
-import { createSimulator } from './simulate';
+import { createSimulator, type CustomStorm } from './simulate';
 import { createFloodPanel } from './panel';
-import { clockAt, peakFrame, valueAt, weatherAt, type StormWeather } from './playback';
+import { clockAt, peakFrame, stormInWords, valueAt, weatherAt, type StormWeather } from './playback';
 import { createStormEffects } from './rain';
+import { createStormMap } from './stormMap';
 import { CLEAR_SKY, type StormSky } from './stormLight';
 import { createFloodWater, type FloodLevels, type FloodWater } from './water';
 
@@ -71,6 +72,11 @@ export function installFlood(options: FloodViewOptions): FloodView {
   const effects = createStormEffects(options.rainDrops);
   effects.object.visible = false;
   scene.add(effects.object);
+  const stormMap = createStormMap();
+  const mapCard = document.createElement('div');
+  mapCard.id = 'storm-card';
+  const mapNote = document.createElement('p');
+  mapCard.append(stormMap.element, mapNote);
   const labels = createFloodLabels(ground.sample);
   const runs = new Map<string, Promise<LoadedRun>>();
   const simulator = createSimulator();
@@ -108,6 +114,11 @@ export function installFlood(options: FloodViewOptions): FloodView {
     water.setMud(Math.min(1, Math.max(0.3, (highest - 1) / 1.8)));
     sea.position.y = calmSeaY + valueAt(run.tideM, frame);
     labels.setFrame(frame);
+    if (run.typhoon) {
+      const hour = frame * run.frameMinutes / 60;
+      stormMap.setHour(run.typhoon, hour);
+      mapNote.textContent = stormInWords(run.typhoon, hour);
+    }
     lightFor(weather);
     options.setWind?.(weather);
     if (followClock) {
@@ -118,12 +129,15 @@ export function installFlood(options: FloodViewOptions): FloodView {
       }
     }
   };
+  /** The storm's own map only makes sense while a moving storm shows. */
+  const showMap = () => { mapCard.hidden = !active || !run?.typhoon; };
   const setActive = (next: boolean) => {
     if (active === next || !water) return;
     active = next;
     water.object.visible = next;
     effects.object.visible = next;
     labels.element.hidden = !next;
+    showMap();
     panel.setActive(next);
     options.onActive?.(next, run?.name);
     if (next) {
@@ -158,6 +172,8 @@ export function installFlood(options: FloodViewOptions): FloodView {
       run = loaded.run;
       water?.setRun(loaded.frames, loaded.run.tideM);
       labels.setRun(loaded.run);
+      if (run.typhoon) stormMap.setPath(run.typhoon.path, run.typhoon.radiusKm);
+      showMap();
       panel.setRun(loaded.run);
       if (active) options.onActive?.(true, loaded.run.name);
       frame = 0;
@@ -179,11 +195,11 @@ export function installFlood(options: FloodViewOptions): FloodView {
     setPlaying(true);
     show();
   };
-  const calculate = async (settings: CustomRain) => {
+  const calculate = async (storm: CustomStorm) => {
     panel.setCustomProgress(0);
     panel.setMessage('');
     try {
-      const result = await simulator.run(settings, panel.setCustomProgress);
+      const result = await simulator.run(storm, panel.setCustomProgress);
       if (!result) return;
       if (result.frames[0]?.length !== cellCount) throw new Error('its map does not match the saved storms');
       runs.set(CUSTOM_ID, Promise.resolve(result));
@@ -206,7 +222,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
   const panel = createFloodPanel(PLACES, {
     onStorm: (id) => { void selectStorm(id).catch((error: unknown) => console.warn('storm unavailable', error)); },
     onPreset: (id) => { void playStorm(id).catch((error: unknown) => console.warn('storm unavailable', error)); },
-    onCustom: (settings) => { void calculate(settings); },
+    onCustom: (storm) => { void calculate(storm); },
     onCustomCancel: simulator.cancel,
     onPlay: () => {
       if (!run) return;
@@ -237,7 +253,8 @@ export function installFlood(options: FloodViewOptions): FloodView {
     },
   });
   labels.element.hidden = true;
-  document.body.append(labels.element);
+  mapCard.hidden = true;
+  document.body.append(labels.element, mapCard);
 
   const start = async () => {
     const [saved, cells] = await Promise.all([loadStormChoices(), loadFloodCells()]);

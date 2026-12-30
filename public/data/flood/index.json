@@ -10,6 +10,21 @@
     "preset": "569.5 mm in two days"
   },
   {
+    "id": "tropical-storm",
+    "name": "Tropical storm",
+    "preset": "80 km/h, passing north"
+  },
+  {
+    "id": "typhoon",
+    "name": "Typhoon",
+    "preset": "155 km/h, passing south"
+  },
+  {
+    "id": "super-typhoon",
+    "name": "Super typhoon",
+    "preset": "215 km/h, over the city"
+  },
+  {
     "id": "monsoon-2026-08-28",
     "name": "28 August 2026 monsoon flood"
   },

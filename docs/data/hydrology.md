@@ -6,7 +6,7 @@ The 3D demo plays floods that were calculated ahead of time by `bun run simulate
 
 ## From rain to street water
 
-1. **Rain.** `pipeline/storms.toml` lists six storms and two quick presets with their recorded rain totals. ERA5 weather model data gives the hour-by-hour pattern, which the pipeline scales so that each recorded period adds up to its total. `era5_late_hours` moves that pattern earlier where the bridges show that the rain came sooner.
+1. **Rain.** `pipeline/storms.toml` lists six storms and two rain presets with their recorded rain totals. ERA5 weather model data gives the hour-by-hour pattern, which the pipeline scales so that each recorded period adds up to its total. `era5_late_hours` moves that pattern earlier where the bridges show that the rain came sooner.
 2. **Hills.** Rain on the hills becomes runoff with the SCS curve-number method, `R = (P − Ia)² / (P − Ia + S)` with `S = 25400 / CN − 254`. Just under half of it passes two storage tanks in a row and reaches the rivers within hours, sooner in small rivers than in large ones. The rest seeps out of a third, much larger tank over days. Storms in the monsoon start on wet ground, and most runs begin with a day or more of earlier rain that is not shown.
 3. **City.** Below 25 m, water moves between 30 m squares every few seconds. The method is the local inertial form of the shallow water equations (Bates and others, 2010), with rivers narrower than a square handled as channels inside it (Neal and others, 2012). The code is in `src/hydrology/overland.ts` and `src/hydrology/cityFlood.ts`.
 4. **Drains and sea.** Street drains remove up to 15 mm an hour. The canal between the city and the Freeport is open to the bay. The tide, calculated from its known cycles, sets the water level at the coast and holds the rivers back when it is high.
@@ -81,6 +81,40 @@ A preset uses rain that was measured in the city, without the date or history of
 | Heavy monsoon rain | 311.5 and 258 mm, measured on 28 and 29 August 2026 | 4.8, 4.4 and 4.2 m, so all three spill | 1,614 |
 
 The heavy preset floods less than the 28 August run because it leaves out the 118 mm that fell the day before. Its wind and tide are those of 28 and 29 August. Light rain uses those of 30 August.
+
+### Moving typhoons
+
+`src/hydrology/typhoon.ts` works out the weather that a passing typhoon brings to the city, and `typhoonStorm.ts` turns a track and a few settings into the hourly rain and sea level that the flood model reads. The app uses it for three presets and for typhoons that people set themselves.
+
+| Part | How it is worked out |
+|---|---|
+| Wind | Holland's wind shape (2008, 2010) around the centre, stronger on the right of the track, and turned towards the centre by 20° over the sea and 40° over land |
+| Wind in the city | Wind that comes over the hills is cut to 70 %. The published value is 80 %. The lower one fits Rosing and Glenda better |
+| Gusts | 1.38 times the average for sea wind and 1.52 for land wind (WMO, 2010) |
+| Pressure at the centre | Read from the wind speed, as in the Japan Meteorological Agency's best tracks |
+| Rain of the storm | R-CLIPER (Tuleya and others, 2007), more where wind climbs the hills and less where it comes down (Lonfat and others, 2007) |
+| Rain of the monsoon | Grows with the wind from the sea, up to 30 km/h. "Strong" is fitted to August 2026, Carina and Pedring |
+| Over Luzon | The wind near the centre falls by 2.7 % an hour towards 43 km/h, fitted to the four storms below |
+| Sea level | The tide, 1 cm for each hPa of low pressure, and the wind pushing water into the bay. Waves are left out |
+
+Four storms with a known track were compared with [PAGASA's records for Cubi Point](https://pubfiles.pagasa.dost.gov.ph/pagasaweb/files/cad/CLIMATOLOGICAL%20EXTREMES%20(as%20of%202024)/Cubi%20Pt.pdf). The records don't give the size of a storm, so all four use 35 km from the centre to the strongest wind.
+
+| Storm | Strongest gust, measured | Model | Lowest pressure, measured | Model | Rain in a day, measured | Model |
+|---|---|---|---|---|---|---|
+| Rosing, November 1995 | 144 km/h, east-northeast | 142 km/h, east-northeast | 983 hPa | 984 hPa | at most 121 mm | 73 mm |
+| Glenda, July 2014 | 104 km/h, east-northeast | 118 km/h, east | 987 hPa | 988 hPa | 90 mm | 136 mm |
+| Santi, October 2013 | at most 108 km/h | 106 km/h | 992 hPa | 997 hPa | at most 176 mm | 167 mm |
+| Pedring, September 2011 | 122 km/h, west-southwest | 100 km/h, west-southwest | not a record | 1005 hPa | 401 mm | 462 mm |
+
+"At most" means that another storm holds the record for that month. The two fitted values, the wind over land and the monsoon rain, come from some of these same storms, so this is not a fully independent test.
+
+| Preset | Track and strength | Wettest day | Strongest gust | Most buildings in water |
+|---|---|---|---|---:|
+| Tropical storm | 80 km/h, passing 187 km to the north | 140 mm | 64 km/h | 219 |
+| Typhoon | 155 km/h, passing 44 km to the south | 79 mm | 120 km/h | 99 |
+| Super typhoon | 215 km/h at sea and 143 km/h when it reaches the city | 297 mm | 188 km/h | 2,580 |
+
+The typhoon floods less than two days of heavy monsoon rain, because its wind comes over the hills from the land. That fits Glenda. The super typhoon has no counterpart in the city's records. Rain comes in made-up bands every six hours. Storm surge is a rough estimate, since no measured surge was found for the city, and the depth of the sea off the bay is a guess. The track starts at the edge of the Philippine area, but the flood is only calculated from 36 hours before the closest moment to 24 hours after it.
 
 ### Rain set by hand
 

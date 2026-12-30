@@ -12,7 +12,9 @@ import { gzipSync } from 'node:zlib';
 import { loadReplayAssetsFromDisk } from '../src/data/assetsNode';
 import { CITY_MODEL } from '../src/hydrology/cityFlood';
 import { encodeCells, encodeFrames, type FloodRun } from '../src/hydrology/floodRun';
-import { prepareCity, runStorm } from '../src/hydrology/stormRun';
+import { prepareCity, runStorm, type City, type RunLabel } from '../src/hydrology/stormRun';
+import type { CityStorm } from '../src/hydrology/cityFlood';
+import { TYPHOON_PRESETS, typhoonStorm } from '../src/hydrology/typhoonStorm';
 
 const DATA = 'public/data';
 
@@ -85,8 +87,12 @@ const bytes = async (path: string) => new Uint8Array(await readFile(path));
 const floats = async (path: string) => { const data = await bytes(path); return new Float32Array(data.slice().buffer); };
 
 const requested = process.argv.slice(2);
-const ids = requested.length > 0 ? requested : Object.keys(STORMS);
-for (const id of ids) if (!STORMS[id]) throw new Error(`Unknown storm "${id}". Choose from: ${Object.keys(STORMS).join(', ')}`);
+const imagined = new Map(TYPHOON_PRESETS.map((preset) => [preset.id, preset]));
+/** The order of the app's list: the rain presets, the typhoon presets, then the real storms. */
+const isRainPreset = (id: string) => STORMS[id].preset !== undefined;
+const known = [...Object.keys(STORMS).filter(isRainPreset), ...imagined.keys(), ...Object.keys(STORMS).filter((id) => !isRainPreset(id))];
+const ids = requested.length > 0 ? requested : known;
+for (const id of ids) if (!known.includes(id)) throw new Error(`Unknown storm "${id}". Choose from: ${known.join(', ')}`);
 
 const groundPath = existsSync(`${DATA}/terrain/ground.f32`) ? `${DATA}/terrain/ground.f32` : `${DATA}/terrain/height.f32`;
 const [ground, landcover, buildingCount] = await Promise.all([
@@ -94,7 +100,27 @@ const [ground, landcover, buildingCount] = await Promise.all([
 ]);
 await mkdir(`${DATA}/flood`, { recursive: true });
 
+/** Run one storm and save it. */
+async function save(city: City, storm: CityStorm, label: RunLabel, warmUp = 0): Promise<void> {
+  const started = performance.now();
+  const { run, frames } = runStorm(city, storm, label, warmUp);
+  await writeFile(`${DATA}/flood/${label.id}.json`, `${JSON.stringify(run)}\n`);
+  const packed = gzipSync(encodeFrames(frames), { level: 9 });
+  await writeFile(`${DATA}/flood/${label.id}.bin`, packed);
+  const total = frames.map((_, frame) => run.barangays.reduce((sum, { inWater }) => sum + inWater[frame], 0));
+  console.log(`${label.id}: ${frames.length} frames, ${(packed.length / 1e6).toFixed(2)} MB, up to ${Math.max(...total)} buildings in water, ${((performance.now() - started) / 1000).toFixed(0)} s`);
+}
+
 for (const id of ids) {
+  const typhoon = imagined.get(id);
+  if (typhoon) {
+    // Any recorded storm brings the city's own files along; only its weather is replaced.
+    const { grid, raster, barangayRaster, barangayNames, tideConstants } = await loadReplayAssetsFromDisk(DATA, Object.keys(STORMS)[0]);
+    const city = prepareCity({ grid, raster, ground, landcover, barangays: barangayRaster, barangayNames, buildingCount });
+    const { storm, label } = typhoonStorm(typhoon.settings, tideConstants, { id, name: typhoon.name, preset: typhoon.preset });
+    await save(city, storm, label);
+    continue;
+  }
   const plan = STORMS[id];
   const { grid, raster, barangayRaster, barangayNames, event } = await loadReplayAssetsFromDisk(DATA, id);
   const city = prepareCity({ grid, raster, ground, landcover, barangays: barangayRaster, barangayNames, buildingCount });
@@ -112,8 +138,7 @@ for (const id of ids) {
     frame: (Date.parse(row[0]) - Date.parse(start)) / 60000 / frameMinutes, levelM: row[column] as number,
   }));
 
-  const started = performance.now();
-  const { run, frames } = runStorm(
+  await save(
     city,
     { rainfallMm: withWarmUp(event.weather.rainfallMm), tideM: withWarmUp(event.tide.valuesMsl), wetGround: event.wetGround },
     {
@@ -124,14 +149,9 @@ for (const id of ids) {
     },
     warmUp,
   );
-  await writeFile(`${DATA}/flood/${id}.json`, `${JSON.stringify(run)}\n`);
-  const packed = gzipSync(encodeFrames(frames), { level: 9 });
-  await writeFile(`${DATA}/flood/${id}.bin`, packed);
-  const total = frames.map((_, frame) => run.barangays.reduce((sum, { inWater }) => sum + inWater[frame], 0));
-  console.log(`${id}: ${frames.length} frames, ${(packed.length / 1e6).toFixed(2)} MB, up to ${Math.max(...total)} buildings in water, ${((performance.now() - started) / 1000).toFixed(0)} s`);
 }
 await writeFile(`${DATA}/flood/index.json`, `${JSON.stringify(
-  await Promise.all(Object.keys(STORMS).filter((id) => existsSync(`${DATA}/flood/${id}.json`)).map(async (id) => {
+  await Promise.all(known.filter((id) => existsSync(`${DATA}/flood/${id}.json`)).map(async (id) => {
     const run = JSON.parse(await readFile(`${DATA}/flood/${id}.json`, 'utf8')) as FloodRun;
     return { id, name: run.name, preset: run.preset };
   })), null, 2)}\n`);

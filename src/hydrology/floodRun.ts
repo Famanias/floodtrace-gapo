@@ -26,6 +26,15 @@ export interface FloodBarangay {
   inWater: number[];
 }
 
+/** Where the centre of a typhoon is, and what the city feels, at the start of an hour. */
+export interface TyphoonHour { lngLat: [number, number]; windKph: number; gustKph: number; pressureHpa: number; distanceKm: number }
+export interface TyphoonPath {
+  path: [number, number][];
+  radiusKm: number;
+  /** One for each hour of the run, and one for its end. */
+  hours: TyphoonHour[];
+}
+
 export interface FloodRun {
   id: string;
   name: string;
@@ -47,6 +56,8 @@ export interface FloodRun {
   /** What was assumed rather than recorded, in plain words. */
   assumptions: string[];
   sources: { name: string; url: string }[];
+  /** Set when a moving typhoon brought the weather. */
+  typhoon?: TyphoonPath;
 }
 
 export const IN_WATER_M = 0.3;
