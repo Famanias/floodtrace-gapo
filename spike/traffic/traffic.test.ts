@@ -51,13 +51,14 @@ describe('traffic network', () => {
     expect(lane.xz[1]).toBeCloseTo(HALF.major / 2);
   });
 
-  it('joins lanes without a gap, a sharp kink or a U-turn', () => {
+  it('joins lanes without a gap, or a sharp kink, and offers U-turns only apart from the others', () => {
     for (const turn of turns) {
       const [from, to] = [paths[turn.from], paths[turn.to]];
       const last = turn.xz.length - 2;
       expect(Math.hypot(turn.xz[0] - from.xz[from.xz.length - 2], turn.xz[1] - from.xz[from.xz.length - 1])).toBeLessThan(0.01);
       expect(Math.hypot(turn.xz[last] - to.xz[0], turn.xz[last + 1] - to.xz[1])).toBeLessThan(0.01);
-      expect((from as Lane).back).not.toBe(turn.to);
+      expect((from as Lane).turns.includes(turn.id)).toBe((from as Lane).back !== turn.to);
+      expect((from as Lane).round === turn.id).toBe((from as Lane).back === turn.to);
       const [a, b] = [headingOf(from, true), headingOf(turn, false)];
       expect(a[0] * b[0] + a[1] * b[1]).toBeGreaterThan(0.8);
     }
@@ -167,6 +168,26 @@ describe('moving vehicles', () => {
     expect(entered).toBe(0);
     // Those caught in the water have found their way out.
     expect(simulation.vehicles.filter(({ path }) => flooded.has(path)).length).toBe(0);
+  }, 20_000);
+
+  it('turn round where the water has cut a street off, and nowhere else', () => {
+    const rounds = new Set(lanes.map(({ round }) => round));
+    const simulation = drive(200, 60, ({ vehicles }) => {
+      expect(vehicles.some(({ path }) => rounds.has(path))).toBe(false);
+    });
+    // Only the northernmost street stays dry, so both of its ends lead nowhere.
+    const dry = new Set(lanes.filter(({ stretches }) => stretches.every(({ line }) => line === 0)).map(({ id }) => id));
+    simulation.close(({ id }) => !dry.has(id));
+    simulation.prepare(Infinity);
+    const drivers = simulation.vehicles.filter(({ path }) => dry.has(path));
+    expect(drivers.length).toBeGreaterThan(3);
+    for (let t = 0; t < 120; t += 0.05) simulation.advance(0.05);
+    const before = drivers.map(({ driven }) => driven);
+    for (let t = 0; t < 120; t += 0.05) simulation.advance(0.05);
+    drivers.forEach(({ driven, path }, i) => {
+      expect(driven - before[i]).toBeGreaterThan(100);
+      expect(dry.has(path) || paths[path].turn).toBe(true);
+    });
   }, 20_000);
 
   it('are the same every time', () => {

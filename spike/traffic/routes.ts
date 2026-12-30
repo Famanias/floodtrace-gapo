@@ -9,6 +9,8 @@ export interface Destination {
 
 /** Extra seconds for a turn, so that a route with fewer turns wins a tie. */
 const TURN_S = 2;
+/** And for turning round in the street, which drivers only do when water blocks the way. */
+export const TURN_ROUND_S = 60;
 /** Wide vehicles and cars keep to the bigger roads unless a side street is much shorter. */
 const SIDE_STREET_COST: Record<Fleet, number> = { wide: 2.2, car: 1.3, bike: 1.1 };
 
@@ -31,6 +33,7 @@ export function timesTo(network: TrafficNetwork, times: Float32Array, destinatio
   const { paths, lanes, arrivals } = network;
   const widest = FLEETS.indexOf(fleet);
   const best = new Float32Array(lanes.length).fill(Infinity);
+  const flooded = closed?.includes(1) ?? false;
   // A binary heap of lanes, nearest first. Outdated entries are skipped when they come up.
   const heapKey: number[] = [0];
   const heapLane: number[] = [destination];
@@ -56,10 +59,13 @@ export function timesTo(network: TrafficNetwork, times: Float32Array, destinatio
       }
     }
     if (key > best[lane]) continue;
-    for (const id of arrivals[lane]) {
+    const { back } = lanes[lane];
+    const round = flooded && back >= 0 ? lanes[back].round : -1;
+    for (let i = round < 0 ? 0 : -1; i < arrivals[lane].length; i++) {
+      const id = i < 0 ? round : arrivals[lane][i];
       const { from, widest: needs } = paths[id] as Turn;
       if (needs > widest || closed?.[from]) continue;
-      const time = Math.fround(key + times[id] + times[from]);
+      const time = Math.fround(key + times[id] + times[from] + (i < 0 ? TURN_ROUND_S : 0));
       if (time >= best[from]) continue;
       best[from] = time;
       heapKey.push(time);

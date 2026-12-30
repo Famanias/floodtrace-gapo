@@ -26,6 +26,8 @@ const DIVIDED_SHARE = 0.5;
 const SAMPLE_M = 2.5;
 /** The same for turns, which bend more. */
 const TURN_SAMPLE_M = 1.2;
+/** How far a vehicle swings out when it turns round in the street. */
+const ROUND_REACH_M = 3;
 /** Sideways pull that drivers accept in bends, and how hard they brake for one, in m/s². */
 const CORNERING = 2.2;
 const BRAKING = 1.7;
@@ -74,6 +76,8 @@ export interface Lane extends Path {
   /** Junction at the end, and the turns that leave from there. */
   node: number;
   turns: number[];
+  /** The turn back into the other direction, which nobody takes unless water blocks the way. -1 on one-way roads. */
+  round: number;
   /** Metres from the end where vehicles wait for a free junction. */
   stopBefore: number;
   /** The lane of the other direction. -1 on one-way roads. */
@@ -349,11 +353,11 @@ function speeds(xz: Float32Array, length: number, cruise: number): Float32Array 
 }
 
 /** A smooth curve that leaves one point in one direction and arrives at another in another. */
-function curve(p: number[], t: number[], q: number[], u: number[]): Array<{ x: number; z: number; s: number; stretch: number }> {
+function curve(p: number[], t: number[], q: number[], u: number[], least = 0): Array<{ x: number; z: number; s: number; stretch: number }> {
   const chord = Math.hypot(q[0] - p[0], q[1] - p[1]);
   const angle = Math.acos(Math.max(-1, Math.min(1, t[0] * u[0] + t[1] * u[1])));
-  const reach = angle < 0.05 ? chord / 3 : Math.min(chord * 0.75, ((4 / 3) * Math.tan(angle / 4) * chord) / (2 * Math.sin(angle / 2)));
-  const count = Math.max(4, Math.ceil(chord));
+  const reach = Math.max(least, angle < 0.05 ? chord / 3 : Math.min(chord * 0.75, ((4 / 3) * Math.tan(angle / 4) * chord) / (2 * Math.sin(angle / 2))));
+  const count = Math.max(least > 0 ? 16 : 4, Math.ceil(chord));
   return Array.from({ length: count + 1 }, (_, i) => {
     const k = i / count;
     const [a, b, c, d] = [(1 - k) ** 3, 3 * k * (1 - k) ** 2, 3 * k * k * (1 - k), k ** 3];
@@ -469,7 +473,7 @@ export function buildTrafficNetwork(lines: RoadLine[], junctions?: LineJunctions
         widest: FLEETS.findIndex((fleet) => edge.halfWidth >= PASSABLE_M[fleet]),
         stretches, places: { stretch, s }, roadClass: edge.roadClass, halfWidth: edge.halfWidth,
         spread: edge.oneWay && !edge.ring ? Math.max(0, edge.halfWidth / 2 - 0.4) : edge.halfWidth > FOUR_LANES_M ? edge.halfWidth / 4 : 0,
-        alley, ring: edge.ring, node: way > 0 ? edge.b : edge.a, turns: [], stopBefore: 0, back: -1,
+        alley, ring: edge.ring, node: way > 0 ? edge.b : edge.a, turns: [], round: -1, stopBefore: 0, back: -1,
       };
       const { line, to: end } = lane.stretches[lane.stretches.length - 1];
       const zebra = junctions?.[line].mouths.some((m) => Math.abs(m.s - end) < 1 && (lane.stretches[lane.stretches.length - 1].from < end ? m.crossBefore : m.crossAfter));
@@ -488,11 +492,11 @@ export function buildTrafficNetwork(lines: RoadLine[], junctions?: LineJunctions
     const here: Turn[] = [];
     for (const from of incoming) {
       for (const to of out.get(node) ?? []) {
-        if (to.id === from.back) continue;
+        const round = to.id === from.back;
         const [t, u] = [headingOf(from, true), headingOf(to, false)];
         const angle = Math.acos(Math.max(-1, Math.min(1, t[0] * u[0] + t[1] * u[1])));
-        if (angle > SHARPEST_TURN) continue;
-        const { xz, length } = evenly(curve([...from.xz.slice(-2)], t, [...to.xz.slice(0, 2)], u), 0, TURN_SAMPLE_M);
+        if (angle > SHARPEST_TURN && !round) continue;
+        const { xz, length } = evenly(curve([...from.xz.slice(-2)], t, [...to.xz.slice(0, 2)], u, round ? ROUND_REACH_M : 0), 0, TURN_SAMPLE_M);
         const cruise = Math.min(from.limit[from.limit.length - 1], to.limit[0]);
         here.push({ turn: true, id: paths.length, length: Math.max(length, 0.5), xz, limit: turnSpeeds(xz, length, cruise, angle), widest: Math.max(from.widest, to.widest), node, from: from.id, to: to.id, angle, conflicts: new Set() });
         paths.push(here[here.length - 1]);
@@ -512,7 +516,7 @@ export function buildTrafficNetwork(lines: RoadLine[], junctions?: LineJunctions
     // Where roads meet at a narrow angle, wait farther back.
     for (const lane of incoming) {
       const others: Path[] = [
-        ...here.filter(({ from, to }) => from !== lane.id && to !== lane.back), ...incoming.filter((other) => other !== lane && !other.alley),
+        ...here.filter(({ from, to }) => from !== lane.id && to !== lane.back && lanes[from].back !== to), ...incoming.filter((other) => other !== lane && !other.alley),
         ...(out.get(node) ?? []).filter((other) => other.id !== lane.back && !other.alley),
       ];
       if (lane.alley) continue;
@@ -525,6 +529,10 @@ export function buildTrafficNetwork(lines: RoadLine[], junctions?: LineJunctions
       }
     }
     for (const turn of here) {
+      if (lanes[turn.from].back === turn.to) {
+        lanes[turn.from].round = turn.id;
+        continue;
+      }
       lanes[turn.from].turns.push(turn.id);
       arrivals[turn.to].push(turn.id);
     }
@@ -567,8 +575,57 @@ export function reachable({ paths, lanes, arrivals }: TrafficNetwork): Uint8Arra
         if (there[i]) { count++; untried.delete(i); }
       }
       untried.delete(id);
-      if (count > most) [best, most] = [there, count];
+      // One lane by itself is no way round.
+      if (count > Math.max(1, most)) [best, most] = [there, count];
     }
     return best;
   });
+}
+
+/**
+ * The lanes from which a fleet can always come back while others are closed: those in a group of at least this many
+ * metres in which every lane leads to every other, also by turning round. A driver who left them would end up waiting at the water's edge.
+ */
+export function roundTrips({ paths, lanes }: TrafficNetwork, fleet: number, open: (lane: number) => boolean, leastM: number): Uint8Array {
+  const out = new Uint8Array(lanes.length);
+  // Tarjan's strongly connected components, with a stack of its own because the streets go thousands of lanes deep.
+  const order = new Int32Array(lanes.length);
+  const low = new Int32Array(lanes.length);
+  const upNext = new Int32Array(lanes.length);
+  const waiting = new Uint8Array(lanes.length);
+  const group: number[] = [];
+  let count = 0;
+  const visit = (lane: number) => {
+    order[lane] = low[lane] = ++count;
+    waiting[lane] = 1;
+    group.push(lane);
+  };
+  for (const { id: start } of lanes) {
+    if (order[start] || !open(start)) continue;
+    const trail = [start];
+    visit(start);
+    while (trail.length > 0) {
+      const lane = trail[trail.length - 1];
+      const { turns, round } = lanes[lane];
+      if (upNext[lane] < turns.length + (round < 0 ? 0 : 1)) {
+        const { to, widest } = paths[turns[upNext[lane]++] ?? round] as Turn;
+        if (widest > fleet || !open(to)) continue;
+        if (!order[to]) {
+          visit(to);
+          trail.push(to);
+        } else if (waiting[to]) low[lane] = Math.min(low[lane], order[to]);
+        continue;
+      }
+      trail.pop();
+      if (trail.length > 0) low[trail[trail.length - 1]] = Math.min(low[trail[trail.length - 1]], low[lane]);
+      if (low[lane] !== order[lane]) continue;
+      const members = group.splice(group.lastIndexOf(lane));
+      const enough = members.reduce((sum, id) => sum + lanes[id].length, 0) >= leastM;
+      for (const id of members) {
+        waiting[id] = 0;
+        out[id] = Number(enough);
+      }
+    }
+  }
+  return out;
 }

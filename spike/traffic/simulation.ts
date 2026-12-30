@@ -2,9 +2,9 @@ import { pick, randomFrom } from '../roadside';
 import type { VehicleKind } from '../roadVehicles';
 import { VEHICLES } from '../roadVehicles';
 import type { Fleet, Lane, TrafficNetwork, Turn } from './network';
-import { FLEETS, reachable } from './network';
+import { FLEETS, reachable, roundTrips } from './network';
 import type { Destination } from './routes';
-import { timesTo, travelTimes } from './routes';
+import { TURN_ROUND_S, timesTo, travelTimes } from './routes';
 
 /**
  * Drives every vehicle of the city. Each one has a destination and takes the quickest streets to it, turning at
@@ -84,6 +84,8 @@ const STANDING_GAP_M = 1.6;
 const HEADWAY_S = 1.1;
 const LOOK_AHEAD_M = 60;
 const TICK_S = 0.05;
+/** Drivers keep to groups of streets with at least this many metres of lanes when water cuts the city up. */
+const ROUND_TRIP_M = 800;
 /** Drivers who cannot get on try another way after this long, and then every few seconds. */
 const TRY_ELSEWHERE_S = 10;
 /** Only then does a driver squeeze through against the rules, which clears a knot of waiting vehicles. */
@@ -117,6 +119,9 @@ export class TrafficSimulation {
   private readonly promised: Float64Array;
   private readonly times: Float32Array[];
   private readonly core: Uint8Array[];
+  /** The part of the core from which each fleet can still come back while streets are closed. */
+  private safe: Uint8Array[];
+  private flooded = false;
   private readonly tables: Array<Float32Array | undefined> = [];
   /** Which state of the closed lanes each table was made for, and the state now. */
   private readonly madeFor: number[] = [];
@@ -138,6 +143,7 @@ export class TrafficSimulation {
     this.promised = new Float64Array(lanes.length);
     this.times = FLEETS.map((fleet) => travelTimes(network, fleet));
     this.core = reachable(network);
+    this.safe = this.core;
     const weight = lanes.map(({ xz }) => { const i = (xz.length >> 2) * 2; return busy(xz[i], xz[i + 1]); });
     this.chooseDestinations(weight, sights);
     this.settle(vehicles, weight);
@@ -254,8 +260,11 @@ export class TrafficSimulation {
       this.closed[lane.id] = value;
       changed = true;
     }
-    if (changed) this.closures++;
-    return changed;
+    if (!changed) return false;
+    this.closures++;
+    this.flooded = this.closed.includes(1);
+    this.safe = this.core.map((core, fleet) => (this.flooded ? roundTrips(this.network, fleet, (id) => core[id] === 1 && this.closed[id] === 0, ROUND_TRIP_M) : core));
+    return true;
   }
 
   /** Move everything on. Long pauses, such as a hidden tab, are not made up for. */
@@ -431,12 +440,13 @@ export class TrafficSimulation {
   /** The nearest of a few destinations drawn at random, because most trips are short. */
   private nearbyGoal(fleet: number, lane: Lane): number {
     const goals = this.goals[fleet];
-    let best = goals[0];
+    // Never one in this lane, which could lie behind the vehicle.
+    let best = goals.find((goal) => this.destinations[goal].lane !== lane.id) ?? goals[0];
     let least = Infinity;
     for (let i = 0; i < NEAREST_OF; i++) {
       const goal = goals[Math.floor(this.random() * goals.length)];
       const { lane: there } = this.destinations[goal];
-      if (there === lane.id || (this.tables[goal] && !Number.isFinite(this.tables[goal]![lane.id]))) continue;
+      if (there === lane.id || !this.safe[fleet][there] || (this.tables[goal] && !Number.isFinite(this.tables[goal]![lane.id]))) continue;
       const { xz } = this.network.lanes[there];
       const away = Math.hypot(xz[0] - lane.xz[0], xz[1] - lane.xz[1]);
       if (away < least) [best, least] = [goal, away];
@@ -466,17 +476,26 @@ export class TrafficSimulation {
     const dry = lane.turns.some((id) => paths[id].widest <= vehicle.fleet && !this.closed[(paths[id] as Turn).to]);
     // Whoever is caught in the water already may drive on through it to get out.
     const fits = (id: number) => paths[id].widest <= vehicle.fleet && (!this.closed[(paths[id] as Turn).to] || (!dry && this.closed[lane.id] === 1));
-    let table = this.table(vehicle.goal);
     const times = this.times[vehicle.fleet];
-    const options = lane.turns.filter((id) => fits(id) && this.core[vehicle.fleet][(paths[id] as Turn).to] && (!roomOnly || this.room(vehicle, (paths[id] as Turn).to)));
+    const ways = this.flooded && lane.round >= 0 && !roomOnly ? [...lane.turns, lane.round] : lane.turns;
+    let options = ways.filter((id) => fits(id) && this.core[vehicle.fleet][(paths[id] as Turn).to]);
+    const safe = this.safe[vehicle.fleet];
+    if (options.some((id) => safe[(paths[id] as Turn).to])) options = options.filter((id) => safe[(paths[id] as Turn).to]);
+    if (roomOnly) options = options.filter((id) => this.room(vehicle, (paths[id] as Turn).to));
     if (options.length === 0) return -1;
     if (roomOnly) return options[Math.floor(this.random() * options.length)];
-    const cost = (id: number) => times[id] + table[(paths[id] as Turn).to];
+    if (!safe[this.destinations[vehicle.goal].lane]) this.newGoal(vehicle, lane);
+    let table = this.table(vehicle.goal);
+    const cost = (id: number) => times[id] + (id === lane.round ? TURN_ROUND_S : 0) + table[(paths[id] as Turn).to];
     if (!options.some((id) => Number.isFinite(cost(id)))) {
       // Water has cut this destination off.
       this.newGoal(vehicle, lane);
       table = this.table(vehicle.goal);
-      if (!options.some((id) => Number.isFinite(cost(id)))) return options[Math.floor(this.random() * options.length)];
+      if (!options.some((id) => Number.isFinite(cost(id)))) {
+        // Cut off from everything: drive about in what is left, and turn round only at the water's edge.
+        const onwards = options.filter((id) => id !== lane.round);
+        return onwards.length > 0 ? onwards[Math.floor(this.random() * onwards.length)] : lane.round;
+      }
     }
     const best = options.reduce((a, b) => (cost(b) < cost(a) ? b : a));
     const others = options.filter((id) => id !== best && cost(id) < cost(best) * 1.15 && table[(paths[id] as Turn).to] < table[lane.id]);
@@ -492,7 +511,9 @@ export class TrafficSimulation {
         if (other >= 0) vehicle.next = other;
       }
     }
-    if (this.closed[(this.network.paths[vehicle.next] as Turn).to] && !this.closed[vehicle.path]) {
+    const { to } = this.network.paths[vehicle.next] as Turn;
+    const safe = this.safe[vehicle.fleet];
+    if ((this.closed[to] && !this.closed[vehicle.path]) || (!safe[to] && safe[vehicle.path])) {
       vehicle.next = this.choose(vehicle, this.network.paths[vehicle.path] as Lane);
       if (vehicle.next < 0) return;
     }
