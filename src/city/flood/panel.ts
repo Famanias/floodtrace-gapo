@@ -280,7 +280,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
     current?.setAttribute('aria-current', 'true');
     // Tell the story in words as the storm plays: the last thing that happened.
     if (current) part('happening').textContent = current.lastChild?.textContent ?? '';
-    else part('happening').textContent = frame > 0 ? 'The storm is starting' : 'Press play to watch the storm';
+    else part('happening').textContent = frame > 0 ? 'The rivers are still low' : 'Press play to watch the storm';
   };
 
   return {
