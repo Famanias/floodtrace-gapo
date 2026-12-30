@@ -2,6 +2,7 @@ import type { DetailRange } from './buildingDetails';
 import type { PlantQuality } from './vegetation';
 import type { RoadOptions } from './roads';
 import type { RoadsideOptions } from './roadside';
+import type { TrafficQuality } from './traffic';
 
 /** How much to draw. "Light" keeps the whole city on a phone by leaving out what a small screen hardly shows. */
 export interface Quality {
@@ -23,6 +24,7 @@ export interface Quality {
   roads: RoadOptions;
   /** Poles, wires, lamps and vehicles near the viewer. */
   roadside: RoadsideOptions;
+  traffic: TrafficQuality;
   rainDrops: number;
   /** Free each mesh's memory once the graphics card has it. */
   dropMeshCopies: boolean;
@@ -55,6 +57,7 @@ const FULL: Quality = {
   },
   roads: {},
   roadside: {},
+  traffic: { vehicles: 4000, range: 1400, near: 120 },
   rainDrops: 9_000,
   dropMeshCopies: false,
   adaptResolution: false,
@@ -85,6 +88,7 @@ const LIGHT: Quality = {
   },
   roads: { details: false },
   roadside: { radius: 450 },
+  traffic: { vehicles: 2400, range: 500, near: 45 },
   rainDrops: 2_500,
   dropMeshCopies: true,
   adaptResolution: true,

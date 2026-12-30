@@ -9,7 +9,7 @@ import { createFloodPanel } from './panel';
 import { clockAt, peakFrame, valueAt, weatherAt } from './playback';
 import { createStormEffects } from './rain';
 import { CLEAR_SKY, type StormSky } from './stormLight';
-import { createFloodWater, type FloodWater } from './water';
+import { createFloodWater, type FloodLevels, type FloodWater } from './water';
 
 /** The typhoon simulation in the 3D view: water, rain, storm light, labels and the player that drives them. */
 
@@ -54,6 +54,8 @@ export interface FloodView {
   ready: Promise<void>;
   update: (nowMs: number) => void;
   syncAtmosphere: (state: AtmosphereState, fogEnabled: boolean) => void;
+  /** The water that is showing, with a mark that changes whenever the water does. Undefined in calm weather. */
+  showing: () => { levels: FloodLevels; moment: string } | undefined;
 }
 
 export function installFlood(options: FloodViewOptions): FloodView {
@@ -211,6 +213,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
 
   return {
     ready,
+    showing: () => (active && run && water ? { levels: water.levels, moment: `${run.id} ${Math.floor(frame)}` } : undefined),
     update: (nowMs) => {
       const seconds = nowMs / 1000;
       const elapsed = Number.isFinite(lastMs) ? Math.min(0.25, (nowMs - lastMs) / 1000) : 0;

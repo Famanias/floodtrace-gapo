@@ -12,7 +12,7 @@ import {
   createWireMaterial, LAMP_HEAD_M, POWER_TIES, TELECOM_TIES, trackPixelSize,
 } from './roadsideModels';
 import { KERB_M, LIFT_M } from './roads';
-import type { VehicleKind } from './roadVehicles';
+import type { VehicleDetail, VehicleKind } from './roadVehicles';
 import { FOUR_LANES_M } from './roadMaterial';
 import { buildVehicleGeometry, createVehicleMaterial, VEHICLES } from './roadVehicles';
 
@@ -25,9 +25,14 @@ export interface RoadsideOptions {
   radius?: number;
   /** Whether a building stands at a point, so that nothing is put inside one. */
   occupied?: Occupied;
+  /** What moves on each road. Then only parked vehicles are placed, and only where they leave room for it. */
+  driven?: readonly Driven[];
   /** Circles that power lines stay out of, such as the view of a landmark. Default none. */
   clearings?: readonly Clearing[];
 }
+
+/** What drives along a road: nothing, only motorbikes, or cars as well. */
+export type Driven = 'empty' | 'bikes' | 'cars';
 
 export interface Clearing { x: number; z: number; radius: number }
 
@@ -49,6 +54,8 @@ export interface Roadside {
   settle(camera: THREE.Camera): boolean;
   /** 0 by day, 1 at night. */
   setNight(night: number): void;
+  /** The vehicles parked along a road. */
+  parkedOn(line: number): readonly PlacedVehicle[];
 }
 
 type Vec3 = [x: number, y: number, z: number];
@@ -124,6 +131,8 @@ const TWO_WAY_M = 2.6;
 const YIELD_M = 8;
 /** What a parked vehicle must leave free for others to squeeze past. */
 const PASSING_ROOM_M = 1.2;
+/** What a parked vehicle must leave free on its side of the middle where cars drive by in both directions. */
+const LANE_ROOM_M = 2.8;
 
 /** From small roads to big ones. */
 const CLASSES: readonly RoadClass[] = ['local', 'minor', 'major'];
@@ -148,7 +157,7 @@ const JUNCTION_GAP_M = { in: 5.6, out: 4.4, plain: 0.5 };
 const SIDE_STREET_GAP_M = 2;
 
 /** Repeatable random numbers, so that a street always looks the same. */
-function randomFrom(seed: number): () => number {
+export function randomFrom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -173,7 +182,7 @@ export function lampPositions(length: number): Array<{ s: number; side: 1 | -1 }
 }
 
 /** Points and heights on a road, found by the distance along it. */
-class Track {
+export class Track {
   readonly length: number;
   constructor(readonly line: RoadLine, private readonly stations: RoadStation[]) {
     this.length = stations[stations.length - 1].s;
@@ -238,6 +247,7 @@ export class RoadsidePlanner {
     private readonly withVehicles = true,
     private readonly occupied?: Occupied,
     readonly clearings: readonly Clearing[] = [],
+    private readonly driven?: readonly Driven[],
   ) {
     this.junctions = findJunctions(lines, occupied).lines;
   }
@@ -413,7 +423,9 @@ export class RoadsidePlanner {
         const lane = Math.min(edge, middleOfLane + sway * 0.4);
         const across = side * (parked ? edge - 0.08 * (sway + 0.5) : lane);
         // Parked vehicles leave room to pass, and moving ones stay on their own side unless the street is one-way there.
-        const fits = parked ? 2 * w > width + 0.2 + PASSING_ROOM_M : lane > (oneWay ? 0 : width / 2);
+        const roomy = this.driven?.[id] === 'cars' ? w > width + 0.2 + LANE_ROOM_M : 2 * w > width + 0.2 + PASSING_ROOM_M;
+        // Where traffic really moves, vehicles that only look as if they were driving would stand in its way.
+        const fits = parked ? roomy : !this.driven && lane > (oneWay ? 0 : width / 2);
         s += length + gap();
         if (!fits || (oneWay && stream < 0) || !this.vehicleFits(track, middle, across, length, width, parked, keep, id)) continue;
         items.vehicles.push({ ...this.vehicle(track, middle, across, -side, kind, turn * (parked ? 0.06 : 0.04)), tint: colorOf(paints[Math.floor(paint * paints.length)]), seed, parked });
@@ -459,12 +471,12 @@ export class RoadsidePlanner {
   }
 }
 
-function pick(mix: Mix, at: number): VehicleKind {
+export function pick(mix: Mix, at: number): VehicleKind {
   for (const [kind, share] of mix) if ((at -= share) < 0) return kind;
   return mix[0][0];
 }
 
-function colorOf(hex: string): [number, number, number] {
+export function colorOf(hex: string): [number, number, number] {
   const { r, g, b } = new THREE.Color(hex);
   return [r, g, b];
 }
@@ -507,7 +519,7 @@ interface Cell extends LineItems {
 }
 
 /** A group of equal instances that is refilled whenever the viewer moves. */
-class Batch {
+export class Batch {
   readonly mesh: THREE.InstancedMesh;
   private count = 0;
   private shadows = 0;
@@ -559,6 +571,16 @@ function upload(attribute: THREE.InstancedBufferAttribute, count: number): void 
   attribute.needsUpdate = true;
 }
 
+const models = new Map<string, THREE.BufferGeometry>();
+
+/** The model of a vehicle, built once and shared by all who draw it. */
+export function vehicleModel(kind: VehicleKind, detail: VehicleDetail): THREE.BufferGeometry {
+  const key = `${kind}-${detail}`;
+  let model = models.get(key);
+  if (!model) models.set(key, (model = buildVehicleGeometry(kind, detail)));
+  return model;
+}
+
 const VEHICLE_KINDS = Object.keys(VEHICLES) as VehicleKind[];
 const POLE_KINDS = ['pole', 'transformer'] as const;
 const SMALL_KINDS = ['stopSign', 'crossingSign', 'bollard'] as const;
@@ -589,8 +611,8 @@ class RoadsideMeshes {
       const paint = createVehicleMaterial();
       for (const kind of VEHICLE_KINDS) {
         this.pendingModels.push(
-          () => this.near.set(kind, this.batch(buildVehicleGeometry(kind, 'near'), paint, CAPACITY.nearVehicle, `roadside-${kind}`, true)),
-          () => this.far.set(kind, this.batch(buildVehicleGeometry(kind, 'far'), paint, CAPACITY.farVehicle, `roadside-${kind}-far`, true)),
+          () => this.near.set(kind, this.batch(vehicleModel(kind, 'near'), paint, CAPACITY.nearVehicle, `roadside-${kind}`, true)),
+          () => this.far.set(kind, this.batch(vehicleModel(kind, 'far'), paint, CAPACITY.farVehicle, `roadside-${kind}-far`, true)),
         );
       }
     }
@@ -699,6 +721,11 @@ class RoadsideCells {
     return this.planned[id] !== undefined;
   }
 
+  parkedOn(id: number): readonly PlacedVehicle[] {
+    if (!this.planned[id]) this.furnish(id);
+    return this.planned[id]!.vehicles;
+  }
+
   furnish(id: number): void {
     const items = this.planner.plan(id);
     this.planned[id] = items;
@@ -741,16 +768,16 @@ export function createRoadside(
   index: RoadIndex,
   ground: Ground,
   landcover?: Uint8Array,
-  { enabled = true, vehicles = true, radius = FULL_RADIUS_M, occupied, clearings = [] }: RoadsideOptions = {},
+  { enabled = true, vehicles = true, radius = FULL_RADIUS_M, occupied, clearings = [], driven }: RoadsideOptions = {},
 ): Roadside {
   const group = new THREE.Group();
   group.name = 'roadside';
-  if (!enabled) return { group, update: () => false, settle: () => false, setNight: () => {} };
+  if (!enabled) return { group, update: () => false, settle: () => false, setNight: () => {}, parkedOn: () => [] };
 
   const scale = radius / FULL_RADIUS_M;
   const night: NightUniform = { value: 0 };
   const meshes = new RoadsideMeshes(group, night, vehicles, scale);
-  const map = new RoadsideCells(lines, new RoadsidePlanner(lines, index, ground, landcover, vehicles, occupied, clearings));
+  const map = new RoadsideCells(lines, new RoadsidePlanner(lines, index, ground, landcover, vehicles, occupied, clearings, driven));
   const halfCell = CELL_M * Math.SQRT1_2;
   const position = new THREE.Vector3();
   const last = new THREE.Vector3(Infinity, 0, 0);
@@ -836,5 +863,6 @@ export function createRoadside(
       night.value = value;
       meshes.halos.visible = value > 0.01;
     },
+    parkedOn: (line) => map.parkedOn(line),
   };
 }
