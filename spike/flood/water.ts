@@ -86,6 +86,25 @@ const FRAGMENT_SHADER = `
     return 1.0 - smoothstep(0.15, 0.5, pixel / wavelength);
   }
 
+  /**
+   * Streaks \`width\` metres across that lie along the current and ride it, from about -0.5 to 0.5 in x, and how far they
+   * show in y. They are noise smeared along the flow, which keeps them straight where the current changes direction.
+   * A \`pace\` above 1 speeds up the wide ones, because from high up the true drift is too slow to see.
+   */
+  vec2 streaks(vec2 p, float width, float seconds, float pace, float pixel, vec2 along) {
+    float size = pixel / width;
+    float shown = smoothstep(0.012, 0.05, size) * (1.0 - smoothstep(0.22, 0.6, size));
+    if (shown < 0.004) return vec2(0.0);
+    float height = 0.0;
+    for (int copy = 0; copy < 2; copy += 1) {
+      float phase = fract(uTime / seconds + float(copy) * 0.5);
+      float weight = 1.0 - abs(phase * 2.0 - 1.0);
+      vec2 q = p - vFlow * pace * (phase - 0.5) * seconds + (float(copy) + floor(uTime / seconds + float(copy) * 0.5)) * 37.0;
+      for (int tap = -2; tap <= 2; tap += 1) height += weight * noise(q / width + along * float(tap) * 1.1).x * 0.2;
+    }
+    return vec2((height - 0.5) * 2.0, 1.0) * shown;
+  }
+
   /** Slope of one layer of rings spreading from raindrops. */
   vec2 rainRings(vec2 p, float size, float speed) {
     vec2 cell = floor(p / size);
@@ -112,7 +131,6 @@ const FRAGMENT_SHADER = `
 
     // Ripples ride the current. Two copies fade in and out in turn, so the pattern never stretches.
     vec2 slope = vec2(0.0);
-    float streak = 0.0;
     for (int copy = 0; copy < 2; copy += 1) {
       float phase = fract(uTime * 0.25 + float(copy) * 0.5);
       float weight = 1.0 - abs(phase * 2.0 - 1.0);
@@ -120,9 +138,13 @@ const FRAGMENT_SHADER = `
       slope += weight * noise(q * 0.09).yz * 0.030 * visible(pixel, 11.0);
       slope += weight * noise(q * 0.41).yz * (0.020 + 0.030 * speed) * visible(pixel, 2.4);
       slope += weight * noise(q * 1.7).yz * (0.012 + 0.030 * speed) * visible(pixel, 0.6);
-      vec2 along = speed > 0.01 ? vFlow / speed : vec2(1.0, 0.0);
-      vec2 stretched = vec2(dot(q, along) * 0.12, dot(q, vec2(-along.y, along.x)) * 0.7);
-      streak += weight * (noise(stretched).x * 0.65 + noise(stretched * 2.7).x * 0.35);
+    }
+    float streak = 0.0;
+    float moving = smoothstep(0.12, 0.9, speed);
+    if (moving > 0.0) {
+      vec2 along = vFlow / speed;
+      vec2 sum = streaks(p, 0.9, 3.0, 1.0, pixel, along) + streaks(p, 4.0, 5.0, 2.5, pixel, along) + streaks(p, 14.0, 7.0, 7.0, pixel, along);
+      streak = sum.x / max(1.0, sum.y) * moving;
     }
     float rain = clamp(uRain / 25.0, 0.0, 1.0);
     if (rain > 0.02 && pixel < 0.25) {
@@ -139,13 +161,16 @@ const FRAGMENT_SHADER = `
     float murk = mix(1.6, 7.0, uMud);
     float alpha = (1.0 - exp(-depth * murk)) * 0.97;
 
-    float foam = smoothstep(0.62, 0.86, streak) * smoothstep(0.9, 2.4, speed) * visible(pixel, 3.0);
-    colour = mix(colour, vec3(0.62, 0.55, 0.45) * uLight, foam * 0.55);
+    // Paler and darker bands of silt show the current from far off, and foam where it runs fast.
+    colour *= 1.0 + 0.45 * streak;
+    float foam = smoothstep(0.10, 0.36, streak) * smoothstep(0.7, 2.2, speed);
+    colour = mix(colour, vec3(0.62, 0.55, 0.45) * uLight, foam * 0.4);
 
     float facing = max(dot(normal, viewDir), 0.0);
     float fresnel = 0.03 + 0.97 * pow(1.0 - facing, 5.0);
     vec3 bounce = reflect(-viewDir, normal);
     vec3 sky = mix(uHorizon, uZenith, smoothstep(0.0, 0.6, max(bounce.y, 0.0)));
+    sky *= 1.0 + 0.35 * streak;
     float mirror = clamp(fresnel * 0.9, 0.0, 0.75);
     colour = mix(colour, sky, mirror);
     alpha = max(alpha, mirror * smoothstep(0.02, 0.08, depth));

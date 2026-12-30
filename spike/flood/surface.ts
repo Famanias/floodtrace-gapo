@@ -170,6 +170,30 @@ export function waterLevels(
   return level;
 }
 
+/**
+ * The middle one of the levels at and around each wet cell. Single cells beside a river can hold water a metre lower
+ * than everything around them, and the current would seem to pour into each of them from all sides.
+ */
+function calmLevels(mesh: WaterMesh, level: Float32Array, isWet: (vertex: number) => boolean, count: number): Float32Array {
+  const calm = new Float32Array(count);
+  const near = new Float32Array(9);
+  for (let vertex = 0; vertex < count; vertex += 1) {
+    if (!isWet(vertex)) continue;
+    let size = 0;
+    for (let step = -1; step < 8; step += 1) {
+      const other = step < 0 ? vertex : mesh.neighbours[vertex * 8 + step];
+      if (other < 0 || other >= count || !isWet(other)) continue;
+      let place = size;
+      while (place > 0 && near[place - 1] > level[other]) { near[place] = near[place - 1]; place -= 1; }
+      near[place] = level[other];
+      size += 1;
+    }
+    // Beside only a few wet cells there is nothing to tell an odd one by.
+    calm[vertex] = size < 5 ? level[vertex] : (near[(size - 1) >> 1] + near[size >> 1]) / 2;
+  }
+  return calm;
+}
+
 /** Current in m/s towards lower water, from the surface slope with Manning's formula. Two numbers per vertex, x then z. */
 export function flowVectors(
   mesh: WaterMesh, cells: FloodCells, level: Float32Array, frame: Int16Array, out: Float32Array = new Float32Array(mesh.count * 2),
@@ -177,6 +201,7 @@ export function flowVectors(
   const { neighbours, xz } = mesh;
   const depthM = (vertex: number): number => frame[vertex] / 100 + (cells.kind[vertex] === CELL_RIVER ? BANKFULL_M : 0);
   out.fill(0);
+  const calm = calmLevels(mesh, level, (vertex) => depthM(vertex) * 100 >= MIN_DEPTH_CM, frame.length);
   for (let vertex = 0; vertex < frame.length; vertex += 1) {
     const depth = depthM(vertex);
     if (depth * 100 < MIN_DEPTH_CM) continue;
@@ -189,7 +214,7 @@ export function flowVectors(
       if (other < 0 || other >= frame.length || depthM(other) * 100 < MIN_DEPTH_CM) continue;
       const dx = xz[other * 2] - xz[vertex * 2];
       const dz = xz[other * 2 + 1] - xz[vertex * 2 + 1];
-      const drop = level[vertex] - level[other];
+      const drop = calm[vertex] - calm[other];
       dropX += drop * dx;
       dropZ += drop * dz;
       runX += dx * dx;

@@ -2,20 +2,24 @@ import * as THREE from 'three';
 import type { Ground } from '../src/geo/ground';
 import { CITY_WATER_STRIDE, citySampleScene } from '../src/geo/ground';
 import { BEHIND_ROADS } from './ground';
+import { riverCurrents } from './riverFlow';
 
 const TILE_SAMPLES = 256;
 
 const VERTEX_SHADER = `
   attribute float aDepth;
   attribute vec2 aFlow;
+  attribute vec3 aStream;
   attribute float aBay;
   varying float vDepth;
   varying float vBay;
   varying vec2 vFlow;
+  varying vec3 vStream;
   varying vec3 vWorldPosition;
   void main() {
     vDepth = aDepth;
     vFlow = aFlow;
+    vStream = aStream;
     vBay = aBay;
     vec4 world = modelMatrix * vec4(position, 1.0);
     vWorldPosition = world.xyz;
@@ -33,7 +37,8 @@ const FRAGMENT_SHADER = `
   uniform float uFogDensity;
   varying float vDepth;
   varying float vBay;
-  varying vec2 vFlow;
+  varying vec2 vFlow; // metres per second
+  varying vec3 vStream; // seconds down the river, metres across it, and how well both follow the current
   varying vec3 vWorldPosition;
 
   float hash(vec2 p) {
@@ -41,35 +46,80 @@ const FRAGMENT_SHADER = `
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
   }
-  float noise(vec2 p) {
+  /** Smooth value noise in x and its slope in yz. */
+  vec3 noise(vec2 p) {
     vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    vec2 f = p - i;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    float k = a - b - c + d;
+    return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * vec2(b - a + k * u.y, c - a + k * u.x));
   }
-  float ripples(vec2 p) {
-    return noise(p * 0.55) * 0.55 + noise(p * 1.6 + 7.3) * 0.30 + noise(p * 4.1 + 2.9) * 0.15;
+
+  /**
+   * Streaks that drift down the river: height around 0 in x, slope in the world in yz, and in w how far they show.
+   * Each one takes \`seconds\` to pass and is \`width\` metres across. They stand out while they span a few pixels, and
+   * fade before they get finer than that or when smaller ones take over closer up. A \`pace\` above 1 speeds up the
+   * wide ones, because from high up the true drift of a river is too slow to see.
+   */
+  vec4 streaks(float seconds, float width, float pace, vec2 footprint, vec2 along, float speed) {
+    float size = max(footprint.x / seconds, footprint.y / width);
+    float shown = smoothstep(0.012, 0.05, size) * (1.0 - smoothstep(0.22, 0.6, size));
+    if (shown < 0.004) return vec4(0.0);
+    vec2 at = vec2((vStream.x - uTime * pace) / seconds, vStream.y / width);
+    vec3 broad = noise(at + width * 7.31);
+    vec3 fine = noise(at * vec2(1.9, 2.3) + 41.7);
+    float height = broad.x * 0.62 + fine.x * 0.38 - 0.5;
+    vec2 rise = broad.yz * 0.62 + fine.yz * 0.38 * vec2(1.9, 2.3);
+    vec2 slope = along * rise.x / (speed * seconds) + vec2(-along.y, along.x) * rise.y / width;
+    return vec4(height, slope * width, 1.0) * shown;
   }
 
   void main() {
     vec2 p = vWorldPosition.xz;
     float speed = length(vFlow);
-    vec2 flow = speed > 0.001 ? vFlow / speed : vec2(0.0, 1.0);
+    // Ponds have no current. Only the wind stirs them.
+    float moving = smoothstep(0.03, 0.15, speed);
+    vec2 along = speed > 0.001 ? vFlow / speed : vec2(0.0, 1.0);
+    float pixel = max(length(dFdx(p)), length(dFdy(p)));
+    // Pixel size in stream coordinates. It is huge where the pattern is cut, which hides the cut.
+    vec2 footprint = max(abs(dFdx(vStream.xy)), abs(dFdy(vStream.xy)));
 
-    // Carry the ripples downstream in two overlapping phases, so the pattern never visibly resets.
-    float t = uTime * 0.12;
-    float phaseA = fract(t);
-    float phaseB = fract(t + 0.5);
-    float blend = abs(phaseA * 2.0 - 1.0);
-    vec2 a = p - flow * phaseA * 7.0;
-    vec2 b = p - flow * phaseB * 7.0 + 31.7;
-    float e = 0.35;
-    float h0 = mix(ripples(a), ripples(b), blend);
-    float hx = mix(ripples(a + vec2(e, 0.0)), ripples(b + vec2(e, 0.0)), blend);
-    float hz = mix(ripples(a + vec2(0.0, e)), ripples(b + vec2(0.0, e)), blend);
-    float pixel = max(fwidth(p.x), fwidth(p.y));
-    float detail = 1.0 - smoothstep(0.4, 2.5, pixel);
-    vec3 n = normalize(vec3((h0 - hx) * 0.55 * detail, 1.0, (h0 - hz) * 0.55 * detail));
+    // Small ripples ride the current. Two copies fade in and out in turn, so they never stretch.
+    vec2 slope = vec2(0.0);
+    float close = 1.0 - smoothstep(0.12, 0.5, pixel);
+    if (close > 0.0) {
+      vec2 carry = moving > 0.0 ? vFlow : vec2(0.12, 0.07);
+      for (int copy = 0; copy < 2; copy += 1) {
+        float phase = fract(uTime * 0.3 + float(copy) * 0.5);
+        float weight = 1.0 - abs(phase * 2.0 - 1.0);
+        vec2 q = p - carry * (phase - 0.5) / 0.3 + float(copy) * 31.7;
+        slope += weight * noise(q * 1.3).yz * 0.075 * close;
+        slope += weight * noise(q * 4.3).yz * 0.035 * (1.0 - smoothstep(0.03, 0.12, pixel));
+      }
+    }
+
+    float streak = 0.0;
+    float froth = 0.0;
+    if (moving > 0.0) {
+      float reach = max(speed, 0.1);
+      vec4 a = streaks(3.5, 0.55, 1.2, footprint, along, reach);
+      vec4 b = streaks(11.0, 1.7, 2.2, footprint, along, reach);
+      vec4 c = streaks(34.0, 4.6, 5.0, footprint, along, reach);
+      vec4 d = streaks(110.0, 12.0, 13.0, footprint, along, reach);
+      vec4 sum = a + b + c + d;
+      float shown = max(1.0, sum.w);
+      float follows = moving * vStream.z;
+      streak = sum.x / shown * follows;
+      slope += (a.yz * 0.10 + b.yz * 0.07 + c.yz * 0.03) * follows;
+      // Broken water where the river runs fast.
+      froth = smoothstep(0.17, 0.33, streak) * smoothstep(0.75, 1.7, speed) * min(1.0, sum.w);
+    }
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 
     // Dark green, silty water that hides the bed within about a metre.
     float murk = 1.0 - exp(-2.2 * max(vDepth, 0.0));
@@ -78,8 +128,8 @@ const FRAGMENT_SHADER = `
     float overSea = 1.0 - smoothstep(0.1, 0.4, vWorldPosition.y);
     float cover = mix(murk, 1.0, overSea);
     vec3 day = mix(vec3(0.060, 0.066, 0.042), vec3(0.010, 0.024, 0.017), smoothstep(0.0, 1.2, vDepth));
-    day *= 0.92 + 0.16 * noise(p * 0.035);
-    vec3 body = mix(day, vec3(0.012, 0.020, 0.026), uNightFactor);
+    day *= 0.92 + 0.16 * noise(p * 0.035).x;
+    vec3 body = mix(day, vec3(0.012, 0.020, 0.026), uNightFactor) * (1.0 + 0.9 * streak);
 
     vec3 viewDir = normalize(cameraPosition - vWorldPosition);
     float ndotv = max(dot(n, viewDir), 0.0);
@@ -88,7 +138,15 @@ const FRAGMENT_SHADER = `
     vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.55, max(reflected.y, 0.0)));
     // Buildings and trees along the banks hide much of the bright sky low on the horizon.
     sky *= mix(0.45, 1.0, smoothstep(0.0, 0.5, max(reflected.y, 0.0)));
+    // Seen from low down the sky covers the water, and rougher streaks dim it.
+    sky *= 1.0 + 0.6 * streak;
     vec3 color = mix(body, sky, clamp(fresnel * 0.8, 0.02, 0.85));
+    // Smooth water between the ripples mirrors more of the sky, which is what shows a current from above.
+    float sheen = smoothstep(0.02, 0.30, streak);
+    color = mix(color, uSkyHorizon, sheen * 0.10);
+    color = mix(color, mix(vec3(0.62, 0.66, 0.62), uSkyHorizon, 0.5) * mix(1.0, 0.25, uNightFactor), froth * 0.45);
+    // At night the sky is as dark as the water, so the streaks need some contrast of their own.
+    color *= 1.0 + 0.5 * streak * uNightFactor;
 
     vec3 sun = normalize(uSunDir);
     float glint = pow(max(dot(n, normalize(sun + viewDir)), 0.0), 220.0);
@@ -98,7 +156,7 @@ const FRAGMENT_SHADER = `
     float fog = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
     color = mix(color, uSkyHorizon, clamp(fog, 0.0, 0.88));
     // At the mouth the river thins out over the sea surface drawn below it.
-    float plume = 1.0 - smoothstep(0.05, 1.0, vBay + 0.25 * (noise(p * 0.03) - 0.5) * step(0.001, vBay));
+    float plume = 1.0 - smoothstep(0.05, 1.0, vBay + 0.25 * (noise(p * 0.03).x - 0.5) * step(0.001, vBay));
     gl_FragColor = vec4(color, clamp(cover, fresnel * 0.5, mix(0.97, 1.0, overSea)) * plume);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -123,6 +181,7 @@ export function buildRiverGeometries(ground: Ground, water: Float32Array): THREE
     bed[v] = inside ? heights[row * size + col] : ground.sample(...citySampleScene(ground.grid, header, row, col));
   }
 
+  const { velocity, stream, trust } = riverCurrents(water, header.cellSize);
   const tiles = new Map<number, number[]>();
   for (let v = 0; v < count; v++) {
     const col = water[v * CITY_WATER_STRIDE];
@@ -149,17 +208,19 @@ export function buildRiverGeometries(ground: Ground, water: Float32Array): THREE
     const positions: number[] = [];
     const depths: number[] = [];
     const flows: number[] = [];
+    const streams: number[] = [];
     const bays: number[] = [];
     const index = triangles.map((v) => {
       let id = local.get(v);
       if (id === undefined) {
         id = local.size;
         local.set(v, id);
-        const [col, row, level, , flowX, flowZ, bay] = water.subarray(v * CITY_WATER_STRIDE, (v + 1) * CITY_WATER_STRIDE);
+        const [col, row, level, , , , bay] = water.subarray(v * CITY_WATER_STRIDE, (v + 1) * CITY_WATER_STRIDE);
         const [x, z] = citySampleScene(ground.grid, header, row, col);
         positions.push(x, level, z);
         depths.push(level - bed[v]);
-        flows.push(flowX, flowZ);
+        flows.push(velocity[v * 2], velocity[v * 2 + 1]);
+        streams.push(stream[v * 2], stream[v * 2 + 1], trust[v]);
         bays.push(bay);
       }
       return id;
@@ -168,6 +229,7 @@ export function buildRiverGeometries(ground: Ground, water: Float32Array): THREE
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('aDepth', new THREE.Float32BufferAttribute(depths, 1));
     geometry.setAttribute('aFlow', new THREE.Float32BufferAttribute(flows, 2));
+    geometry.setAttribute('aStream', new THREE.Float32BufferAttribute(streams, 3));
     geometry.setAttribute('aBay', new THREE.Float32BufferAttribute(bays, 1));
     geometry.setIndex(index);
     geometry.computeBoundingSphere();
