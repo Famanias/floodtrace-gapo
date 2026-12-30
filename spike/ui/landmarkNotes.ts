@@ -16,4 +16,9 @@ export const LANDMARK_NOTES: Partial<Record<LandmarkId, string>> = {
   'hellships-memorial': 'War memorial by the bay',
   'inang-laya': 'Monument by the bay',
   'marikit-park-jet': 'Jet aircraft on display',
+  'marina-port': 'Old pier by the lighthouse',
+  'marikit-park': 'Park with a train and a stage',
+  'gordon-college': 'College with a running track',
+  'public-market': 'City market on Rizal Avenue',
+  'rizal-triangle': 'Park with the Rizal monument',
 };

@@ -49,6 +49,7 @@ const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near
   'ulo-ng-apo': { bearing: 30, near: 0.8 },
   'kalaklan-lighthouse': { bearing: 330, near: 0.8 },
   'marina-lighthouse': { bearing: 25, near: 0.8 },
+  'marina-port': { bearing: 318, pitch: 66, near: 0.6, at: [8, -10] },
   'spanish-gate': { bearing: 78, near: 0.8 },
   'st-joseph-church': { bearing: 60, near: 0.85 },
   'st-columban-church': { bearing: 5, pitch: 70, near: 0.8 },
@@ -59,7 +60,11 @@ const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near
   'convention-center': { bearing: 355, pitch: 70, near: 0.55 },
   'hellships-memorial': { bearing: 212 },
   'inang-laya': { bearing: 212 },
-  'marikit-park-jet': { bearing: 20 },
+  'marikit-park-jet': { bearing: 78 },
+  'marikit-park': { bearing: 106, pitch: 62, near: 0.36, at: [2, 56] },
+  'public-market': { bearing: 122, pitch: 70, near: 0.5, at: [12, 24] },
+  'rizal-triangle': { bearing: 58, pitch: 64, near: 0.55, at: [-2, 4] },
+  'gordon-college': { bearing: 300, pitch: 60, near: 0.62, at: [-8, 4] },
 };
 
 export function landmarkView(site: LandmarkSite, model: LandmarkModel): ViewSpec {

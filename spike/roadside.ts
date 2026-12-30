@@ -5,7 +5,7 @@ import type { LineJunctions, Occupied } from './roadJunctions';
 import { edgeOpen, findJunctions, placeAt } from './roadJunctions';
 import { findRoadHeights } from './roadDecks';
 import type { RoadClass, RoadIndex, RoadLine, RoadStation } from './roadNetwork';
-import { roadStations } from './roadNetwork';
+import { nearQuay, roadStations } from './roadNetwork';
 import type { FurnitureKind, NightUniform } from './roadsideModels';
 import {
   buildFurnitureGeometry, createFurnitureMaterial, createHaloGeometry, createHaloMaterial, createWireGeometry,
@@ -436,6 +436,7 @@ export class RoadsidePlanner {
   private vehicleFits(track: Track, s: number, across: number, length: number, width: number, parked: boolean, keep: number, id: number): boolean {
     if (s - length / 2 < 0.3 || s + length / 2 > track.length - 0.3) return false;
     const middle = track.at(s);
+    if (nearQuay(middle.x, middle.z)) return false;
     if (!this.builtUp(middle.x, middle.z) && (parked || keep > OPEN_COUNTRY_SHARE)) return false;
     for (const along of [-0.5, 0, 0.5]) {
       const p = track.at(s + along * length);

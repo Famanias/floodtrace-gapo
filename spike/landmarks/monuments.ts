@@ -208,18 +208,13 @@ function surface(m: ModelBuilder, top: string, under: string, at: (chord: number
 
 function jet(m: ModelBuilder): void {
   const [grey, white, dark] = ['#a9b1b6', '#eef0ee', '#33383c'];
-  // Platform with a painted side, lawn and a low fence.
-  m.drape('pave', '#b8b0a2', rect(-16.5, 16.5, -11.5, 11.5), 0.16, 6);
-  m.drape('grass', '#6f8040', rect(-15, 15, -10, 10), 0.24, 6);
-  const plate = rect(-12.6, 12.6, -5.2, 5.2);
-  m.block(plate, -FOUNDATION_M, 1.15, '#d8d3c6', '#b9b4a8', 'concrete');
-  mural(m, plate, 1.15);
-  metalRail(m, rect(-15, 15, -10, 10).flatMap((p, i, all): Point[] => {
-    const q = all[(i + 1) % 4]!;
-    const count = i % 2 ? 8 : 12;
-    return Array.from({ length: count }, (_, n): Point => [p[0] + ((q[0] - p[0]) * n) / count, p[1] + ((q[1] - p[1]) * n) / count]);
-  }), 0.2, 1, '#e7e7e1', 2, true);
-  const y = 1.15 + 1.5; // Belly height above the ground, on its wheels.
+  // The jet stands high on two pillars, over a bed of plants with a green kerb.
+  m.drape('pave', '#b8b0a2', rect(-16.5, 16.5, -11.5, 11.5), 0.25, 6);
+  const bed: Point[] = [[-10.5, -3], [9, -3], [12, 0], [9, 3], [-10.5, 3]];
+  m.drape('grass', '#6f8040', bed, 0.32, 6);
+  m.kerb(bed, 0.24, 0.5, '#3a8f56', 'concrete', true);
+  const y = 4; // Belly height above the ground.
+  pillars(m, y);
   const paint = (h: number, up: number) => (up > -0.25 && h > y + 0.75 ? grey : white);
   const sides = m.detailed ? 20 : 10;
   // Nose at +u. The body is a slim needle that grows into a wide, flat box between the two engines.
@@ -252,16 +247,21 @@ function jet(m: ModelBuilder): void {
     surface(m, grey, white, plane, [-7.6, -11.2], [-10.8, -12.2], 0.08);
     star(m, [-2.5, s * 5, y + 1.86], s);
     m.sign('NAVY', -4.6, s * 2.1, y + 0.66, 0.62, [0, s], '#23282d', 'paint');
-    m.sign('604', 8.4, s * 0.72, y + 0.72, 0.34, [0, s], '#23282d', 'paint');
-    // Main wheels.
-    m.bar('paint', '#dfe2e2', [-2.4, s * 1.5, y + 0.2], [-2.2, s * 1.75, 1.65], 0.1, 0.08, 6);
-    for (const w of [-0.12, 0.12]) m.bar('paint', '#1a1b1d', [-2.2, s * 1.75 + w - 0.09, 1.62], [-2.2, s * 1.75 + w + 0.09, 1.62], 0.46, 0.46, m.detailed ? 16 : 8);
-    for (const w of [-0.22, 0.22]) m.disc(-2.2, s * 1.75 + w, 1.62, 0.44, [0, Math.sign(w)], '#26282a', 'paint', 1, 14);
+    m.sign('WST', 8.6, s * 0.74, y + 1.02, 0.26, [0, s], '#23282d', 'paint');
+    m.sign('853', 8.6, s * 0.74, y + 0.68, 0.26, [0, s], '#23282d', 'paint');
+    m.sign('147858', -8.2, s * 1.92, y + 0.62, 0.2, [0, s], '#23282d', 'paint');
+    // Star with bars behind the cockpit, and the red warning in front of the air intake.
+    noseStar(m, 5.9, s * 0.98, y + 1.02, s);
+    const warn: [Vec, Vec, Vec] = [[4.45, s * 2.02, y + 1.62], [2.9, s * 2.04, y + 0.34], [0.7, s * 2.2, y + 1.05]];
+    m.tri('paint', '#c23b32', ...((s < 0 ? warn : [warn[0], warn[2], warn[1]]) as [Vec, Vec, Vec]));
   }
-  // Fin, two cockpits, and the nose wheel.
+  // Fin with a red triangle and two cockpits.
   const fin = (chord: number, span: number, side: number): Vec => [chord, side, y + 1.75 + span * 2.9];
   surface(m, white, white, fin, [-5.6, -10.4], [-9.4, -11.6], 0.09);
-  for (const s of [-1, 1]) m.sign('NK', -9.2, s * 0.1, y + 2.6, 0.72, [0, s], '#8d1f22', 'paint');
+  for (const s of [-1, 1]) {
+    const flash: [Vec, Vec, Vec] = [[-9.6, s * 0.12, y + 1.9], [-11.2, s * 0.12, y + 1.9], [-11.4, s * 0.12, y + 4.2]];
+    m.tri('paint', '#c23b32', ...((s > 0 ? flash : [flash[0], flash[2], flash[1]]) as [Vec, Vec, Vec]));
+  }
   for (const [front, back, tall] of [[8.3, 6.1, 0.52], [5.7, 4.3, 0.36]] as const) {
     const base = y + 1.42;
     const top: Vec[] = [[front - 1.05, -0.2, base + tall + 0.14], [back + 0.25, -0.24, base + tall + 0.2], [back + 0.25, 0.24, base + tall + 0.2], [front - 1.05, 0.2, base + tall + 0.14]];
@@ -269,20 +269,61 @@ function jet(m: ModelBuilder): void {
     for (let i = 0; i < 4; i += 1) m.glass('glass', '#1b2a33', low[(i + 1) % 4]!, low[i]!, top[i]!, top[(i + 1) % 4]!);
     m.glass('glass', '#1b2a33', top[0]!, top[3]!, top[2]!, top[1]!);
   }
-  m.bar('paint', '#dfe2e2', [6.6, 0, y + 0.2], [6.7, 0, 1.6], 0.09, 0.07, 6);
-  for (const w of [-0.16, 0.16]) {
-    m.bar('paint', '#1a1b1d', [6.7, w - 0.07, 1.52], [6.7, w + 0.07, 1.52], 0.36, 0.36, m.detailed ? 14 : 8);
-    m.disc(6.7, w + Math.sign(w) * 0.08, 1.52, 0.35, [0, Math.sign(w)], '#26282a', 'paint', 1, 12);
-  }
+  // White strings of lights along the front edges of the wings.
+  for (const s of [-1, 1]) m.bar('lamp', '#fffbe6', [3.45, s * 1.1, y + 1.78], [-3.5, s * 8.1, y + 1.62], 0.035, 0.035, 4);
   for (const [u, v] of [[-14, -8.6], [14, -8.6], [-14, 8.6], [14, 8.6]] as const) lampPost(m, u, v, 4.2);
-  for (const s of [-1, 1]) {
-    palm(m, s * 14, 2, 7.5);
-    hedge(m, [[s * 3, -9.2], [s * 12.5, -9.2]], 0.2, 0.55);
-    m.box(s * 8, -8.2, 0.2, 0.45, 0.4, 0.4, '#1e2124', 'paint');
-    m.box(s * 8, -8, 0.55, 0.32, 0.08, 0.2, '#fff0cf', 'lamp');
+  for (const u of [-6, 0, 5]) m.light(u, 0, 1, 9, 0.6);
+  for (let i = 0; i < 14; i += 1) {
+    const [u, v] = [-9.6 + i * 1.35, 1.7 * Math.sin(i * 2.4)];
+    clump(m, u, v, 0.4, 0.5 + 0.3 * hash(i, 2), ['#4d8a3a', '#7a9a3c', '#b8643a', '#3f7a35'][i % 4]!);
   }
-  tree(m, 9, 9, 5.6);
-  tree(m, -8, 9.4, 6.2);
+  for (const [u, v] of [[-8, -8], [-1, -8.4], [7, -8], [-6, 8.2], [3, 8.4]] as const) {
+    m.turned('concrete', '#a9583c', [[0.34, 0.2], [0.5, 0.85], [0.42, 0.85]], 9, u, v);
+    clump(m, u, v, 0.72, 0.55, '#4f8a3a');
+  }
+}
+
+/** The two supports: a slim one in front and a wide one behind, painted with the park's name and big leaves. */
+function pillars(m: ModelBuilder, y: number): void {
+  m.block(rect(4.6, 6, -0.5, 0.5), -FOUNDATION_M, y + 0.1, '#e6e7e3', '#e6e7e3', 'concrete');
+  const wide = rect(-6.6, -3.4, -1, 1);
+  m.block(wide, -FOUNDATION_M, y + 0.15, '#dfe4e0', '#dfe4e0', 'concrete');
+  for (const s of [-1, 1]) {
+    const v = s * 1.02;
+    const face = (color: string, u0: number, u1: number, y0: number, y1: number, out: number) => {
+      const [a, b] = s > 0 ? [u1, u0] : [u0, u1];
+      m.quad('paint', color, [a, v + s * out, y0], [b, v + s * out, y0], [b, v + s * out, y1], [a, v + s * out, y1]);
+    };
+    face('#8fc3dd', -6.5, -3.5, 0.5, y - 0.1, 0.01);
+    face('#2b6f9c', -6.5, -3.5, 0.5, 1.5, 0.02);
+    face('#cfe4ec', -6.5, -3.5, 1.5, 1.62, 0.03);
+    // A small grey jet over the sea.
+    m.tri('paint', '#d5dadd', ...((s > 0 ? [[-3.9, v + 0.04, 2.7], [-6, v + 0.04, 2.95], [-6, v + 0.04, 2.6]] : [[-3.9, v - 0.04, 2.7], [-6, v - 0.04, 2.6], [-6, v - 0.04, 2.95]]) as [Vec, Vec, Vec]));
+    m.sign('MARIKIT PARK', -5, v, 1.9, 0.26, [0, s], '#2f7a55', 'paint');
+  }
+  // Big split leaves on the ends.
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < (m.detailed ? 9 : 4); i += 1) {
+      const [v, h] = [-0.55 + 1.1 * hash(i, 1), 0.8 + (i * (y - 1.4)) / 8];
+      m.disc(-5 + s * 1.63, v, h, 0.36, [s, 0], i % 2 ? '#2f7a45' : '#8db24a', 'paint', 1, 7);
+    }
+  }
+}
+
+/** Star with side bars on the nose, facing sideways. */
+function noseStar(m: ModelBuilder, u: number, v: number, y: number, s: number): void {
+  const flat = (color: string, points: Point[], out: number) => {
+    const at = ([a, h]: Point): Vec => [u + a * s * -1, v + s * out, y + h];
+    for (let i = 1; i < points.length - 1; i += 1) m.tri('paint', color, at(points[0]!), at(points[i]!), at(points[i + 1]!));
+  };
+  flat('#f1f1ee', rect(-0.86, 0.86, -0.18, 0.18), 0.01);
+  flat('#b3322c', rect(-0.86, 0.86, -0.05, 0.05), 0.02);
+  m.disc(u, v + s * 0.03, y, 0.46, [0, s], '#233f73', 'paint', 1, 18);
+  for (let i = 0; i < 5; i += 1) {
+    const point = (angle: number, r: number): Point => [Math.sin(angle) * r, Math.cos(angle) * r];
+    const turn = (i / 5) * Math.PI * 2;
+    flat('#f7f7f4', [[0, 0], point(turn + 0.628, 0.17), point(turn, 0.43), point(turn - 0.628, 0.17)], 0.045);
+  }
 }
 
 /** White star in a blue circle with side bars, flat on top of a wing. */
@@ -296,28 +337,6 @@ function star(m: ModelBuilder, [u, v, y]: Vec, s: number): void {
     const r = i % 2 ? 0.27 : 0.7;
     return [u + Math.cos((i / 10) * Math.PI * 2) * r, v + Math.sin((i / 10) * Math.PI * 2) * r];
   }), y + 0.04);
-}
-
-/** Bright painted scene around the platform: sea, hills, sun and leaves in flat shapes. */
-function mural(m: ModelBuilder, ring: Point[], height: number): void {
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [du, dv] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-    const at = (s: number, y: number, out: number): Vec => [a[0] + du * s + dv * out, a[1] + dv * s - du * out, y];
-    const count = Math.round(length / (m.detailed ? 0.8 : 2.4));
-    const wave = (s: number, base: number, size: number, step: number) => base + size * Math.sin(s * step + i) * Math.sin(s * step * 0.37 + 2);
-    for (let n = 0; n < count; n += 1) {
-      const [s0, s1] = [(n * length) / count, ((n + 1) * length) / count];
-      const layers: Array<[string, number, number, number]> = [['#f0c75a', 0.95, 0, 1], ['#3d8f6a', 0.68, 0.16, 0.9], ['#2f78b0', 0.42, 0.08, 2.1], ['#1f4f86', 0.2, 0.05, 3.3]];
-      layers.forEach(([color, base, size, step], k) => {
-        const top = (s: number) => Math.min(height - 0.12, wave(s, base, size, step));
-        m.quad('paint', color, at(s0, 0.02, 0.03 + k * 0.015), at(s1, 0.02, 0.03 + k * 0.015), at(s1, top(s1), 0.03 + k * 0.015), at(s0, top(s0), 0.03 + k * 0.015));
-      });
-    }
-    for (let s = 2.4; s < length - 1; s += 5.6) m.disc(at(s, 0, 0.05)[0], at(s, 0, 0.05)[1], 0.82, 0.24, [dv, -du], '#e0632d', 'paint', 1, 16);
-    m.quad('paint', '#f4f1e8', at(0, height - 0.13, 0.06), at(length, height - 0.13, 0.06), at(length, height + 0.02, 0.06), at(0, height + 0.02, 0.06));
-  });
 }
 
 export const HELLSHIPS: LandmarkModel = {
@@ -344,9 +363,9 @@ export const INANG: LandmarkModel = {
 
 export const JET: LandmarkModel = {
   name: 'Marikit Park Vigilante jet',
-  height: 7.4,
-  lookAt: 2.8,
-  source: 'Position, the RA-5C Vigilante and its painted platform: Atlas Obscura text. Size of the aircraft (23.3 m long, 16.2 m span, 5.9 m high): published dimensions of the type.',
-  guessed: 'The direction it points, the markings, the painting on the platform and the garden. No photo of this display could be opened.',
+  height: 8.7,
+  lookAt: 4.4,
+  source: 'Place in the park and the RA-5C Vigilante: Atlas Obscura text. The two pillars, the direction of the nose, the markings, the star, the red flashes and the strings of lights: photos from the project\'s owner. Size of the aircraft (23.3 m long, 16.2 m span, 5.9 m high): published dimensions of the type.',
+  guessed: 'The exact spot, the height of the pillars and the plants below.',
   build: jet,
 };
