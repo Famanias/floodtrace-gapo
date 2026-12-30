@@ -12,10 +12,12 @@ export const STREAM_AREA_KM2 = 1;
 /** Channel shape against upstream area. Provisional: docs/data/hydrology.md says where each number comes from. */
 export const CHANNEL = {
   /**
-   * Width in metres is widthCoef x sqrt(km²), which gives the Mabayuan the 14 m implied by the city's desilting plan.
-   * Where the land cover shows wider open water, as on the lower Kalaklan, that width is used instead.
+   * The mapped Santa Rita River is 36 m wide where it drains 70 km². The exponent gives the Mabayuan the 14 m implied
+   * by the city's desilting plan. Where the land cover shows wider open water, as on the lower Kalaklan, that is used.
    */
-  widthCoef: 3.7,
+  widthM: 36,
+  widthAreaKm2: 70,
+  widthExponent: 0.6,
   /** Bed to bank top at bankfullAreaKm2: the depth DPWH dredged the Kalaklan to in 2021. */
   bankfullM: 3,
   bankfullAreaKm2: 72,
@@ -24,7 +26,18 @@ export const CHANNEL = {
 } as const;
 
 const WATER = 80;
-const PROFILE_SMOOTHING_PASSES = 40;
+const WIDTH_SMOOTHING_PASSES = 40;
+/**
+ * The river's slope is averaged over about a kilometre. Satellite heights beside it see rooftops as well as streets, and
+ * with less averaging they put a flat step in the bed at Del Rosario Bridge that held the water there far too high.
+ */
+const PROFILE_SMOOTHING_PASSES = 800;
+/** Small streams are steep and curved, so that much averaging would lift their beds above the valley floor. */
+const SMALL_PROFILE_SMOOTHING_PASSES = 40;
+/** The longer averaging fades in from this upstream area to twice as much. */
+const LARGE_RIVER_KM2 = 20;
+/** How far above the ground beside it the overall slope of a small stream may run. */
+const PROFILE_ABOVE_GROUND_M = 0.5;
 /** How far a single stretch of bank may sit below or above the river's overall slope. */
 const BANK_DIP_M = 1;
 const BANK_RISE_M = 1.5;
@@ -55,7 +68,7 @@ export function bankfullDepth(areaKm2: number): number {
 }
 
 export function channelWidth(areaKm2: number): number {
-  return CHANNEL.widthCoef * Math.sqrt(areaKm2);
+  return CHANNEL.widthM * Math.pow(areaKm2 / CHANNEL.widthAreaKm2, CHANNEL.widthExponent);
 }
 
 export function flowReceivers(raster: HydroRaster): Int32Array {
@@ -156,9 +169,9 @@ export function buildRiverNetwork(raster: HydroRaster, heights: Float32Array, la
     const down = nodeDown[node];
     if (down >= 0) highest[node] = Math.max(highest[node], highest[down]);
   }
-  const smoothAlong = (values: Float32Array): Float32Array<ArrayBuffer> => {
+  const smoothAlong = (values: Float32Array, passes: number): Float32Array<ArrayBuffer> => {
     let current = Float32Array.from(values);
-    for (let pass = 0; pass < PROFILE_SMOOTHING_PASSES; pass += 1) {
+    for (let pass = 0; pass < passes; pass += 1) {
       const last = current;
       current = last.map((value, node) => {
         const up = mainUp[node] >= 0 ? last[mainUp[node]] : value;
@@ -168,8 +181,24 @@ export function buildRiverNetwork(raster: HydroRaster, heights: Float32Array, la
     }
     return current;
   };
-  const profile = smoothAlong(lowest.map((level, node) => (level + highest[node]) / 2));
-  openWater = smoothAlong(openWater);
+  const between = lowest.map((level, node) => (level + highest[node]) / 2);
+  const longAverage = smoothAlong(between, PROFILE_SMOOTHING_PASSES);
+  const profile = smoothAlong(between, SMALL_PROFILE_SMOOTHING_PASSES);
+  /** Upstream to downstream, so that the river never climbs. */
+  const keepFalling = (limit: (node: number) => number) => {
+    for (let node = 0; node < nodes; node += 1) {
+      profile[node] = Math.min(profile[node], limit(node));
+      const down = nodeDown[node];
+      if (down >= 0) profile[down] = Math.min(profile[down], profile[node]);
+    }
+  };
+  keepFalling((node) => beside[node] + PROFILE_ABOVE_GROUND_M);
+  for (let node = 0; node < nodes; node += 1) {
+    const large = Math.min(1, Math.max(0, nodeAreaKm2[node] / LARGE_RIVER_KM2 - 1));
+    profile[node] += (longAverage[node] - profile[node]) * large;
+  }
+  keepFalling(() => Infinity);
+  openWater = smoothAlong(openWater, WIDTH_SMOOTHING_PASSES);
   const nodeWidth = openWater.map((open, node) => Math.max(open, channelWidth(nodeAreaKm2[node])));
   const nodeBank = new Float32Array(nodes);
   const nodeBed = new Float32Array(nodes);

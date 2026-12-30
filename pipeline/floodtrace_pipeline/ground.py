@@ -48,6 +48,10 @@ WATER_LEVEL_MIN_M = 0.08
 STREAM_MAX_WIDTH_M = 6.0  # OpenStreetMap calls a waterway a stream when a person can jump across it
 BED_MASK = 200  # channel mask value at the water's edge
 BANK_REACH_M = 60.0  # how far from the water its bank can still be cut
+BELOW_BANK_M = 0.4  # how far low water stays below the lower bank
+BESIDE_M = (15.0, 25.0, 35.0)  # where the land beside a stream is measured, from its centre line
+MAX_RAISE_M = 2.5  # the most a dip in the valley floor beside a stream is filled
+VALLEY_DROP_M = 2.0  # land that falls away more than this between those points is a hillside, not a valley floor
 
 
 def smoothstep(lo: float, hi: float, x: np.ndarray) -> np.ndarray:
@@ -191,6 +195,7 @@ class Stations:
     flow_n: np.ndarray
     canal: np.ndarray
     links: np.ndarray  # pairs of stations that follow each other along a line
+    valley: np.ndarray  # 1 where the land beside it is level, 0 on a hillside
 
 
 def channel_width(area_km2: np.ndarray, factor: float, minimum: float) -> np.ndarray:
@@ -286,7 +291,7 @@ def build_stations(waterways, city: CitySquare, dem: np.ndarray, land: np.ndarra
         return map_coordinates(field, [r, c], order=1, mode="nearest")
 
     ids: dict[tuple[int, int], int] = {}
-    cols: dict[str, list[float]] = {k: [] for k in ("e", "n", "z", "land", "area", "fe", "fn", "canal", "widest")}
+    cols: dict[str, list[float]] = {k: [] for k in ("e", "n", "z", "land", "area", "fe", "fn", "canal", "widest", "bank", "valley")}
     edges: list[tuple[int, int]] = []
     links: list[tuple[int, int]] = []
     margin = 30.0
@@ -314,13 +319,22 @@ def build_stations(waterways, city: CitySquare, dem: np.ndarray, land: np.ndarra
             tail = min(int(60.0 / step), len(p) // 2)
             extra[1][-tail:] = np.minimum(extra[1][-tail:], extra[1][-tail - 1])
             widest = STREAM_MAX_WIDTH_M if kind == "stream" else 1e3
+            # The land beside the stream, on its lower side. Averaged along it, so that no single dip digs a trench.
+            # On a hillside the map's line and the heights do not agree well enough to say which side is the bank.
+            across = np.column_stack((-tangent[:, 1], tangent[:, 0]))
+            sides = np.array([[sample(land, p + side * away * across) for away in BESIDE_M] for side in (-1.0, 1.0)])
+            lower = np.take_along_axis(sides, sides.mean(axis=1).argmin(axis=0)[None, None, :], axis=0)[0]
+            level_side = lower[0] - lower[-1] < VALLEY_DROP_M
+            bank = np.where(level_side, lower.mean(axis=0), np.inf)
+            bank = gaussian_filter1d(np.minimum(bank, z + 5.0), 25.0 / step, mode="nearest")
+            valley = gaussian_filter1d(level_side.astype(np.float64), 25.0 / step, mode="nearest")
             previous = -1
             for i in range(len(p)):
                 key = (int(round(p[i, 0] * 2)), int(round(p[i, 1] * 2)))
                 node = ids.get(key)
                 if node is None:
                     node = ids[key] = len(cols["e"])
-                    for name, value in zip(cols, (p[i, 0], p[i, 1], z[i], extra[0][i], extra[1][i], tangent[i, 0], tangent[i, 1], float(canal), widest)):
+                    for name, value in zip(cols, (p[i, 0], p[i, 1], z[i], extra[0][i], extra[1][i], tangent[i, 0], tangent[i, 1], float(canal), widest, bank[i], valley[i])):
                         cols[name].append(float(value))
                 elif not canal:
                     # A shared node belongs to the natural river, not to the canal that leaves it.
@@ -341,10 +355,12 @@ def build_stations(waterways, city: CitySquare, dem: np.ndarray, land: np.ndarra
     width = np.where(canal, 12.0, np.minimum(channel_width(area, width_factor, 3.0), a["widest"]))
     incision = np.clip(0.04 * width + 0.8, 0.8, 2.5)
     level = falling_levels(np.minimum(a["z"], a["land"] - incision), edges)
+    # The falling line passes over dips in the land. Bring it down to the banks there, halfway if the land rises again.
+    level = np.minimum(level, falling_levels(np.minimum(level, a["bank"] - BELOW_BANK_M), edges))
     # The drainage canal around the old base opens to the bay at both ends, so it stands at sea level.
     level = np.where(canal, WATER_LEVEL_MIN_M, np.maximum(level, WATER_LEVEL_MIN_M))
     return Stations(a["e"], a["n"], width, channel_depth(width), level, a["fe"], a["fn"], canal,
-                    np.array(links, dtype=np.int64).reshape(-1, 2))
+                    np.array(links, dtype=np.int64).reshape(-1, 2), a["valley"])
 
 
 def _nearest_station(st: Stations, city: CitySquare) -> tuple[np.ndarray, np.ndarray]:
@@ -407,6 +423,17 @@ def carve(ground: np.ndarray, offset: np.ndarray, level: np.ndarray, depth: np.n
     mask[beside] = np.clip(BED_MASK * (1.0 - 0.5 * rise), 1, BED_MASK - 1)[beside].astype(np.uint8)
     mask[wet] = np.clip(BED_MASK * (1.0 - 0.5 * rise), BED_MASK, 255)[wet].astype(np.uint8)
     return out, mask
+
+
+def raise_valley_floor(land: np.ndarray, away: np.ndarray, level: np.ndarray, valley: np.ndarray, step: float) -> np.ndarray:
+    """Lift flat land that lies below the stream beside it to just above low water, fading out over BANK_REACH_M.
+
+    Measured from space, a narrow valley floor gets dips that no real one has: the stream would have found them. *away* is
+    the distance to the water's edge, *valley* 1 where the stream runs over a valley floor and 0 on hillsides, which keep their height.
+    """
+    missing = np.clip(level + BELOW_BANK_M - land, 0.0, MAX_RAISE_M) * valley * (away < BANK_REACH_M)
+    missing = np.maximum(missing, gaussian_filter(missing, 6.0 / step))
+    return (land + missing * (1.0 - smoothstep(0.6 * BANK_REACH_M, BANK_REACH_M, away))).astype(np.float32)
 
 
 # --- roads ------------------------------------------------------------------------------------------
@@ -653,6 +680,8 @@ def _draw_water(cfg: Mapping, city: CitySquare, land: np.ndarray, stations: Stat
     at_sea = (shore > river) & (shore > pond)
     level = np.where(at_sea, 0.0, level).astype(np.float32)
 
+    beside_river = (river > np.maximum(pond, shore)) & ~stations.canal[index]
+    land = raise_valley_floor(land, np.where(beside_river, -river, np.inf), level, stations.valley[index], step)
     keep = np.zeros(land.shape, dtype=bool)
     r, c = np.nonzero((offset > -14.0) & (offset <= -1.2))
     keep[r, c] = Clearance(layers.buildings)(np.column_stack((city.west + c * step, city.north - r * step))) < 2.0

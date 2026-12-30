@@ -22,6 +22,8 @@ interface StormPlan {
   /** Part of the storm file to simulate, in hours from its start. */
   from?: number;
   hours?: number;
+  /** Hours before `from` that are simulated but not saved, so that the rivers and hills already hold the earlier rain. */
+  warmUp?: number;
   assumptions: string[];
   /** Bridge levels reported in the news: local time, then Del Rosario, Sta. Rita and Kalaklan. */
   reported?: [string, number, number, number][];
@@ -31,9 +33,14 @@ const PATTERN = 'The storm total is recorded. How it fell hour by hour is estima
 
 const STORMS: Record<string, StormPlan> = {
   'monsoon-2026-08-28': {
+    from: 18,
     hours: 40,
-    assumptions: [PATTERN],
-    reported: [['2026-08-28T09:30+08:00', 2.9, 3.2, 2.7], ['2026-08-28T18:30+08:00', 4, 4, 3.3]],
+    warmUp: 18,
+    assumptions: ['Each day\'s rain is recorded. How it fell hour by hour is estimated from weather model data, moved two hours earlier to match the bridge readings.'],
+    reported: [
+      ['2026-08-28T09:40+08:00', 2.9, 3.2, 2.7], ['2026-08-28T13:20+08:00', 3.2, 3.5, 2.7], ['2026-08-28T16:35+08:00', 3.1, 3.3, 2.9],
+      ['2026-08-28T18:30+08:00', 4, 4, 3.3], ['2026-08-29T01:00+08:00', 3, 3.2, 2.8], ['2026-08-29T06:00+08:00', 3.2, 3.5, 2.9],
+    ],
   },
   'monsoon-2013': {
     hours: 44,
@@ -45,12 +52,15 @@ const STORMS: Record<string, StormPlan> = {
   'carina-2024': {
     from: 60,
     hours: 48,
+    warmUp: 36,
     assumptions: [PATTERN, 'The flood on the evening of 23 July comes from the estimated pattern and is not confirmed by any report we found.'],
   },
   'monsoon-2026-08-17': {
+    from: 18,
     hours: 32,
-    assumptions: ['No rain total was found for this day. It is estimated from weather model data, scaled by how much that data missed in the other August 2026 storms.'],
-    reported: [['2026-08-17T05:30+08:00', 1.8, 1.7, 2.3], ['2026-08-17T13:00+08:00', 3.2, 3, 3.1], ['2026-08-17T17:00+08:00', 4, 4, 4]],
+    warmUp: 18,
+    assumptions: ['No rain total was found for this day. It is estimated from weather model data, scaled by how much that data missed on 27 to 29 August 2026.'],
+    reported: [['2026-08-17T05:30+08:00', 1.8, 1.7, 2.3], ['2026-08-17T13:00+08:00', 3.2, 3, 3.1], ['2026-08-17T16:45+08:00', 4, 4, 4]],
   },
   'cloudburst-2025': {
     assumptions: ['Three stations recorded 142, 94.5 and 77.5 mm in two hours. The model uses their average everywhere. The start time is assumed.'],
@@ -94,6 +104,9 @@ for (const id of ids) {
   const from = plan.from ?? 0;
   const hours = Math.min(plan.hours ?? event.hours, event.hours - from);
   const slice = <T,>(values: readonly T[]) => values.slice(from, from + hours);
+  const warmUp = plan.warmUp ?? 0;
+  if (warmUp > from) throw new Error(`${id} has only ${from} hours of weather before it starts`);
+  const withWarmUp = <T,>(values: readonly T[]) => values.slice(from - warmUp, from + hours);
 
   const kind = Uint8Array.from(cells, (cell, index) => (
     model.channelOf[index] >= 0 ? CELL_RIVER : domain.ground[index] < ground[cell] ? CELL_WATER : CELL_LAND));
@@ -126,8 +139,9 @@ for (const id of ids) {
   const started = performance.now();
   const balance = simulateCity(
     model,
-    { rainfallMm: slice(event.weather.rainfallMm), tideM: slice(event.tide.valuesMsl), wetGround: event.wetGround },
-    ({ tideM: tide, surface }) => {
+    { rainfallMm: withWarmUp(event.weather.rainfallMm), tideM: withWarmUp(event.tide.valuesMsl), wetGround: event.wetGround },
+    ({ hour, tideM: tide, surface }) => {
+      if (hour < warmUp - 1e-6) return;
       const counts = barangayNames.map(() => 0);
       let flooded = 0;
       const frame = new Int16Array(cells.length);

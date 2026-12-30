@@ -1,6 +1,6 @@
 import type { GridInfo } from '../geo/grid';
 import type { HydroRaster } from '../types/flood';
-import { BASEFLOW_M3S_PER_KM2, RESPONSE_HOURS_AT_KALAKLAN, KALAKLAN_AREA_KM2 } from './basins';
+import { BASEFLOW_M3S_PER_KM2, KALAKLAN_AREA_KM2 } from './basins';
 import { bankfullDepth, buildRiverNetwork, type RiverNetwork } from './network';
 import { createOverlandSolver, type OverlandDomain } from './overland';
 import { incrementalRunoff } from './runoff';
@@ -19,14 +19,20 @@ export const CITY_MODEL = {
   marginCells: 12,
   /** Streets, walls and houses slow the water far more than open ground. Provisional. */
   manningLand: 0.07,
-  manningChannel: 0.035,
+  /** Dug and partly walled rivers let water through more easily than natural ones. */
+  manningChannel: 0.03,
   /** Street drains in built-up cells, while the river or sea they empty into is lower than the street. Provisional. */
   drainMmPerHour: 15,
   tickSeconds: 300,
   frameSeconds: 1800,
   spinUpHours: 6,
-  /** River flow between rains in the wet season, when hillsides keep seeping. Provisional. */
-  wetBaseflowM3sPerKm2: 0.1,
+  /** Hours for the quick part of the rain to pass the whole Kalaklan basin. Fitted to the August 2026 bridge readings. */
+  responseHoursAtKalaklan: 2,
+  /** Part of the runoff that soaks through the hillsides and reaches the rivers over days. Fitted the same way. */
+  slowShare: 0.55,
+  slowHours: 48,
+  /** River flow between rains in the wet season, when hillsides keep seeping. Fitted the same way. */
+  wetBaseflowM3sPerKm2: 0.3,
   /** The city's bridge gauges read 4.0 m when a river spills. The model's rivers spill at bank top, so its gauges do too. */
   gaugeAtSpillM: 4,
 } as const;
@@ -313,19 +319,26 @@ export function buildCityModel(inputs: CityInputs): CityModel {
 
 /** Hours for a catchment to pass on its rain. Small hill streams answer in minutes, the whole river in hours. */
 export function responseHours(areaKm2: number): number {
-  return Math.max(0.25, RESPONSE_HOURS_AT_KALAKLAN * Math.sqrt(areaKm2 / KALAKLAN_AREA_KM2));
+  return Math.max(0.25, CITY_MODEL.responseHoursAtKalaklan * Math.sqrt(areaKm2 / KALAKLAN_AREA_KM2));
 }
 
-/** Runoff in mm/h at every tick, routed through two equal linear reservoirs. */
+/**
+ * Runoff in mm/h at every tick. The quick part passes through two equal linear reservoirs. The slow part seeps through
+ * one much larger one, so a river does not empty as soon as the rain stops, or carry the whole storm at once.
+ */
 export function routedRunoff(runoffMm: readonly number[], hours: number, ticksPerHour: number): Float64Array {
   const out = new Float64Array(runoffMm.length * ticksPerHour);
   const keep = Math.exp(-2 / (hours * ticksPerHour));
+  const keepSlow = Math.exp(-1 / (CITY_MODEL.slowHours * ticksPerHour));
   let first = 0;
   let second = 0;
+  let slow = 0;
   for (let tick = 0; tick < out.length; tick += 1) {
-    first = first * keep + runoffMm[Math.floor(tick / ticksPerHour)] * (1 - keep);
+    const runoff = runoffMm[Math.floor(tick / ticksPerHour)];
+    first = first * keep + runoff * (1 - CITY_MODEL.slowShare) * (1 - keep);
     second = second * keep + first * (1 - keep);
-    out[tick] = second;
+    slow = slow * keepSlow + runoff * CITY_MODEL.slowShare * (1 - keepSlow);
+    out[tick] = second + slow;
   }
   return out;
 }
@@ -384,8 +397,13 @@ export function simulateCity(model: CityModel, storm: CityStorm, onFrame: (frame
   const setInflow = (tick: number) => {
     inflow.fill(0);
     for (const { flow, hills: members } of hydrographs.values()) {
-      const perKm2 = baseflow + (tick < 0 ? 0 : flow[tick] / 3.6);
-      for (const hill of members) inflow[hill.cell] += perKm2 * hill.areaKm2;
+      const storm = tick < 0 ? 0 : flow[tick] / 3.6;
+      for (const hill of members) {
+        // Between rains a hillside's water keeps to its stream. Poured on the 30 m ground, it would pond in the streets.
+        const stream = drainsTo[hill.cell] >= 0 ? domain.channelCell[drainsTo[hill.cell]] : hill.cell;
+        inflow[stream] += baseflow * hill.areaKm2;
+        inflow[hill.cell] += storm * hill.areaKm2;
+      }
     }
   };
   const rainOnStreets = (hour: number) => {

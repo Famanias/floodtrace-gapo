@@ -53,26 +53,32 @@ sources = [
 [[storms]]
 id = "monsoon-2026-08-17"
 name = "17 August 2026 monsoon flood"
-start = "2026-08-16T18:00"
-hours = 36
-# No recorded total was found, so this one uses the average ratio of recorded to ERA5 rain in the other August 2026 storms.
+start = "2026-08-16T00:00"
+hours = 54
+# No recorded total was found, so this one uses the ratio of recorded to ERA5 rain ten days later, in the same spell of
+# monsoon rain. It also fits the 17 August bridge readings better than the ratio of early August, so those readings are
+# not a fully independent test.
 ratio_from = [
-  { from = "2026-08-05T00:00", to = "2026-08-11T00:00", mm = 741.0 },
-  { from = "2026-08-28T00:00", to = "2026-08-30T00:00", mm = 569.5 },
+  { from = "2026-08-27T00:00", to = "2026-08-30T00:00", mm = 687.5 },
 ]
 sources = [
-  { name = "Inquirer: 741 mm on 5 to 10 August", url = "https://newsinfo.inquirer.net/2281956/olongapo-gets-85-percent-of-expected-august-rain-in-just-6-days" },
+  { name = "Olongapo DRRMO: daily rain at the Kalaklan station, 24 to 29 August 2026", url = "https://www.facebook.com/DRRMO.OlongapoCity" },
 ]
 
 [[storms]]
 id = "monsoon-2026-08-28"
 name = "28 August 2026 monsoon flood"
-start = "2026-08-27T18:00"
-hours = 54
+start = "2026-08-27T00:00"
+hours = 72
+# Sta. Rita Bridge rose, dipped, spilled at 18:30 and fell again by 01:00. ERA5 has the same bursts two hours later.
+era5_late_hours = 2
 totals = [
-  { from = "2026-08-28T00:00", to = "2026-08-30T00:00", mm = 569.5 },
+  { from = "2026-08-27T00:00", to = "2026-08-28T00:00", mm = 118.0 },
+  { from = "2026-08-28T00:00", to = "2026-08-29T00:00", mm = 311.5 },
+  { from = "2026-08-29T00:00", to = "2026-08-30T00:00", mm = 258.0 },
 ]
 sources = [
+  { name = "Olongapo DRRMO: daily rain at the Kalaklan station, 24 to 29 August 2026", url = "https://www.facebook.com/DRRMO.OlongapoCity" },
   { name = "Inquirer: 569.5 mm on 28 and 29 August", url = "https://newsinfo.inquirer.net/2296756/olongapo-city-under-state-of-calamity-due-to-severe-flooding" },
 ]
 

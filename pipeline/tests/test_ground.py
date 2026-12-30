@@ -8,7 +8,7 @@ from floodtrace_pipeline.channels import (
 )
 from floodtrace_pipeline.ground import (
     BED_MASK, _read_layers, bare_ground, build_stations, carve, falling_levels, flow_accumulation, grade_roads, make_city_square,
-    roads_along_water, settle_pond, upsample,
+    raise_valley_floor, roads_along_water, settle_pond, upsample,
 )
 from floodtrace_pipeline.grid import Grid
 
@@ -283,3 +283,53 @@ def test_edge_distance_is_exact_and_signed():
     row, col = 53, np.array([26, 27, 30])
     assert np.allclose(out[row, col], col * city.step - 100.3, atol=0.1)
     assert (out[0] < 0).all() and (edge_distance(shapely.Polygon(), city) < -1e5).all()
+
+
+def test_a_dip_beside_a_stream_is_filled_but_a_hillside_is_not():
+    land = np.full((1, 40), 8.0, dtype=np.float32)
+    land[0, 20:] = 11.0
+    away = np.arange(40, dtype=np.float32)[None, :] * 3.75
+    level = np.full_like(land, 10.0)
+    filled = raise_valley_floor(land, away, level, np.ones_like(land), 3.75)
+    assert np.allclose(filled[0, 1:9], 10.4, atol=0.01)
+    assert np.allclose(filled[0, 20:], 11.0) and np.allclose(filled[0, 17], 8.0)
+    assert np.array_equal(raise_valley_floor(land, away, level, np.zeros_like(land), 3.75), land)
+
+
+def test_a_stream_stays_below_the_lower_bank_of_its_valley():
+    city = make_city_square(grid(), 0.0, 0.0, 16, 8)
+    ground = np.full((city.size, city.size), 20.0, dtype=np.float32)
+    row = city.size // 2
+    ground[row + 3:] = 12.0  # the valley floor, south of a stream mapped on the foot of a hill
+    y = city.north - row * city.step
+    lines = gpd.GeoDataFrame({"kind": ["stream"]}, geometry=[LineString([(city.west + 60, y), (city.west + 400, y)])], crs="EPSG:32651")
+    stations = build_stations(lines, city, ground, ground, np.full_like(ground, 2.0), 3.7)
+    middle = np.abs(stations.e - city.west - 230) < 60
+    assert stations.level[middle].max() < 12.0
+    assert stations.valley[middle].min() > 0.9
+
+
+def test_no_house_stands_below_the_stream_beside_it():
+    """The committed ground, water and footprints. Halls on posts over the old base's canal are the only exceptions."""
+    import json
+
+    from scipy.spatial import cKDTree
+
+    from floodtrace_pipeline.config import repo_path
+
+    terrain = repo_path("public/data/terrain")
+    head = json.loads((terrain / "city.json").read_text(encoding="utf-8"))
+    size, step = head["size"], head["cellSize"]
+    height = np.fromfile(terrain / "city-height.u16", dtype="<u2").reshape(size, size) * head["heightScale"] + head["heightOffset"]
+    water = np.fromfile(terrain / "city-water.f32", dtype="<f4").reshape(-1, 7)
+    running = water[(np.hypot(water[:, 4], water[:, 5]) > 0.1) & (water[:, 6] <= 0.01)]
+    sets = [gpd.read_file(repo_path(f"pipeline/work/osm/{name}.gpkg")).to_crs(32651).geometry.values for name in ("buildings", "buildings_ml")]
+    middle = shapely.centroid(np.concatenate(sets))
+    at = np.column_stack((shapely.get_x(middle) - head["west"], head["north"] - shapely.get_y(middle))) / step
+    at = at[((at > 0) & (at < size - 1)).all(axis=1)]
+    ground = height[np.rint(at[:, 1]).astype(int), np.rint(at[:, 0]).astype(int)]
+    away, nearest = cKDTree(running[:, :2] * step).query(at * step, distance_upper_bound=30.0)
+    near = np.isfinite(away)
+    assert near.sum() > 1000
+    below = running[nearest[near], 2] - ground[near] > 1.0
+    assert not (below & (ground[near] > 0.0)).any()

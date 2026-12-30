@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { loadReplayAssetsFromDisk } from '../data/assetsNode';
 import { lngLatToScene } from '../geo/projection';
 import { sceneToGrid } from '../geo/grid';
-import { buildCityModel } from './cityFlood';
+import { buildCityModel, simulateCity } from './cityFlood';
+import { IN_WATER_M } from './floodRun';
 
 const bytes = async (path: string) => new Uint8Array(await readFile(path)).slice();
 
@@ -39,4 +40,34 @@ describe('city flood model', () => {
     expect(canal && model.domain.ground[canal.cell]).toBeLessThan(-1);
     for (const { cell, brimM } of model.openWater) if (!Number.isNaN(brimM)) expect(brimM).toBeGreaterThan(model.domain.ground[cell]);
   });
+
+  it('keeps the rivers low and the streets dry when no rain falls', async () => {
+    const { grid, model } = await cityModel();
+    const { network, domain, cells, channelOf, nodeChannel } = model;
+    const buildings = await bytes('public/data/hydro/building-count.u8');
+    let surface = new Float64Array();
+    simulateCity(model, { rainfallMm: [0, 0, 0], tideM: [0.3, 0.3, 0.3], wetGround: true }, (frame) => { surface = Float64Array.from(frame.surface); });
+
+    let standing = 0;
+    cells.forEach((cell, index) => {
+      if (channelOf[index] < 0 && domain.ground[index] > 0.6 && surface[index] - domain.ground[index] >= IN_WATER_M) standing += buildings[cell];
+    });
+    expect(standing).toBeLessThanOrEqual(5);
+
+    // Two small rivers once sat near their first warning level without any rain.
+    const outlets = { mabayuan: [120.28619, 14.848338, 14.5], matain: [120.247707, 14.851402, 30.6] } as const;
+    for (const [name, [lng, lat, areaKm2]] of Object.entries(outlets)) {
+      const [x, , z] = lngLatToScene([lng, lat]);
+      const { row, col } = sceneToGrid(grid, x, z);
+      let nearest = Infinity;
+      let node = -1;
+      network.nodeCell.forEach((cell, index) => {
+        if (nodeChannel[index] < 0 || Math.abs(network.nodeAreaKm2[index] / areaKm2 - 1) > 0.1) return;
+        const away = Math.hypot(Math.floor(cell / grid.width) - row, cell % grid.width - col);
+        if (away < nearest) { nearest = away; node = index; }
+      });
+      const depth = surface[domain.channelCell[nodeChannel[node]]] - network.nodeBed[node];
+      expect(depth / (network.nodeBank[node] - network.nodeBed[node]), name).toBeLessThan(0.45);
+    }
+  }, 60000);
 });
