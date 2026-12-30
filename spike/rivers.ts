@@ -62,9 +62,9 @@ const FRAGMENT_SHADER = `
 
   /**
    * Streaks that drift down the river: height around 0 in x, slope in the world in yz, and in w how far they show.
-   * Each one takes \`seconds\` to pass and is \`width\` metres across. They stand out while they span a few pixels, and
-   * fade before they get finer than that or when smaller ones take over closer up. A \`pace\` above 1 speeds up the
-   * wide ones, because from high up the true drift of a river is too slow to see.
+   * At the speed of the river one takes \`seconds\` to pass, and it is \`width\` metres across. They stand out while they span a few pixels, and
+   * fade before they get finer than that or when smaller ones take over closer up. \`pace\` speeds up the
+   * drift, the wide ones most, because the true one is hard to notice, and invisible from high up.
    */
   vec4 streaks(float seconds, float width, float pace, vec2 footprint, vec2 along, float speed) {
     float size = max(footprint.x / seconds, footprint.y / width);
@@ -89,13 +89,14 @@ const FRAGMENT_SHADER = `
     // Pixel size in stream coordinates. It is huge where the pattern is cut, which hides the cut.
     vec2 footprint = max(abs(dFdx(vStream.xy)), abs(dFdy(vStream.xy)));
 
-    // Small ripples ride the current. Two copies fade in and out in turn, so they never stretch.
+    // Small ripples ride the current, half as fast again so that it is easy to see. Two copies fade in and out in
+    // turn, so they never stretch.
     vec2 slope = vec2(0.0);
     float close = 1.0 - smoothstep(0.12, 0.5, pixel);
     if (close > 0.0) {
       vec2 carry = moving > 0.0 ? vFlow : vec2(0.12, 0.07);
       for (int copy = 0; copy < 2; copy += 1) {
-        float phase = fract(uTime * 0.3 + float(copy) * 0.5);
+        float phase = fract(uTime * 0.45 + float(copy) * 0.5);
         float weight = 1.0 - abs(phase * 2.0 - 1.0);
         vec2 q = p - carry * (phase - 0.5) / 0.3 + float(copy) * 31.7;
         slope += weight * noise(q * 1.3).yz * 0.075 * close;
@@ -107,10 +108,10 @@ const FRAGMENT_SHADER = `
     float froth = 0.0;
     if (moving > 0.0) {
       float reach = max(speed, 0.1);
-      vec4 a = streaks(3.5, 0.55, 1.4, footprint, along, reach);
-      vec4 b = streaks(11.0, 1.7, 4.0, footprint, along, reach);
-      vec4 c = streaks(34.0, 4.6, 9.0, footprint, along, reach);
-      vec4 d = streaks(110.0, 12.0, 22.0, footprint, along, reach);
+      vec4 a = streaks(3.5, 0.55, 2.1, footprint, along, reach);
+      vec4 b = streaks(11.0, 1.7, 6.0, footprint, along, reach);
+      vec4 c = streaks(34.0, 4.6, 13.5, footprint, along, reach);
+      vec4 d = streaks(110.0, 12.0, 33.0, footprint, along, reach);
       vec4 sum = a + b + c + d;
       float shown = max(1.0, sum.w);
       float follows = moving * vStream.z;
