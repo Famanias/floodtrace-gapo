@@ -1,0 +1,39 @@
+/* The line under the bar, and the sheet with the full notice and the data credits. */
+
+.page-note {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 3px 12px;
+  font-size: 12px;
+  color: var(--ui-ink);
+  background: rgba(20, 24, 30, 0.84);
+  border-radius: 10px;
+}
+.page-note strong { font-weight: 600; }
+.page-note a, .page-note button { color: inherit; }
+.page-note button { padding: 0; font: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+
+.about {
+  width: min(620px, 100vw - 2 * var(--ui-edge));
+  max-width: none;
+  max-height: calc(100dvh - 2 * var(--ui-edge));
+  padding: 14px 18px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.about::backdrop { background: rgba(10, 13, 18, 0.55); }
+.about :focus-visible { outline: 2px solid #9ec5f4; outline-offset: 2px; }
+.about-head { display: flex; align-items: center; justify-content: space-between; }
+.about h2 { margin: 0; font-size: 17px; }
+.about h3 { margin: 18px 0 8px; font-size: 14px; }
+.about p { margin: 10px 0 0; }
+.about-warning { padding: 10px 12px; background: rgba(250, 178, 25, 0.14); border-left: 3px solid #fab219; border-radius: 4px; }
+.about dl { margin: 0; font-size: 13px; }
+.about dt { font-weight: 600; }
+.about dd { margin: 0 0 10px; color: var(--ui-soft); }
+.about a { color: #9ec5f4; }
