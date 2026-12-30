@@ -140,6 +140,27 @@ The same 300 mm in 24 hours gives:
 
 Short, violent rain is the least certain part. 100 mm in 3 hours raises the rivers as high as 300 mm in a day, and no bridge reading from such a burst was found to check that against. In the severe surge the sea stands high from the first hour to the last, while a real surge lasts a few hours.
 
+### Quick estimate and chances
+
+The full calculation takes a minute or more. While people set up a storm, the app shows an estimate from a small model (`src/hydrology/estimate.ts`) that learned from the full calculation, so it also copies its mistakes.
+
+1. `scripts/practice.ts` makes up storms like those in the app's forms and calculates the worst hours of each. A storm takes about half a minute.
+2. Each storm is described by nine numbers, such as the highest river flow, the wettest hour, the water that the street drains leave behind, and the sea level when the rivers peak.
+3. `scripts/train-estimate.ts` fits a kernel ridge regression and saves it as `public/data/flood/estimate.json`. It holds back one storm in four to check the result.
+
+The model learned from 120 storms, kept in `pipeline/data/practice-storms.jsonl`. Trained on 90 of them and asked about the other 30:
+
+| Question | Answer against the full calculation |
+|---|---|
+| Highest level at Del Rosario, Sta. Rita and Kalaklan | 0.04, 0.03 and 0.10 m off on average, and at most 0.42, 0.26 and 0.66 m |
+| Does a bridge spill? | Right in 89 of 90 cases |
+| Does a barangay flood? | Right in 98 % of 510 cases |
+| Buildings in water, whole city | 126 off on average, where the average flood has 2,144 |
+
+This shows how well it copies the full calculation, not how well either matches a real flood.
+
+The chances come from 60 slightly different versions of the storm. A typical version has 15 % more or less rain for rain set by hand. For a typhoon it is 35 %, with a track 40 km off, both north or south and east or west. The model's own typical error is added too. These spreads are assumptions. "3 in 10" means that the barangay floods in 3 of 10 versions **in this simulation**, not that it has that chance in reality. A barangay counts as flooded when at least 2 % of its buildings, and at least 15, stand in 30 cm of water.
+
 ### With no rain
 
 A run without rain in the wet season is part of the tests. The Mabayuan then runs 0.3 m deep in a bed of 1.9 m, and 3 buildings stand in at least 30 cm of water. Between rains, water from the hillsides goes straight into the streams. Poured onto the 30 m ground, it used to pond around 112 buildings.
