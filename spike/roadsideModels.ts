@@ -307,7 +307,7 @@ export function createWireGeometry(capacity: number): THREE.InstancedBufferGeome
 }
 
 /** Metres covered by one pixel at a given depth. `trackPixelSize` keeps the picture height up to date. */
-const PIXEL = `
+export const PIXEL = `
 uniform float uHeight;
 float pixelAt(float depth) { return 2.0 * depth / (projectionMatrix[1][1] * uHeight); }`;
 

@@ -55,6 +55,9 @@ const WHITE = style('#f2f1ec', 0.65);
 const RED = style('#c3151b', 0.65);
 const YELLOW = style('#f0bd10', 0.65);
 const BLUE = style('#123f92', 0.65);
+const SHIRT = style('#8d949c', 0.1);
+const JEANS = style('#262d3b', 0.1);
+const SKIN = style('#7b4f35', 0.2);
 
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -679,6 +682,24 @@ function bike(shape: Shape, x: number, topBox: boolean): void {
   if (topBox) shape.softBox(x, 1.0, -0.76, 0.34, 0.26, 0.3, 0.05, PLASTIC);
 }
 
+/** Someone riding the bike at x, holding its handlebars. `size` 1 is a grown person sitting upright. */
+function rider(shape: Shape, x: number, size: number, detail: VehicleDetail): void {
+  const seat = 0.85;
+  const up = (y: number) => seat + (y - seat) * size;
+  const torso: Array<[y: number, half: number, deep: number, z: number]> = [[0.84, 0.15, 0.13, -0.24], [1.02, 0.14, 0.11, -0.21], [1.28, 0.19, 0.12, -0.12], [1.4, 0.13, 0.08, -0.09]];
+  const near = detail === 'near';
+  shape.loft((near ? torso : [torso[0]!, torso[2]!, torso[3]!]).map(([y, w, d, z]): Vec[] =>
+    (near ? octagon(2 * w, 2 * d, d * 0.55) : rectangle(2 * w, 2 * d)).map(([u, v]): Vec => [x + u, up(y), z + v])), SHIRT, { crease: 70 });
+  // The helmet takes the colour of the bike.
+  const head: Array<[y: number, r: number]> = near ? [[1.42, 0.07], [1.47, 0.115], [1.56, 0.135], [1.64, 0.11], [1.69, 0.04]] : [[1.42, 0.09], [1.58, 0.135], [1.68, 0.07]];
+  shape.loft(head.map(([y, r]) => turn(near ? 8 : 4).map(([u, v]): Vec => [x + u * r * size, up(y), -0.05 + v * r * 1.1 * size])), (i) => (i === 0 ? SKIN : PAINT), { crease: 75 });
+  if (near) shape.decal([[-0.07, 1.5, 0.095], [0.07, 1.5, 0.095], [0.06, 1.59, 0.09], [-0.06, 1.59, 0.09]].map(([u, y, z]): Vec => [x + u! * size, up(y!), z! * size]), [0, 0, 1], GLASS);
+  for (const s of [1, -1]) {
+    shape.tube([[x + s * 0.09, 0.86, -0.22], [x + s * 0.2, 0.8, 0.14], [x + s * 0.17, 0.34, 0.02]], near ? [0.085, 0.07, 0.05] : 0.07, JEANS, near ? 5 : 3);
+    shape.tube([[x + s * 0.19 * size, up(1.32), -0.12], [x + s * 0.27, up(1.08), 0.02], [x + s * 0.28, 1.0, 0.29]], near ? [0.055, 0.045, 0.032] : 0.045, SKIN, near ? 5 : 3);
+  }
+}
+
 /** Motorbike with a covered passenger cab on its right, which is -x when the front is +z. */
 function tricycle(shape: Shape): void {
   const bikeX = 0.52;
@@ -987,13 +1008,19 @@ const NEAR: Record<VehicleKind, (shape: Shape) => void> = {
   jeepney, tricycle, car: sedan, suv, van, truck, motorbike: (shape) => bike(shape, 0, true),
 };
 
+/** Who rides a bike, and how tall they may be. The roof of a tricycle leaves less room. */
+const RIDERS: Partial<Record<VehicleKind, { x: number; size: number }>> = { motorbike: { x: 0, size: 1 }, tricycle: { x: 0.52, size: 0.8 } };
+
 /**
  * One merged geometry per vehicle. `color` is the linear colour of unpainted parts and white where
  * painted, `aPaint` is 1 where the instance colour applies, `aGloss` runs from 0 rubber to 1 chrome or glass.
+ * Motorbikes and tricycles are empty unless they are `driven`.
  */
-export function buildVehicleGeometry(kind: VehicleKind, detail: VehicleDetail): THREE.BufferGeometry {
+export function buildVehicleGeometry(kind: VehicleKind, detail: VehicleDetail, driven = false): THREE.BufferGeometry {
   const shape = new Shape();
   (detail === 'near' ? NEAR : FAR)[kind](shape);
+  const person = driven ? RIDERS[kind] : undefined;
+  if (person) rider(shape, person.x, person.size, detail);
   const geometry = shape.build(MIDDLE[kind] ?? [0, 0]);
   geometry.name = `${kind}-${detail}`;
   return geometry;

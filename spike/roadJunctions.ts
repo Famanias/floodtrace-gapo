@@ -94,7 +94,7 @@ function cumulative(line: RoadLine): number[] {
   return s;
 }
 
-const nodeKey = ([x, z]: [number, number]) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
+export const nodeKey = ([x, z]: [number, number]) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
 
 /** Direction from a point towards where the line is some metres on, so that a tiny first piece cannot mislead. */
 function heading(line: RoadLine, s: number[], i: number, step: 1 | -1): [number, number] {
@@ -214,7 +214,7 @@ function circleThrough([ax, az]: [number, number], [bx, bz]: [number, number], [
 }
 
 /** Marks the lines that form a roundabout, whether it is mapped as one closed line or as several arcs. */
-function findRoundabouts(lines: RoadLine[]): boolean[] {
+export function findRoundabouts(lines: RoadLine[]): boolean[] {
   const marked = lines.map((line) => {
     const { points } = line;
     const closed = line.roadClass !== 'local' && points.length > 4 && nodeKey(points[0]) === nodeKey(points[points.length - 1]);

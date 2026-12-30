@@ -34,6 +34,24 @@ function holes(geometry: THREE.BufferGeometry): number {
   return backs / hits;
 }
 
+describe('riders', () => {
+  it.each(['motorbike', 'tricycle'] as const)('sit on a %s that is driven, under its roof', (kind) => {
+    for (const detail of ['near', 'far'] as const) {
+      const [parked, driven] = [false, true].map((ridden) => buildVehicleGeometry(kind, detail, ridden));
+      const extra = driven.index!.count - parked.index!.count;
+      expect(extra).toBeGreaterThan(0);
+      expect(extra / 3).toBeLessThan(detail === 'near' ? 450 : 110);
+      if (kind === 'tricycle') expect(driven.boundingBox!.max.y).toBeCloseTo(parked.boundingBox!.max.y);
+      else expect(driven.boundingBox!.max.y).toBeCloseTo(1.69, 1);
+      expect(holes(driven)).toBeLessThan(0.02);
+    }
+  });
+
+  it('leave other vehicles as they are', () => {
+    expect(buildVehicleGeometry('car', 'far', true).index!.count).toBe(buildVehicleGeometry('car', 'far').index!.count);
+  });
+});
+
 describe.each(KINDS)('%s', (kind) => {
   const near = buildVehicleGeometry(kind, 'near');
   const far = buildVehicleGeometry(kind, 'far');

@@ -23,6 +23,9 @@ import { createRoads, setRoadsWeather } from './roads';
 import { createRoadside, type Roadside } from './roadside';
 import { loadOccupied } from './roadObstacles';
 import { loadRoadLines, RoadIndex } from './roadNetwork';
+import { findJunctions } from './roadJunctions';
+import { createTraffic, drivenRoads, type Traffic } from './traffic';
+import { buildTrafficNetwork } from './traffic/network';
 import { createRivers, riverSurface } from './rivers';
 import { buildCityWalls, loadBankRuns, pressGround } from './riverWallRuns';
 import { settleTrees } from './settleTrees';
@@ -49,9 +52,13 @@ const SHADOW_REST_MS = 180;
 const DETAIL_SHADOW_MS = 250;
 // Within this distance the view stays on the ground instead of sinking into a hill while the person moves along a street.
 const STREET_M = 400;
-// After this long without input or loading, only the sea still moves, so render at a lower rate.
+// After this long without input or loading, only the sea and the traffic still move, so render at a lower rate.
 const IDLE_AFTER_MS = 2_000;
 const IDLE_FRAME_MS = 1_000 / 15;
+/** Driving vehicles would jerk at that rate, so with any in sight the idle rate is this. */
+const IDLE_TRAFFIC_FRAME_MS = 1_000 / 30;
+/** How often traffic looks at where the flood stands. */
+const FLOOD_CHECK_MS = 700;
 // Accept a display tick that lands slightly early instead of waiting for the next one.
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
@@ -185,6 +192,10 @@ async function start() {
 
   let roadside: Roadside | undefined;
   let roadWetness = 0;
+  let traffic: Traffic | undefined;
+  let vehiclesInSight = 0;
+  let floodMoment = '';
+  let floodCheckMs = Number.NEGATIVE_INFINITY;
 
   const overlays = new THREE.Group();
   overlays.name = 'overlays';
@@ -216,6 +227,9 @@ async function start() {
     const lampsOn = THREE.MathUtils.smoothstep(atmosphere.state.lighting.nightFactor, 0.35, 0.85);
     setRoadsWeather(roads, { wet: roadWetness, night: lampsOn });
     roadside?.setNight(lampsOn);
+    // Drivers switch their lamps on in heavy rain too. Cloud takes the edge off every shadow.
+    const { keyLightDirection, keyLightIntensity, hemiIntensity } = atmosphere.state.lighting;
+    traffic?.setLight(Math.max(lampsOn, 0.5 * roadWetness), keyLightDirection, 0.75 * (keyLightIntensity / (keyLightIntensity + 1.6 * hemiIntensity)) * (1 - lampsOn));
     flood?.syncAtmosphere(atmosphere.state, fogEnabled);
     plants?.setSun(...atmosphere.state.lighting.keyLightDirection);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
@@ -521,22 +535,31 @@ async function start() {
       if (roadLines.error) throw roadLines.error;
       const landcover = data.landcover.ok ? data.landcover.value : undefined;
       // The roads must also load when the list of landmarks does not.
-      const [occupied, clearings, piers] = await Promise.all([
+      const [occupied, sites, piers] = await Promise.all([
         loadOccupied(),
-        loadLandmarkSites().then(landmarkClearings, () => []),
+        loadLandmarkSites().catch(() => []),
         loadPiers(ground, roadLines.lines),
       ]);
-      return {
-        surface: createRoads(roadLines.lines, roadIndex, ground, landcover, { ...quality.roads, occupied }),
-        furniture: createRoadside(roadLines.lines, roadIndex, ground, landcover, { ...quality.roadside, occupied, clearings }),
-        piers,
-      };
+      const { lines } = roadLines;
+      const surface = createRoads(lines, roadIndex, ground, landcover, { ...quality.roads, occupied });
+      const junctions = findJunctions(lines, occupied).lines;
+      const network = buildTrafficNetwork(lines, junctions);
+      const furniture = createRoadside(lines, roadIndex, ground, landcover, {
+        ...quality.roadside, occupied, clearings: landmarkClearings(sites), driven: drivenRoads(network, lines.length),
+      });
+      const driving = createTraffic(lines, ground, {
+        ...quality.traffic, landcover, sights: sites.map(({ x, z }) => [x, z] as const), parkedOn: furniture.parkedOn,
+      }, network);
+      // Finding the routes takes a while, so let the picture move on in between.
+      while (!driving.simulation.prepare(10)) await new Promise((resolve) => setTimeout(resolve));
+      return { surface, furniture, piers, driving };
     },
-    ({ surface, furniture, piers }) => {
+    ({ surface, furniture, piers, driving }) => {
       if (quality.dropMeshCopies) [surface, piers].forEach(dropMeshCopies);
       roads.userData.roadMaterial = surface.userData.roadMaterial;
-      roads.add(surface, furniture.group, piers);
+      roads.add(surface, furniture.group, piers, driving.group);
       roadside = furniture;
+      traffic = driving;
       syncAtmosphereConsumers();
     },
   );
@@ -564,7 +587,7 @@ async function start() {
       intervalValid = false; // this interval is part idle, part full speed
     }
     const dt = now - previous;
-    if (!fullSpeed && dt < IDLE_FRAME_MS - IDLE_FRAME_TOLERANCE_MS) {
+    if (!fullSpeed && dt < (vehiclesInSight > 0 ? IDLE_TRAFFIC_FRAME_MS : IDLE_FRAME_MS) - IDLE_FRAME_TOLERANCE_MS) {
       requestAnimationFrame(render);
       return;
     }
@@ -638,6 +661,16 @@ async function start() {
     const dist = camera.position.distanceTo(controls.target);
     if (shadowsMayMove) atmosphere.updateForCamera(controls.target, dist);
     flood?.update(now);
+    if (traffic && now - floodCheckMs > FLOOD_CHECK_MS) {
+      floodCheckMs = now;
+      const water = flood?.showing();
+      if ((water?.moment ?? '') !== floodMoment) {
+        floodMoment = water?.moment ?? '';
+        traffic.setFlood(water?.levels);
+      }
+    }
+    // Pictures for comparison must always show the same, so nobody drives in them.
+    vehiclesInSight = roads.visible && traffic ? traffic.update(camera, capture ? 0 : dt / 1000) : 0;
 
     renderer.info.reset();
     if (post && postEnabled) {
@@ -679,7 +712,7 @@ async function start() {
     },
   };
   installVisualCheck(api);
-  if (import.meta.env.DEV) Object.assign(window, { __goTo: flyTo });
+  if (import.meta.env.DEV) Object.assign(window, { __goTo: flyTo, __traffic: () => traffic });
 
   addEventListener('resize', () => {
     noteActivity(); // resizing clears the canvas, so draw again on the next tick

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Ground } from '../../src/geo/ground';
+import { sceneToGrid } from '../../src/geo/grid';
 import type { FloodCells } from '../../src/hydrology/floodRun';
 import type { AtmosphereState } from '../atmosphere';
 import { buildWaterMesh, flowVectors, waterLevels } from './surface';
@@ -198,8 +199,17 @@ const FRAGMENT_SHADER = `
   }
 `;
 
+/** Height of the water that is showing, for whatever has to keep out of it. */
+export interface FloodLevels {
+  /** Number of the cell at a scene point, -1 where there is never any water. */
+  cellAt: (x: number, z: number) => number;
+  /** Metres above sea level. Below the ground where a cell is dry. */
+  level: (cell: number) => number;
+}
+
 export interface FloodWater {
   object: THREE.Mesh;
+  levels: FloodLevels;
   /** Show the water between two saved frames; mix 0 is the first and 1 the second. */
   show: (first: number, second: number, mix: number) => void;
   setRun: (frames: readonly Int16Array[], tideM: readonly number[]) => void;
@@ -299,10 +309,27 @@ export function createFloodWater(cells: FloodCells, ground: Ground, seaMask?: Ui
     slot.flow.needsUpdate = true;
   };
 
+  let vertices: Int32Array | undefined;
+  const levels: FloodLevels = {
+    cellAt: (x, z) => {
+      if (!vertices) {
+        vertices = new Int32Array(grid.width * grid.height).fill(-1);
+        for (let vertex = 0; vertex < mesh.count; vertex += 1) {
+          const { row, col } = sceneToGrid(grid, mesh.xz[vertex * 2], mesh.xz[vertex * 2 + 1]);
+          vertices[Math.round(row) * grid.width + Math.round(col)] = vertex;
+        }
+      }
+      const { row, col } = sceneToGrid(grid, x, z);
+      return vertices[Math.round(row) * grid.width + Math.round(col)] ?? -1;
+    },
+    level: (cell) => (slots[0].frame < 0 ? -Infinity : slots[0].level.getX(cell)),
+  };
+
   const light = uniforms.uLight.value as THREE.Color;
   const part = new THREE.Color();
   return {
     object,
+    levels,
     setRun: (nextFrames, tideM) => {
       frames = nextFrames;
       tide = tideM;
