@@ -118,7 +118,7 @@ void main() {
   float across = abs(vAt.x * 2.0 - 1.0);
   float width = mix(0.45, 1.0, vAt.y);
   float glow = smoothstep(0.0, 0.12, vAt.y) * pow(1.0 - vAt.y, 1.6) * (1.0 - smoothstep(width * 0.45, width, across));
-  gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * glow * 0.2 * uLamps * vFade, 1.0);
+  gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * glow * 0.13 * uLamps * vFade, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`,

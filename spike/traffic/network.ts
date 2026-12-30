@@ -31,7 +31,10 @@ const CORNERING = 2.2;
 const BRAKING = 1.7;
 const SLOWEST = 2.2;
 /** Vehicles whose paths come closer than this cannot pass at the same time. */
-const APART_M = { car: 1.95, bike: 1 };
+const APART_M = { car: 2.5, bike: 1 };
+/** Whoever waits stays this far from the paths of the others, and goes back up to so many metres for that. */
+const WAITING_CLEAR_M = 2.1;
+const FARTHEST_BACK_M = 9;
 /** Room for a zebra crossing between the stop line and the junction. */
 const CROSSING_M = 4.6;
 /** Beyond this half width there are two lanes each way; see roadMaterial.ts. */
@@ -367,19 +370,24 @@ export function headingOf({ xz }: Path, atEnd: boolean): [number, number] {
   return [dx / length, dz / length];
 }
 
-/** Least distance between two paths. */
-function closest(a: Path, b: Path): number {
+/** Distance from a point to a path. */
+function distanceTo(x: number, z: number, { xz: q }: Path): number {
   let best = Infinity;
-  const [p, q] = [a.xz, b.xz];
-  for (let i = 0; i < p.length; i += 2) {
-    for (let k = 0; k + 3 < q.length; k += 2) {
-      const [dx, dz] = [q[k + 2] - q[k], q[k + 3] - q[k + 1]];
-      const [x, z] = [p[i] - q[k], p[i + 1] - q[k + 1]];
-      const t = Math.max(0, Math.min(1, (x * dx + z * dz) / (dx * dx + dz * dz || 1)));
-      best = Math.min(best, (x - dx * t) ** 2 + (z - dz * t) ** 2);
-    }
+  for (let k = 0; k + 3 < q.length; k += 2) {
+    const [dx, dz] = [q[k + 2] - q[k], q[k + 3] - q[k + 1]];
+    const [px, pz] = [x - q[k], z - q[k + 1]];
+    // Far beyond reach of this piece, so skip the exact sum.
+    if (px * px + pz * pz > 400 + dx * dx + dz * dz) continue;
+    const t = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, (px - dx * t) ** 2 + (pz - dz * t) ** 2);
   }
   return Math.sqrt(best);
+}
+
+/** Whether two paths come closer than this anywhere. */
+function meet(a: Path, b: Path, apart: number): boolean {
+  for (let i = 0; i < a.xz.length; i += 2) if (distanceTo(a.xz[i], a.xz[i + 1], b) < apart) return true;
+  return false;
 }
 
 /** `junctions` tells where zebra crossings are; `usable` leaves out roads that are not drawn. */
@@ -491,14 +499,29 @@ export function buildTrafficNetwork(lines: RoadLine[], junctions?: LineJunctions
       }
     }
     for (const a of here) {
-      from: for (const b of here) {
+      for (const b of here) {
         if (b.id <= a.id || a.from === b.from) continue;
         // The two directions of one road pass each other.
-        if (lanes[a.from].back === b.to && lanes[b.from].back === a.to) continue from;
+        if (lanes[a.from].back === b.to && lanes[b.from].back === a.to) continue;
         const narrow = [a, b].some((turn) => lanes[turn.from].alley || lanes[turn.to].alley);
-        if (a.to !== b.to && closest(a, b) >= (narrow ? APART_M.bike : APART_M.car)) continue;
+        if (a.to !== b.to && !meet(a, b, narrow ? APART_M.bike : APART_M.car)) continue;
         a.conflicts.add(b.id);
         b.conflicts.add(a.id);
+      }
+    }
+    // Where roads meet at a narrow angle, wait farther back.
+    for (const lane of incoming) {
+      const others: Path[] = [
+        ...here.filter(({ from, to }) => from !== lane.id && to !== lane.back), ...incoming.filter((other) => other !== lane && !other.alley),
+        ...(out.get(node) ?? []).filter((other) => other.id !== lane.back && !other.alley),
+      ];
+      if (lane.alley) continue;
+      const count = lane.xz.length / 2;
+      const step = lane.length / (count - 1);
+      for (let i = count - 1; i > 0 && (count - 1 - i) * step <= Math.min(FARTHEST_BACK_M, lane.length * 0.5); i--) {
+        const [x, z] = [lane.xz[i * 2], lane.xz[i * 2 + 1]];
+        lane.stopBefore = Math.max(lane.stopBefore, (count - 1 - i) * step);
+        if (others.every((other) => distanceTo(x, z, other) > WAITING_CLEAR_M)) break;
       }
     }
     for (const turn of here) {
