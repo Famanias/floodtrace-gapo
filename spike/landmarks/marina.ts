@@ -377,12 +377,25 @@ function lantern(m: ModelBuilder): void {
 /** Outline of a flower bed: a piece of a ring, counter-clockwise. */
 const sector = (r0: number, r1: number, a0: number, a1: number, parts: number): Point[] => [...arc(r1, a0, a1, parts), ...arc(r0, a1, a0, parts)];
 
+/** The hotel's wall: its distance from the middle of the tower, less a gap, and the direction it lies in. */
+const HOTEL = { distance: 6.55, angle: 49.2 };
+
+/** A place in the garden, pulled in where the hotel's wall would be in the way. */
+function clear(radius: number, angle: number): Point {
+  const towards = Math.cos(((angle - HOTEL.angle) * Math.PI) / 180);
+  return polar(towards > 0 && angle < 97 ? Math.min(radius, HOTEL.distance / towards) : radius, angle);
+}
+
 /** Piece of a ring-shaped floor that follows the ground. */
 function ringFloor(m: ModelBuilder, surface: Surface, color: string, r0: number, r1: number, a0: number, a1: number, lift: number): void {
   const parts = Math.max(1, Math.round((a1 - a0) / (m.detailed ? 11.25 : 22.5)));
-  const [inner, outer] = [arc(r0, a0, a1, parts), arc(r1, a0, a1, parts)];
+  const [inner, outer] = [r0, r1].map((radius) => Array.from({ length: parts + 1 }, (_, i) => clear(radius, a0 + ((a1 - a0) * i) / parts))) as [Point[], Point[]];
   const at = (p: Point): Vec => [p[0], p[1], m.ground(p[0], p[1]) + lift];
-  for (let i = 0; i < parts; i += 1) m.quad(surface, color, at(inner[i]!), at(outer[i]!), at(outer[i + 1]!), at(inner[i + 1]!));
+  for (let i = 0; i < parts; i += 1) {
+    // Nothing is left of a strip that lies behind the hotel's wall.
+    if (Math.hypot(outer[i]![0] - inner[i]![0], outer[i]![1] - inner[i]![1]) < 0.02 && Math.hypot(outer[i + 1]![0] - inner[i + 1]![0], outer[i + 1]![1] - inner[i + 1]![1]) < 0.02) continue;
+    m.quad(surface, color, at(inner[i]!), at(outer[i]!), at(outer[i + 1]!), at(inner[i + 1]!));
+  }
 }
 
 /** Clipped hedge along an arc, with a slightly rounded top. */
@@ -430,6 +443,8 @@ function bollard(m: ModelBuilder, radius: number, angle: number): void {
 }
 
 const PATHS = [270, 0, 90, 180];
+/** The bed between these two paths would lie inside the hotel, so the paving runs up to its wall there. */
+const HOTEL_SIDE = 1;
 
 function garden(m: ModelBuilder): void {
   // Paving: a pale apron, brick bands and a compass star that points away from the tower.
@@ -438,7 +453,7 @@ function garden(m: ModelBuilder): void {
   const floor = ([u, v]: Point): Vec => [u, v, m.ground(u, v) + 0.16];
   for (let i = 0; i < 16; i += 1) {
     const [a0, a1] = [i * 22.5 - 11.25, i * 22.5 + 11.25];
-    const [a, b, c, d, tip] = [polar(6, a0), polar(6, a1), polar(7.2, a1), polar(7.2, a0), polar(7.2, i * 22.5)].map(floor) as [Vec, Vec, Vec, Vec, Vec];
+    const [a, b, c, d, tip] = [clear(6, a0), clear(6, a1), clear(7.2, a1), clear(7.2, a0), clear(7.2, i * 22.5)].map(floor) as [Vec, Vec, Vec, Vec, Vec];
     m.tri('pave', i % 2 ? '#b99a78' : '#a8604a', a, tip, b);
     m.tri('pave', '#dfd4bd', a, d, tip);
     m.tri('pave', '#dfd4bd', b, tip, c);
@@ -450,7 +465,20 @@ function garden(m: ModelBuilder): void {
     const width = i ? 9 : 14;
     const next = PATHS[(i + 1) % 4]! + (i ? 0 : 360);
     ringFloor(m, 'pave', '#d6c8ae', 7.45, 9.6, path - width, path + width, 0.16);
-    m.kerb(arc(9.7, path - width, path + width, 2), 0.24, 0.2, '#93503b', 'concrete');
+    if (i === HOTEL_SIDE + 1) m.kerb([clear(9.7, 97), polar(9.7, 99)], 0.24, 0.2, '#93503b', 'concrete');
+    else m.kerb(arc(9.7, path - width, path + width, 2), 0.24, 0.2, '#93503b', 'concrete');
+    if (i === HOTEL_SIDE) {
+      // A low hedge in tubs along the wall, with a gap for the hotel's door.
+      for (const angle of [16, 26, 72, 82]) {
+        const [u, v] = clear(6.35, angle);
+        m.within(u, v, m.ground(u, v) + 0.16, HOTEL.angle, () => {
+          m.box(0, 0, 0, 0.5, 1, 0.42, TRIM, 'concrete');
+          clump(m, 0, 0, 0.34, 0.42, angle % 4 ? '#c2347a' : '#4f7d33');
+        });
+      }
+      bollard(m, 9.35, path - width + 2.5);
+      return;
+    }
     const [a0, a1] = [path + width, next - 9 - (next === 270 ? 5 : 0)];
     const middle = (a0 + a1) / 2;
     ringFloor(m, 'grass', '#55702f', 7.5, 9.6, a0, a1, 0.3);
@@ -471,7 +499,7 @@ function garden(m: ModelBuilder): void {
     }
     const [u, v] = polar(8.6, a0 + 2.5);
     lampPost(m, u, v, 3.7);
-    for (const side of [-1, 1]) bollard(m, 9.35, path + side * (width - 2.5));
+    for (const side of i === HOTEL_SIDE + 1 ? [1] : [-1, 1]) bollard(m, 9.35, path + side * (width - 2.5));
   });
 }
 

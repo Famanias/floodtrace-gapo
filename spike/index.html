@@ -13,23 +13,10 @@
         height: 100%;
         overflow: hidden;
         background: #1b2838;
-        font: 12px ui-monospace, monospace;
+        font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
         color: #f5f2eb;
       }
       canvas { display: block; }
-      #hud {
-        position: fixed;
-        top: 16px;
-        left: 16px;
-        padding: 12px 14px;
-        background: rgba(20, 24, 30, 0.84);
-        border: 1px solid rgba(245, 242, 235, 0.2);
-        border-radius: 6px;
-        line-height: 1.65;
-        width: 340px;
-        max-width: calc(100vw - 32px);
-        z-index: 2;
-      }
       #landmark-names { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
       #landmark-names span {
         position: absolute;
@@ -42,67 +29,6 @@
         white-space: nowrap;
       }
       #landmark-names[hidden], #landmark-names [hidden] { display: none; }
-      .hud-title {
-        letter-spacing: 0.08em;
-        color: #f3c08b;
-        margin-bottom: 4px;
-        font: inherit;
-        font-weight: 600;
-        padding: 0;
-        border: 0;
-        background: none;
-        cursor: pointer;
-      }
-      .hud-title::after { content: ' ▾'; }
-      #hud.folded { width: auto; padding: 9px 13px; }
-      #hud.folded .hud-title { margin: 0; }
-      #hud.folded .hud-title::after { content: ' ▸'; }
-      #hud.folded > :not(.hud-title) { display: none; }
-      .hud-time-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin: 4px 0;
-      }
-      .hud-presets {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-top: 4px;
-      }
-      .hud-presets button {
-        background: rgba(255, 255, 255, 0.09);
-        color: #f5f2eb;
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        border-radius: 4px;
-        padding: 2px 7px;
-        font: inherit;
-        font-size: 11px;
-        cursor: pointer;
-      }
-      .hud-presets button:hover {
-        background: rgba(243, 192, 139, 0.25);
-        border-color: #f3c08b;
-      }
-      .hud-presets select {
-        background: #2b313a;
-        color: #f5f2eb;
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        border-radius: 4px;
-        padding: 1px 4px;
-        font: inherit;
-        font-size: 11px;
-        max-width: 160px;
-      }
-      .hud-toggles {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-top: 6px;
-        color: #d7d0c2;
-      }
-      .layer-status-error { color: #ff7f71; }
-      .layer-status-ok { color: #9fd3a6; }
       #loading {
         position: fixed;
         inset: 0;
@@ -114,18 +40,18 @@
       }
       #loading[hidden] { display: none; }
       #loading.note {
-        inset: 12px 12px auto auto;
-        padding: 6px 12px;
-        border-radius: 6px;
+        inset: 12px auto auto 12px;
+        padding: 8px 14px;
+        border-radius: 12px;
         background: rgba(20, 24, 30, 0.84);
         pointer-events: none;
       }
-      body.capture #hud, body.capture #loading.note { display: none; }
+      body.capture #loading.note { display: none; }
     </style>
   </head>
   <body>
     <div id="loading">Loading Olongapo 3D…</div>
-    <div id="hud"></div>
+    <div id="hud" hidden></div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

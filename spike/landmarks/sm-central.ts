@@ -452,7 +452,7 @@ function walkway(m: ModelBuilder, line: readonly Point[], clear: number, width =
       const p = mix(a, b, Math.min(0.97, Math.max(0.03, k / count)));
       const n = outward(a, b);
       const base = m.ground(...p);
-      for (const s of m.detailed ? [-0.9, 0.9] : [0]) m.bar('paint', '#6b7278', [p[0] + n[0] * s, p[1] + n[1] * s, base - 0.4], [p[0] + n[0] * s, p[1] + n[1] * s, base + clear], 0.09, 0.09, m.detailed ? 6 : 3);
+      for (const s of m.detailed ? [-1, 1].map((k) => k * Math.min(0.9, width * 0.33)) : [0]) m.bar('paint', '#6b7278', [p[0] + n[0] * s, p[1] + n[1] * s, base - 0.4], [p[0] + n[0] * s, p[1] + n[1] * s, base + clear], 0.09, 0.09, m.detailed ? 6 : 3);
       if (k < count) {
         const c = mix(a, b, (k + 0.5) / count);
         m.light(...c, base + clear - 0.5, 8, 0.75);
@@ -728,7 +728,8 @@ function forecourt(m: ModelBuilder, { gate, bend, step, notch, cornerA, cornerB,
   // Covered ways: along the blue wing, across the street, along the other side of it, and over the plaza.
   walkway(m, [flat(gate, bend, 8, 3), flat(gate, bend, lane - 1, 3), flat(bend, step, 6, 3.4), flat(bend, step, park - 2, 3.4)], 3.6, 2.8);
   walkway(m, [flat(notch, cornerA, side - 12, 4), flat(notch, cornerA, side - 11, 18.5)], 5, 3.2);
-  walkway(m, [[-45.7, 133.6], [-5.7, 96.6], [19.3, 73.4]], 3.4, 3);
+  // It keeps to the pavement, outside the fence of Marikit Park and clear of the gate.
+  walkway(m, [[-33.1, 118.0], [6.2, 80.9]], 3.4, 1.9);
   walkway(m, [flat(cornerA, cornerB, 11, 5.5), flat(north, northWest, 13, 15.5), flat(north, northWest, 28, 16.4)], 3.6, 3.4);
 
   // Railings along the kerb, and the blue sign on a pole.

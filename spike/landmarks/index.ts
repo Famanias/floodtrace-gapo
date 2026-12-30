@@ -8,8 +8,16 @@ export { siteGround, siteToScene, type Landmarks, type LandmarkSite } from './bu
 /** OpenStreetMap buildings that a landmark model replaces, so the plain block must not be drawn too. */
 export const LANDMARK_OSM_IDS: ReadonlySet<number> = new Set([
   540967257, 29252684, 103259772, 1420957195, 1420957196, 114541568, 473937732, 836693084, 131639035, 540975625, 540975627, 148064870,
-  // A footprint found on satellite images: the canopy of St. Columban.
-  3000018763,
+  // The hotel beside the marina lighthouse.
+  245141608,
+  // Marikit Park.
+  198254755, 1169210376, 1169210377, 1169210378, 1169211307,
+  // The covered court in Rizal Triangle Park.
+  103258548,
+  // Gordon College and the schools around its oval.
+  245576363, 245603184, 245603237, 245744776, 245744876, 114749408,
+  // Footprints found on satellite images: the canopy of St. Columban, and trees in Rizal Triangle Park.
+  3000018763, 3000020023,
 ]);
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);

@@ -3,6 +3,10 @@ import { cameraToView } from '../src/geo/view';
 import { summarizeFrameTimes } from '../src/devtools/visualCheck';
 import { formatLocalHours } from '../src/geo/solar';
 import type { AtmosphereState } from './atmosphere';
+import { friendlyTime } from './ui/clock';
+import { button, icon } from './ui/dom';
+
+/** Settings, kept out of sight behind one button: what to show, picture quality, the exact time and the technical numbers. */
 
 export interface HudOptions {
   renderer: THREE.WebGLRenderer;
@@ -25,35 +29,15 @@ export interface HudOptions {
   onShadows?: (enabled: boolean) => void;
   onPostProcessing?: (enabled: boolean) => void;
   onAo?: (enabled: boolean) => void;
-  onTimeChange?: (hours: number, live: boolean) => void;
-  onSelectView?: (viewName: string) => void;
+  onTimeChange?: (hours: number) => void;
   getAtmosphereState?: () => AtmosphereState;
-  initialHours?: number;
-  initialLiveTime?: boolean;
   postProcessingEnabled: boolean;
   aoEnabled: boolean;
   layerStatus?: () => Record<string, string>;
 }
 
-const TIME_PRESETS: Array<{ label: string; hours: number }> = [
-  { label: 'Dawn', hours: 5.75 },
-  { label: 'Morning', hours: 8.5 },
-  { label: 'Noon', hours: 12.25 },
-  { label: 'Golden', hours: 16.85 },
-  { label: 'Sunset', hours: 17.85 },
-  { label: 'Night', hours: 21.0 },
-];
-
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
-}
-
-/** Fill the landmark menu once the landmarks have loaded. */
-export function setLandmarkChoices(choices: Array<{ id: string; name: string }>): void {
-  const select = document.getElementById('hud-landmarks') as HTMLSelectElement | null;
-  if (!select) return;
-  for (const { id, name } of choices) select.add(new Option(name, id));
-  select.disabled = choices.length === 0;
 }
 
 export interface Hud {
@@ -65,62 +49,67 @@ export function installHud(options: HudOptions): Hud | undefined {
   const el = document.getElementById('hud');
   if (!el) return undefined;
 
-  const toggles: Array<{ name: string; checked: boolean; disabled?: boolean; label?: string }> = [
-    { name: 'terrain', checked: true },
-    { name: 'buildings', checked: true },
-    { name: 'landmarks', checked: true },
-    { name: 'landmark names', checked: options.landmarkNames.visible },
-    { name: 'vegetation', checked: true },
-    { name: 'roads', checked: true },
-    { name: 'sea', checked: true },
-    { name: 'streams / basins', checked: false },
-    { name: 'shadows', checked: true },
-    { name: 'post-processing', checked: options.postProcessingEnabled, disabled: !options.postProcessingEnabled },
-    { name: 'AO', checked: options.aoEnabled, disabled: !options.postProcessingEnabled, label: 'AO (heavier GPU)' },
-    { name: 'fog', checked: true },
+  type Toggle = { name: string; checked: boolean; disabled?: boolean; label: string };
+  const shown: Toggle[] = [
+    { name: 'buildings', checked: true, label: 'Buildings' },
+    { name: 'landmarks', checked: true, label: 'Landmarks' },
+    { name: 'landmark names', checked: options.landmarkNames.visible, label: 'Landmark names' },
+    { name: 'vegetation', checked: true, label: 'Trees and plants' },
+    { name: 'roads', checked: true, label: 'Roads' },
+    { name: 'sea', checked: true, label: 'Sea and rivers' },
+    { name: 'terrain', checked: true, label: 'Ground' },
   ];
+  const picture: Toggle[] = [
+    { name: 'shadows', checked: true, label: 'Shadows' },
+    { name: 'fog', checked: true, label: 'Haze in the distance' },
+    { name: 'post-processing', checked: options.postProcessingEnabled, disabled: !options.postProcessingEnabled, label: 'Smooth edges and glow' },
+    { name: 'AO', checked: options.aoEnabled, disabled: !options.postProcessingEnabled, label: 'Extra soft shadows (slower)' },
+  ];
+  const technical: Toggle[] = [{ name: 'streams / basins', checked: false, label: 'Mapped streams and river basins' }];
 
   // Keep technical stream/basin overlay hidden by default for a clean photorealistic render
   options.overlays.visible = false;
 
-  const initialHours = options.initialHours ?? 16.5;
-  const initialLive = options.initialLiveTime ?? true;
+  const checkboxes = (toggles: Toggle[]) => `<div class="hud-toggles">${toggles
+    .map((t) => `<label><input type="checkbox" data-toggle="${t.name}" ${t.checked ? 'checked' : ''} ${t.disabled ? 'disabled' : ''}> ${t.label}</label>`)
+    .join('')}</div>`;
 
   el.innerHTML = `
-    <button type="button" class="hud-title" aria-expanded="true">FLOODTRACE · OLONGAPO 3D</button>
-    <div id="hud-metrics"></div>
-    <div id="hud-view"></div>
-    <div id="hud-time-readout" style="margin-top:5px;color:#f3c08b"></div>
-    <div class="hud-time-row">
-      <label><input id="time-live" type="checkbox" ${initialLive ? 'checked' : ''}> Live PHT</label>
-      <input id="time-slider" type="range" min="0" max="23.95" step="0.05" value="${initialHours.toFixed(2)}" style="flex:1">
-    </div>
-    <div class="hud-presets">
-      ${TIME_PRESETS.map((p) => `<button type="button" data-time-preset="${p.hours}">${p.label}</button>`).join('')}
-    </div>
-    <div class="hud-presets" style="margin-top:4px">
-      <button type="button" data-view-preset="overview">Overview</button>
-      <button type="button" data-view-preset="oblique">Oblique</button>
-      <button type="button" data-view-preset="close">Street</button>
-      <select id="hud-landmarks" aria-label="Go to a landmark" disabled><option value="">Go to landmark…</option></select>
-    </div>
-    <div id="hud-layers" style="margin-top:6px;color:#d7d0c2"></div>
-    <div class="hud-toggles">${toggles
-      .map(
-        (t) =>
-          `<label><input type="checkbox" data-toggle="${t.name}" ${t.checked ? 'checked' : ''} ${t.disabled ? 'disabled' : ''}> ${t.label ?? t.name}</label>`,
-      )
-      .join('')}</div>
+    <div class="hud-head"><h2>Settings</h2></div>
+    <h3>Show in the city</h3>
+    ${checkboxes(shown)}
+    <h3>Picture</h3>
+    ${checkboxes(picture)}
+    <h3><label for="time-slider">Exact time of day</label> <span id="hud-time"></span></h3>
+    <input id="time-slider" type="range" min="0" max="23.95" step="0.05">
+    <details id="hud-technical">
+      <summary>Technical details</summary>
+      <div id="hud-metrics"></div>
+      <div id="hud-view"></div>
+      <div id="hud-time-readout"></div>
+      <div id="hud-layers"></div>
+      ${checkboxes(technical)}
+    </details>
   `;
 
-  // Tapping the title folds the panel away. It starts folded on small screens, where it would cover the city.
-  const title = el.querySelector('.hud-title') as HTMLButtonElement;
-  const setFolded = (folded: boolean) => {
-    el.classList.toggle('folded', folded);
-    title.setAttribute('aria-expanded', String(!folded));
+  const setOpen = (open: boolean) => {
+    el.hidden = !open;
+    opener.setAttribute('aria-expanded', String(open));
+    if (open) closer.focus();
+    else opener.focus();
   };
-  title.addEventListener('click', () => setFolded(!el.classList.contains('folded')));
-  setFolded(matchMedia('(max-width: 899px), (max-height: 699px)').matches);
+  const opener = button('ui-button ui-card hud-open', () => setOpen(Boolean(el.hidden)), icon('settings'));
+  opener.title = 'Settings';
+  opener.setAttribute('aria-label', 'Settings');
+  opener.setAttribute('aria-controls', 'hud');
+  opener.setAttribute('aria-expanded', 'false');
+  const closer = button('ui-button hud-close', () => setOpen(false), icon('close'));
+  closer.setAttribute('aria-label', 'Close settings');
+  el.querySelector('.hud-head')?.append(closer);
+  el.before(opener);
+  addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !el.hidden) setOpen(false);
+  });
 
   const targetFor = (name: string): { visible: boolean } | undefined =>
     ({
@@ -134,7 +123,7 @@ export function installHud(options: HudOptions): Hud | undefined {
       'streams / basins': options.overlays,
     })[name];
 
-  for (const t of toggles) {
+  for (const t of [...shown, ...picture, ...technical]) {
     el.querySelector(`[data-toggle="${t.name}"]`)?.addEventListener('change', (event) => {
       const checked = (event.target as HTMLInputElement).checked;
       const object = targetFor(t.name);
@@ -149,47 +138,21 @@ export function installHud(options: HudOptions): Hud | undefined {
     });
   }
 
-  const timeLiveInput = el.querySelector('#time-live') as HTMLInputElement;
   const timeSlider = el.querySelector('#time-slider') as HTMLInputElement;
-  timeLiveInput.addEventListener('change', () => {
-    options.onTimeChange?.(Number(timeSlider.value), timeLiveInput.checked);
-  });
-  timeSlider.addEventListener('input', () => {
-    timeLiveInput.checked = false;
-    options.onTimeChange?.(Number(timeSlider.value), false);
-  });
-  for (const btn of el.querySelectorAll('[data-time-preset]')) {
-    btn.addEventListener('click', () => {
-      const hours = Number((btn as HTMLElement).dataset.timePreset);
-      timeLiveInput.checked = false;
-      timeSlider.value = hours.toFixed(2);
-      options.onTimeChange?.(hours, false);
-    });
-  }
-  for (const btn of el.querySelectorAll('[data-view-preset]')) {
-    btn.addEventListener('click', () => {
-      const viewName = (btn as HTMLElement).dataset.viewPreset;
-      if (viewName) options.onSelectView?.(viewName);
-    });
-  }
-
-  const landmarkSelect = el.querySelector('#hud-landmarks') as HTMLSelectElement;
-  landmarkSelect.addEventListener('change', () => {
-    if (landmarkSelect.value) options.onSelectView?.(landmarkSelect.value);
-    // Back to the prompt, so the same landmark can be chosen again after moving away.
-    landmarkSelect.value = '';
-  });
+  const timeLabel = el.querySelector('#hud-time') as HTMLElement;
+  timeSlider.addEventListener('input', () => options.onTimeChange?.(Number(timeSlider.value)));
 
   const metrics = el.querySelector('#hud-metrics') as HTMLElement;
   const view = el.querySelector('#hud-view') as HTMLElement;
   const layers = el.querySelector('#hud-layers') as HTMLElement;
+  const technicalDetails = el.querySelector('#hud-technical') as HTMLDetailsElement;
   const timeReadout = el.querySelector('#hud-time-readout') as HTMLElement;
 
   let hudTick = 0;
   const update = () => {
     hudTick += 1;
-    // Throttle HUD DOM updates to ~10 Hz to avoid DOM churn on every rAF
-    if (hudTick % 6 === 1) {
+    // Throttle HUD DOM updates to ~10 Hz to avoid DOM churn on every rAF, and write nothing while nobody can see it
+    if (hudTick % 6 === 1 && !el.hidden && technicalDetails.open) {
       const info = options.renderer.info;
       const frameTimes = options.frameTimes().slice(-120);
       const summary = summarizeFrameTimes(frameTimes);
@@ -203,7 +166,6 @@ export function installHud(options: HudOptions): Hud | undefined {
 
       const atmos = options.getAtmosphereState?.();
       if (atmos) {
-        if (timeLiveInput.checked) timeSlider.value = atmos.localHours.toFixed(2);
         timeReadout.textContent = `Olongapo ${formatLocalHours(atmos.localHours)} PHT · ${atmos.lighting.phase} · sun ${atmos.solar.elevationDeg.toFixed(1)}°`;
       }
 
@@ -220,8 +182,8 @@ export function installHud(options: HudOptions): Hud | undefined {
   update();
   return {
     setClock: (hours) => {
-      timeLiveInput.checked = false;
       timeSlider.value = hours.toFixed(2);
+      timeLabel.textContent = friendlyTime(hours);
     },
   };
 }

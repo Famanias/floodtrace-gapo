@@ -5,8 +5,29 @@ import { createGround, parseCityHeader } from '../src/geo/ground';
 import { SURFACE } from './roadMaterial';
 import { findRoadHeights } from './roadDecks';
 import type { RoadLine } from './roadNetwork';
-import { HALF_WIDTH, RoadIndex, roadStations, stationAt, toRoadLines } from './roadNetwork';
+import { endAtQuays, HALF_WIDTH, nearQuay, RoadIndex, roadStations, stationAt, toRoadLines } from './roadNetwork';
 import { buildRoadGeometries, validateRoadGeoJson } from './roads';
+
+describe('roads that run onto a quay', () => {
+  const quay = [[10, 20, 0, 10]] as const;
+  const road = (...points: Array<[number, number]>): RoadLine => ({ roadClass: 'local', halfWidth: 2, points });
+
+  it('ends them at its edge, whichever way they run', () => {
+    expect(endAtQuays([road([0, 5], [5, 5], [15, 5])], quay)[0].points).toEqual([[0, 5], [5, 5], [10, 5]]);
+    expect(endAtQuays([road([15, 5], [15, 20])], quay)[0].points).toEqual([[15, 20], [15, 10]]);
+    expect(endAtQuays([road([15, 5], [15, 20], [30, 20], [18, 8])], quay)).toHaveLength(2);
+  });
+
+  it('keeps vehicles off the way to the marina port', () => {
+    expect(nearQuay(-1626, 1941)).toBe(true);
+    expect(nearQuay(-1626, 1900)).toBe(false);
+  });
+
+  it('leaves out roads that lie on it and keeps the others as they are', () => {
+    const far = road([0, 0], [0, 30]);
+    expect(endAtQuays([road([12, 5], [18, 5]), far], quay)).toEqual([far]);
+  });
+});
 
 describe('road asset validation', () => {
   it('accepts a LineString with finite coordinates', () => {
