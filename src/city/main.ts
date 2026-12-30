@@ -22,7 +22,7 @@ import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
 import { loadSite } from './plants/loadSite';
 import { CALM_WIND } from './plants/wind';
 import type { BuildingDetails } from './buildingDetails';
-import { describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
+import { BUILDING_SETS, describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { loadPiers } from './piers';
 import { createRoads, setRoadsWeather } from './roads';
 import { createRoadside, type Roadside } from './roadside';
@@ -38,13 +38,17 @@ import { createSea, updateSeaAtmosphere } from './water';
 import { installFlood, type FloodView } from './flood';
 import { CLEAR_SKY } from './flood/stormLight';
 import { createOverlays } from './overlays';
-import { LANDMARK_OSM_IDS, landmarkClearings, loadLandmarks, loadLandmarkSites, type Landmarks } from './landmarks';
+import { LANDMARK_OSM_IDS, landmarkClearings, loadLandmarks, loadLandmarkSites, siteToScene, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
 import { LandmarkNames } from './landmarks/names';
 import { createPost, setPostAoEnabled, setPostDistance, setPostNight } from './post';
 import { pickQuality, thisDevice } from './quality';
 import { ResolutionGovernor } from './resolution';
 import { showLoading } from './loading';
+import { createMinimap } from './minimap';
+import { CityMap, readLabels, readRivers } from './minimap/cityMap';
+import { loadFootprints } from './buildingData';
+import { fetchData } from '../data/fetchData';
 import type { EffectComposer } from 'postprocessing';
 
 const params = new URLSearchParams(location.search);
@@ -68,7 +72,7 @@ const FLOOD_CHECK_MS = 700;
 // Accept a display tick that lands slightly early instead of waiting for the next one.
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
-const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'riverWalls', 'overlays', 'flood'] as const;
+const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'riverWalls', 'overlays', 'flood', 'minimap'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
 function errorMessage(error: unknown): string {
@@ -261,6 +265,7 @@ async function start() {
     riverWalls: 'loading',
     overlays: 'loading',
     flood: 'loading',
+    minimap: 'loading',
   };
   let lastActivityMs = performance.now();
   const noteActivity = () => {
@@ -406,6 +411,9 @@ async function start() {
     if (landmark) flyTo(fitView(landmark.view), landmark.targetY);
   });
 
+  const cityMap = new CityMap(ground, data.landcover.ok ? data.landcover.value : undefined, seaBytes, roadLines.lines);
+  const minimap = createMinimap(cityMap, flyTo);
+
   const hud = installHud({
     renderer,
     camera,
@@ -422,6 +430,7 @@ async function start() {
       get visible() { return namesOn; },
       set visible(visible) { namesOn = visible; showNames(); },
     },
+    minimap,
     vegetation,
     roads,
     overlays,
@@ -547,6 +556,7 @@ async function start() {
     landmarkRuntime = loaded;
     moveChildren(landmarks, loaded.models);
     landmarkNames.set(loaded.names);
+    cityMap.setLandmarks(loaded.names.map(({ name, position: { x, z } }) => ({ name, kind: 'landmark', x, z })));
     loaded.setNightFactor(atmosphere.state.lighting.nightFactor);
     tour.setLandmarks([...loaded.views].map(([id, { name }]) => ({ id, name })));
   }, tour.setFailed);
@@ -589,6 +599,24 @@ async function start() {
     terrain.add(loaded);
   });
   loadLayer('overlays', () => createOverlays(sample), (loaded) => moveChildren(overlays, loaded));
+
+  // The map shows the ground and the roads from the start; the rest joins it as it arrives.
+  loadLayer('minimap', async () => {
+    const read = async (path: string): Promise<unknown> => {
+      const response = await fetchData(path);
+      if (!response.ok) throw new Error(`${path} ${response.status}`);
+      return response.json();
+    };
+    const parts = await Promise.allSettled([
+      read('osm/waterways.geojson').then((raw) => cityMap.setRivers(readRivers(raw))),
+      read('overlays/labels.json').then((raw) => cityMap.setLabels(readLabels(raw))),
+      ...BUILDING_SETS.map(async (name) => cityMap.addBuildings((await loadFootprints(name)).filter(({ id }) => !LANDMARK_OSM_IDS.has(id)))),
+      loadLandmarkSites().then((sites) => cityMap.addBuildings(sites.flatMap((site) => (
+        site.outline.length > 0 ? [{ outer: new Float32Array(site.outline.flatMap((point) => siteToScene(site, point))) }] : [])))),
+    ]);
+    const failed = parts.find((part) => part.status === 'rejected');
+    if (failed) throw failed.reason;
+  }, () => undefined);
 
   let roadsideShadowsStale = false;
   const governor = quality.adaptResolution && !capture ? new ResolutionGovernor(pixelRatio) : undefined;
@@ -660,6 +688,7 @@ async function start() {
       requestShadowUpdate();
     }
     landmarkNames.update(camera, innerWidth, innerHeight);
+    if (!capture) minimap.update(camera, controls.target);
 
     const seaMaterial = sea.material as THREE.ShaderMaterial;
     if (seaMaterial.uniforms?.uTime) seaMaterial.uniforms.uTime.value = now * 0.0003;

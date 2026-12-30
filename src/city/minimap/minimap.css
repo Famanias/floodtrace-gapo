@@ -1,0 +1,66 @@
+/* The small map in the top left corner and the big one it opens. */
+
+:root { --minimap-size: 200px; }
+
+.minimap {
+  position: fixed;
+  top: var(--ui-edge);
+  left: var(--ui-edge);
+  z-index: 2;
+  box-sizing: border-box;
+  width: var(--minimap-size);
+  height: var(--minimap-size);
+  padding: 0;
+  overflow: hidden;
+  background: #92c5e8;
+  border: 2px solid rgba(20, 24, 30, 0.9);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--ui-line);
+  cursor: pointer;
+}
+.minimap[hidden] { display: none; }
+.minimap:hover { border-color: var(--ui-accent); }
+.minimap:focus-visible, .big-map :focus-visible { outline: 2px solid #9ec5f4; outline-offset: 2px; }
+.minimap canvas, .big-map canvas { display: block; width: 100%; height: 100%; }
+.minimap-north {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  color: var(--ui-ink);
+  background: rgba(20, 24, 30, 0.84);
+  border-radius: 50%;
+}
+
+.big-map {
+  width: min(1100px, 100vw - 2 * var(--ui-edge));
+  max-width: none;
+  height: min(800px, 100dvh - 2 * var(--ui-edge));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+.big-map::backdrop { background: rgba(10, 13, 18, 0.55); }
+.big-map canvas { cursor: pointer; touch-action: none; }
+.map-buttons { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ui-button.map-button { width: 44px; height: 44px; padding: 0; background: rgba(20, 24, 30, 0.92); }
+.ui-button.map-button:hover { background: #333a44; }
+.ui-button.map-button[hidden] { display: none; }
+.map-hint, .map-credit { position: absolute; margin: 0; pointer-events: none; }
+.map-hint { left: 50%; bottom: 12px; transform: translateX(-50%); padding: 6px 14px; white-space: nowrap; background: rgba(20, 24, 30, 0.92); border-radius: 999px; }
+.map-credit { top: 0; left: 0; padding: 2px 8px; font-size: 11px; color: #333; background: rgba(255, 255, 255, 0.75); border-bottom-right-radius: 8px; }
+
+/* The note about what is still loading sits below the small map. */
+body:has(.minimap:not([hidden])) #loading.note { top: calc(2 * var(--ui-edge) + var(--minimap-size)); left: var(--ui-edge); }
+body.capture .minimap { display: none; }
+
+@media (max-width: 899px) {
+  :root { --minimap-size: 124px; }
+  /* Beside the small map, because the storm note is below it. */
+  body:has(.minimap:not([hidden])) #loading.note { top: var(--ui-edge); left: calc(2 * var(--ui-edge) + var(--minimap-size)); right: 62px; width: fit-content; }
+  .minimap:not([hidden]) ~ .storm-note { top: calc(2 * var(--ui-edge) + var(--minimap-size)); right: auto; }
+}

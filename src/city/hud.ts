@@ -22,6 +22,7 @@ export interface HudOptions {
   buildings: THREE.Object3D;
   landmarks: THREE.Object3D;
   landmarkNames: { visible: boolean };
+  minimap: { visible: boolean };
   vegetation: THREE.Object3D;
   roads: THREE.Object3D;
   overlays: THREE.Object3D;
@@ -55,6 +56,7 @@ export function installHud(options: HudOptions): Hud | undefined {
     { name: 'buildings', checked: true, label: 'Buildings' },
     { name: 'landmarks', checked: true, label: 'Landmarks' },
     { name: 'landmark names', checked: options.landmarkNames.visible, label: 'Landmark names' },
+    { name: 'minimap', checked: options.minimap.visible, label: 'Small map' },
     { name: 'vegetation', checked: true, label: 'Trees and plants' },
     { name: 'roads', checked: true, label: 'Roads' },
     { name: 'sea', checked: true, label: 'Sea and rivers' },
@@ -119,6 +121,7 @@ export function installHud(options: HudOptions): Hud | undefined {
       buildings: options.buildings,
       landmarks: options.landmarks,
       'landmark names': options.landmarkNames,
+      minimap: options.minimap,
       vegetation: options.vegetation,
       roads: options.roads,
       sea: options.sea,

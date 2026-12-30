@@ -8,6 +8,7 @@ export type RoadClass = 'major' | 'minor' | 'local';
 export interface RoadFeature {
   geometry?: { type: string; coordinates: unknown };
   properties?: {
+    name?: string;
     road_class?: string;
     /** Greatest carriageway width in metres. */
     width?: number;
@@ -19,6 +20,8 @@ export interface RoadFeature {
 }
 
 export interface RoadLine {
+  /** The street's name, where the map has one. */
+  name?: string;
   roadClass: RoadClass;
   /** The greatest half width of the carriageway, in metres. */
   halfWidth: number;
@@ -102,7 +105,7 @@ export function toRoadLines(features: RoadFeature[]): RoadLine[] {
   for (const feature of features) {
     const raw = feature.properties?.road_class;
     const roadClass: RoadClass = raw === 'major' || raw === 'minor' ? raw : 'local';
-    const { width, widths, bridges } = feature.properties ?? {};
+    const { name, width, widths, bridges } = feature.properties ?? {};
     const coordinates = feature.geometry!.coordinates as Array<[number, number]>;
     const own = isWidth(width) ? width / 2 : HALF_WIDTH[roadClass];
     const varies = Array.isArray(widths) && widths.length === coordinates.length && widths.every(isWidth);
@@ -122,6 +125,7 @@ export function toRoadLines(features: RoadFeature[]): RoadLine[] {
     if (points.length < 2) continue;
     const line: RoadLine = { roadClass, halfWidth: varies ? Math.max(...halfWidths) : own, points };
     if (varies) line.halfWidths = halfWidths;
+    if (typeof name === 'string' && name) line.name = name;
     const spans = Array.isArray(bridges) ? bridges.filter(([from, to]) => kept[from] < kept[to]) : [];
     if (spans.length) line.bridges = spans.map(([from, to]) => [kept[from], kept[to]]);
     lines.push(line);
