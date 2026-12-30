@@ -15,10 +15,12 @@ const ringOf = ({ outer }: Footprint): Vec2[] => Array.from({ length: outer.leng
 const site = createSite([block(30, 30)]);
 
 describe('terraces', () => {
-  it('leaves buildings on nearly level ground, over water and with courtyards whole', () => {
+  it('leaves buildings on nearly level ground, over water, with courtyards and large halls whole', () => {
     const shape = block(30, 30);
     expect(terraces(shape, () => 5)).toEqual([shape]);
     expect(terraces(shape, hill, () => 255)).toEqual([shape]);
+    const hall = block(60, 40);
+    expect(terraces(hall, hill)).toEqual([hall]);
     const yard = block(30, 30, { holes: [Float32Array.from([5, -5, 5, -9, 9, -9, 9, -5])] });
     expect(terraces(yard, hill)).toEqual([yard]);
   });

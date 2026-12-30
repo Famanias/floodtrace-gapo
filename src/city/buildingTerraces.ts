@@ -7,6 +7,8 @@ const STEP_M = 4;
 /** Parts are not cut narrower than this. */
 const MIN_DEPTH_M = 4.5;
 const MAX_CUTS = 6;
+/** Larger halls and malls stand on ground that was levelled for them, so they keep one floor and are cut into the hill. */
+const LEVELLED_M2 = 1500;
 
 /** Rise of the ground from the lowest to the highest point under the walls. */
 function rise(ring: readonly Vec2[], ground: GroundSampler): number {
@@ -54,7 +56,7 @@ export function terraces(footprint: Footprint, ground: GroundSampler, water?: (x
   if (holes.length > 0 || kind === 'canopy' || kind === 'tank') return [footprint];
   const ring: Vec2[] = [];
   for (let i = 0; i < outer.length; i += 2) ring.push([outer[i]!, outer[i + 1]!]);
-  if (rise(ring, ground) <= STEP_M || (water && ring.some((p) => water(...p) >= 1))) return [footprint];
+  if (ringArea(ring) > LEVELLED_M2 || rise(ring, ground) <= STEP_M || (water && ring.some((p) => water(...p) >= 1))) return [footprint];
   const parts: Quad[] = [];
   for (const wing of splitIntoQuads(ring) ?? []) cut(wing, ground, MAX_CUTS, parts);
   if (parts.length < 2) return [footprint];
