@@ -1,10 +1,12 @@
 import type * as THREE from 'three';
 import type { Ground } from '../../geo/ground';
 import type { ViewSpec } from '../../geo/view';
+import { CUSTOM_ID, type CustomRain } from '../../hydrology/customStorm';
 import type { FloodRun } from '../../hydrology/floodRun';
 import type { AtmosphereState } from '../atmosphere';
 import { createFloodLabels } from './labels';
-import { loadFloodCells, loadRun, loadStormChoices, type LoadedRun } from './load';
+import { loadFloodCells, loadRun, loadStormChoices, type LoadedRun, type StormChoice } from './load';
+import { createSimulator } from './simulate';
 import { createFloodPanel } from './panel';
 import { clockAt, peakFrame, valueAt, weatherAt, type StormWeather } from './playback';
 import { createStormEffects } from './rain';
@@ -71,6 +73,8 @@ export function installFlood(options: FloodViewOptions): FloodView {
   scene.add(effects.object);
   const labels = createFloodLabels(ground.sample);
   const runs = new Map<string, Promise<LoadedRun>>();
+  const simulator = createSimulator();
+  let choices: StormChoice[] = [];
   const calmSeaY = sea.position.y;
 
   let water: FloodWater | undefined;
@@ -167,6 +171,32 @@ export function installFlood(options: FloodViewOptions): FloodView {
     }
   };
 
+  /** Show a storm and play it from the start. */
+  const playStorm = async (id: string) => {
+    await selectStorm(id);
+    if (run?.id !== id || wantedStorm !== id) return; // another storm was picked while this one loaded
+    setActive(true);
+    setPlaying(true);
+    show();
+  };
+  const calculate = async (settings: CustomRain) => {
+    panel.setCustomProgress(0);
+    panel.setMessage('');
+    try {
+      const result = await simulator.run(settings, panel.setCustomProgress);
+      if (!result) return;
+      if (result.frames[0]?.length !== cellCount) throw new Error('its map does not match the saved storms');
+      runs.set(CUSTOM_ID, Promise.resolve(result));
+      choices = [...choices.filter(({ id }) => id !== CUSTOM_ID), { id: CUSTOM_ID, name: result.run.name, preset: result.run.preset }];
+      panel.setChoices(choices, CUSTOM_ID);
+      await playStorm(CUSTOM_ID);
+    } catch (error) {
+      panel.setMessage(`This flood could not be calculated: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      panel.setCustomProgress(undefined);
+    }
+  };
+
   const end = () => {
     setPlaying(false);
     setActive(false);
@@ -175,14 +205,9 @@ export function installFlood(options: FloodViewOptions): FloodView {
 
   const panel = createFloodPanel(PLACES, {
     onStorm: (id) => { void selectStorm(id).catch((error: unknown) => console.warn('storm unavailable', error)); },
-    onPreset: (id) => {
-      void selectStorm(id).then(() => {
-        if (run?.id !== id || wantedStorm !== id) return; // another storm was picked while this one loaded
-        setActive(true);
-        setPlaying(true);
-        show();
-      }).catch((error: unknown) => console.warn('storm unavailable', error));
-    },
+    onPreset: (id) => { void playStorm(id).catch((error: unknown) => console.warn('storm unavailable', error)); },
+    onCustom: (settings) => { void calculate(settings); },
+    onCustomCancel: simulator.cancel,
     onPlay: () => {
       if (!run) return;
       if (!playing && frame >= run.frames - 1) frame = 0;
@@ -215,7 +240,8 @@ export function installFlood(options: FloodViewOptions): FloodView {
   document.body.append(labels.element);
 
   const start = async () => {
-    const [choices, cells] = await Promise.all([loadStormChoices(), loadFloodCells()]);
+    const [saved, cells] = await Promise.all([loadStormChoices(), loadFloodCells()]);
+    choices = saved;
     cellCount = cells.cell.length;
     water = createFloodWater(cells, ground, options.seaMask);
     water.object.visible = false;

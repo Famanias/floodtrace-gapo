@@ -82,6 +82,29 @@ A preset uses rain that was measured in the city, without the date or history of
 
 The heavy preset floods less than the 28 August run because it leaves out the 118 mm that fell the day before. Its wind and tide are those of 28 and 29 August. Light rain uses those of 30 August.
 
+### Rain set by hand
+
+"Set your own rain" runs the same model as the saved storms, inside the browser (`src/hydrology/customStorm.ts`). Nothing is uploaded or saved, and the result is gone when the page closes.
+
+| Setting | Range | What it does |
+|---|---|---|
+| Rain in total | 10 to 800 mm, with no hour above 150 mm | Heaviest in the middle of the chosen hours, and the same everywhere in the city |
+| Falls over | 1 to 48 hours | Another 12 dry hours follow, so that the rivers can be seen falling |
+| Ground before the rain | Dry, wet or soaked | Soaked means that 100 mm fell over the day before |
+| Sea level | Normal, 0.5 m or 2.5 m higher | Added to the tide of 28 August 2026 for the whole storm |
+
+The same 300 mm in 24 hours gives:
+
+| Ground and sea | Highest at Del Rosario, Sta. Rita and Kalaklan | Most buildings in water |
+|---|---|---:|
+| Dry ground | 3.6, 3.3 and 3.1 m | 455 |
+| Wet ground | 4.0, 3.6 and 3.4 m | 536 |
+| Soaked ground | 4.2, 3.7 and 3.5 m | 622 |
+| Wet ground, sea 0.5 m higher | 4.0, 3.6 and 3.4 m | 536 |
+| Wet ground, sea 2.5 m higher | 4.0, 3.6 and 3.8 m | 844 |
+
+Short, violent rain is the least certain part. 100 mm in 3 hours raises the rivers as high as 300 mm in a day, and no bridge reading from such a burst was found to check that against. In the severe surge the sea stands high from the first hour to the last, while a real surge lasts a few hours.
+
 ### With no rain
 
 A run without rain in the wet season is part of the tests. The Mabayuan then runs 0.3 m deep in a bed of 1.9 m, and 3 buildings stand in at least 30 cm of water. Between rains, water from the hillsides goes straight into the streams. Poured onto the 30 m ground, it used to pond around 112 buildings.

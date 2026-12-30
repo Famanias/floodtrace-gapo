@@ -350,6 +350,8 @@ export interface CityStorm {
   tideM: readonly number[];
   /** Whether the ground is already soaked, as it is in the monsoon. */
   wetGround: boolean;
+  /** Rain in each hour before the storm. It wets the ground and fills the hillsides, but is not itself simulated. */
+  earlierRainMm?: readonly number[];
 }
 
 export interface CityFrame {
@@ -371,14 +373,19 @@ export function simulateCity(model: CityModel, storm: CityStorm, onFrame: (frame
   const hours = storm.rainfallMm.length;
   const curve = (cn: number) => (storm.wetGround ? wetCurveNumber(cn) : cn);
 
+  const earlier = storm.earlierRainMm ?? [];
+  const rain = [...earlier, ...storm.rainfallMm];
+
+  /** Runoff in each hour, the earlier rain included. */
   const runoffByCurve = new Map<number, number[]>();
   const runoffFor = (cn: number): number[] => {
     const key = Math.round(curve(cn));
     let runoff = runoffByCurve.get(key);
-    if (!runoff) { runoff = incrementalRunoff(storm.rainfallMm, key); runoffByCurve.set(key, runoff); }
+    if (!runoff) { runoff = incrementalRunoff(rain, key); runoffByCurve.set(key, runoff); }
     return runoff;
   };
   const localRunoff = Array.from(model.curveNumber, runoffFor);
+  const earlierTicks = earlier.length * ticksPerHour;
   // Hillsides of similar size and cover share one hydrograph.
   const hydrographs = new Map<string, { flow: Float64Array; hills: HillInflow[] }>();
   for (const hill of hills) {
@@ -397,7 +404,7 @@ export function simulateCity(model: CityModel, storm: CityStorm, onFrame: (frame
   const setInflow = (tick: number) => {
     inflow.fill(0);
     for (const { flow, hills: members } of hydrographs.values()) {
-      const storm = tick < 0 ? 0 : flow[tick] / 3.6;
+      const storm = tick < 0 && earlierTicks === 0 ? 0 : flow[earlierTicks + Math.max(0, tick)] / 3.6;
       for (const hill of members) {
         // Between rains a hillside's water keeps to its stream. Poured on the 30 m ground, it would pond in the streets.
         const stream = drainsTo[hill.cell] >= 0 ? domain.channelCell[drainsTo[hill.cell]] : hill.cell;
@@ -409,7 +416,7 @@ export function simulateCity(model: CityModel, storm: CityStorm, onFrame: (frame
   const rainOnStreets = (hour: number) => {
     const share = cellArea / 1000 / ticksPerHour;
     for (let cell = 0; cell < cells; cell += 1) {
-      const depth = localRunoff[cell][hour];
+      const depth = localRunoff[cell][earlier.length + hour];
       if (depth > 0) solver.add(cell, depth * share);
     }
   };

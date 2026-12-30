@@ -2,6 +2,8 @@ import './panel.css';
 import { gaugeStatus, keyMoments, type FloodRun } from '../../hydrology/floodRun';
 import { createCharts, GAUGE_COLOURS } from './charts';
 import type { StormChoice } from './load';
+import { createCustomForm } from './customForm';
+import { CUSTOM_ID, type CustomRain } from '../../hydrology/customStorm';
 import { buildingsInWater, clockAt, floodedBarangays, rainInWords, rainSoFar, valueAt, weatherAt } from './playback';
 import { friendlyTime } from '../ui/clock';
 import { DEPTH_CLASSES } from './water';
@@ -18,6 +20,9 @@ export interface PanelHandlers {
   onStorm: (id: string) => void;
   /** A quick preset opens and plays at once. */
   onPreset: (id: string) => void;
+  /** Calculate a flood from rain that the person set. */
+  onCustom: (settings: CustomRain) => void;
+  onCustomCancel: () => void;
   onPlay: () => void;
   onSeek: (frame: number) => void;
   onSpeed: (hoursPerSecond: number) => void;
@@ -36,6 +41,8 @@ export interface FloodPanel {
   /** Whether the storm shows in the 3D view, as opposed to calm weather. */
   setActive: (active: boolean) => void;
   setMessage: (message: string) => void;
+  /** Share of a custom flood that is calculated, or undefined when none is running. */
+  setCustomProgress: (done: number | undefined) => void;
 }
 
 const TEMPLATE = `
@@ -120,6 +127,17 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   const legend = part('legend');
   const barangayRows = part('barangays');
   const moments = part('moments');
+  const custom = createCustomForm({ onRun: handlers.onCustom, onCancel: handlers.onCustomCancel });
+  presets.after(custom.element);
+  const customButton = document.createElement('button');
+  customButton.type = 'button';
+  customButton.textContent = 'Set your own rain';
+  customButton.setAttribute('aria-controls', custom.element.id);
+  customButton.setAttribute('aria-expanded', 'false');
+  customButton.addEventListener('click', () => {
+    custom.element.hidden = !custom.element.hidden;
+    customButton.setAttribute('aria-expanded', String(!custom.element.hidden));
+  });
   const charts = createCharts(handlers.onSeek);
   part('charts').append(charts.element);
 
@@ -233,6 +251,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       link.textContent = source.name;
       return link;
     });
+    part('sources').hidden = links.length === 0;
     part('sources').replaceChildren('Sources: ', ...links.flatMap((link, index) => (index === 0 ? [link] : ['; ', link])));
   };
 
@@ -292,10 +311,12 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
         element.append(...members.map(({ id, name }) => new Option(name, id, id === selected, id === selected)));
         return element;
       };
-      const quick = choices.filter(({ preset }) => preset !== undefined);
+      const own = choices.filter(({ id }) => id === CUSTOM_ID);
+      const quick = choices.filter(({ id, preset }) => id !== CUSTOM_ID && preset !== undefined);
       storm.replaceChildren(group('Real storms', choices.filter(({ preset }) => preset === undefined)));
       if (quick.length > 0) storm.append(group('Quick presets', quick));
-      presets.hidden = quick.length === 0;
+      if (own.length > 0) storm.append(group('Your rain', own));
+      presets.hidden = false;
       presets.replaceChildren(...quick.map(({ id, name, preset }) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -305,12 +326,12 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
         button.append(name, amount);
         button.addEventListener('click', () => handlers.onPreset(id));
         return button;
-      }));
+      }), customButton);
     },
     setRun: (next) => {
       run = next;
       storm.value = next.id;
-      for (const button of presets.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.storm === next.id));
+      for (const button of presets.querySelectorAll<HTMLElement>('[data-storm]')) button.setAttribute('aria-pressed', String(button.dataset.storm === next.id));
       shownAt = Number.NaN;
       scrubber.max = String(next.frames - 1);
       scrubber.disabled = false;
@@ -340,5 +361,6 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       target.textContent = message;
       target.hidden = message === '';
     },
+    setCustomProgress: custom.setProgress,
   };
 }
