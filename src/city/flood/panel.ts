@@ -134,10 +134,11 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   customButton.textContent = 'Set your own rain';
   customButton.setAttribute('aria-controls', custom.element.id);
   customButton.setAttribute('aria-expanded', 'false');
-  customButton.addEventListener('click', () => {
-    custom.element.hidden = !custom.element.hidden;
-    customButton.setAttribute('aria-expanded', String(!custom.element.hidden));
-  });
+  const openCustom = (open: boolean) => {
+    custom.element.hidden = !open;
+    customButton.setAttribute('aria-expanded', String(open));
+  };
+  customButton.addEventListener('click', () => openCustom(custom.element.hidden !== false));
   const charts = createCharts(handlers.onSeek);
   part('charts').append(charts.element);
 
@@ -341,6 +342,8 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       buildCheck(next);
       buildAbout(next);
       charts.setRun(next);
+      // The settings have done their work, and would cover the flood they made.
+      if (next.id === CUSTOM_ID) openCustom(false);
     },
     setFrame: (frame) => {
       scrubber.value = String(frame);
