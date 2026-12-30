@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FloodTrace Gapo: drag a typhoon over Olongapo</title>
+<meta name="description" content="A 3D model of Olongapo City that replays its real floods, hour by hour. Drag a toy typhoon over the city and see which streets go under first.">
+<meta name="theme-color" content="#1b4cb6">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b4cb6'/%3E%3Cpath d='M16 5a11 11 0 0 1 11 11c0 5-4 8-8 8a7 7 0 0 1-7-7 4.500 4.500 0 0 1 4-4.500M16 27A11 11 0 0 1 5 16c0-5 4-8 8-8' fill='none' stroke='%23ffc629' stroke-width='3.500' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>/*STYLE*/</style>
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#river">Skip the storm</a>
+<div class="sky" aria-hidden="true"></div>
+<canvas id="model" tabindex="0" aria-label="3D model of Olongapo with a small typhoon over it. Use the arrow keys to move the typhoon." hidden></canvas>
+<div id="labels" aria-hidden="true"></div>
+<div id="hint" aria-hidden="true"><span>Drag me</span></div>
+
+<header class="bar">
+  <a class="brand" href="#storm">FloodTrace Gapo</a>
+  <a class="btn small app" href="./"><span>Open the 3D city</span></a>
+</header>
+
+<main>
+  <section id="storm">
+    <h1><span class="line">Drag a typhoon</span> <span class="line">over Olongapo</span></h1>
+    <div class="foot">
+      <p class="lead">See which streets go under first.</p>
+      <p>FloodTrace Gapo is a 3D model of the city that replays its real floods, hour by hour.</p>
+      <p class="act"><a class="btn app" href="./"><span>Open the 3D city</span></a></p>
+      <p class="fine" id="state">This storm is a toy. Six real ones are further down.</p>
+    </div>
+  </section>
+
+  <section id="river">
+    <div class="stage">
+      <div class="told">
+        <h2>The river came over on 28 August 2026</h2>
+        <p>Santa Rita, hour by hour, in our simulation. Scroll to let the day pass.</p>
+      </div>
+      <dl class="now">
+        <div class="clock"><dt>Time</dt><dd id="clock">8:00 PM</dd></div>
+        <div><dt>Buildings standing in water</dt><dd id="wet"><!--WETTEST--></dd></div>
+      </dl>
+      <figure class="staff" id="staff" role="img" aria-label="River level at Del Rosario Bridge. The river spills over its bank at 4 metres and reached <!--PEAK--> metres in the simulation.">
+        <div class="bands"><!--BANDS--></div>
+        <div class="bank"><span>Bank</span></div>
+        <div class="level" id="level"><span id="metres"><!--PEAK--> m</span></div>
+        <figcaption>Del Rosario Bridge</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="six">
+    <div class="stage">
+      <div class="told">
+        <h2>Six real storms</h2>
+        <p>Pick one. The model floods to its worst hour.</p>
+      </div>
+      <ul class="storms"><!--STORMS--></ul>
+      <div class="facts" aria-live="polite">
+        <p class="count"><output id="count"><!--COUNT--></output> <span>buildings in at least 30 cm of water, simulated</span></p>
+        <div class="rain" id="rain" aria-hidden="true"></div>
+        <p id="rainfall"><!--RAINFALL--></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="eye">
+    <div class="stage">
+      <h2 class="calm">In the eye, the rain stops.</h2>
+      <p class="calm after">Then the wind comes back from the other side.</p>
+    </div>
+  </section>
+
+  <section id="marks">
+    <h2 class="name" id="name">Ulo ng Apo</h2>
+    <div class="stage">
+      <div class="card" aria-live="polite">
+        <p class="spoken" id="spoken">Ulo ng Apo</p>
+        <p id="line">The old man of the city, in the middle of his roundabout.</p>
+      </div>
+      <div class="turns">
+        <button class="btn round" id="prev" aria-label="Previous landmark"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></span></button>
+        <button class="btn round" id="next" aria-label="Next landmark"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></span></button>
+        <p class="fine">Drag to walk around it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="night">
+    <div class="stage">
+      <h2>Now find your own street</h2>
+      <p class="act"><a class="btn app" href="./"><span>Open the 3D city</span></a></p>
+    </div>
+    <footer>
+      <p><strong>This is a simulation, not an official flood warning.</strong> In a real storm, follow PAGASA and the city disaster office.</p>
+      <p>Every house, tree and cloud here is drawn by code. The map comes from © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> and <a href="https://docs.overturemaps.org/attribution">Overture Maps Foundation</a> (Open Database License), with outlines and heights from Google Open Buildings (CC BY 4.0) and Microsoft. Land cover © <a href="https://worldcover2021.esa.int/">ESA WorldCover</a> 2021 (CC BY 4.0). Barangays from PSA and NAMRIA through OCHA (CC BY-IGO). Rain from PAGASA, news reports and Copernicus ERA5. Tides from Open-Meteo.com (CC BY 4.0).</p>
+      <p>Shape of the land: produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
+      <p><a href="https://github.com/Famanias/floodtrace-gapo">Code and full data credits on GitHub</a></p>
+    </footer>
+  </section>
+</main>
+<p class="spoken" id="news" aria-live="polite"></p>
+<script type="text/plain" id="pack"><!--PACK--></script>
+<script type="module"><!--SCRIPT--></script>
+</body>
+</html>
