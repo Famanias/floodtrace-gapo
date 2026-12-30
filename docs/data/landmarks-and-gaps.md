@@ -10,8 +10,8 @@ Every landmark is drawn by our own code in `src/city/landmarks`. No 3D models, t
 |---|---|---|
 | Ulo ng Apo | Photos [1](https://commons.wikimedia.org/wiki/File:Head_of_Apo_Monument,_Olongapo_City,_Aug_2025.jpg), [2](https://commons.wikimedia.org/wiki/File:Ulo_ng_Apo.JPG) | Direction it looks, the two rear warriors |
 | Spanish Gate | [Marker database](https://www.hmdb.org/m.asp?m=68100) photos, side [photo](https://commons.wikimedia.org/wiki/File:Side_view_of_Spanish_Gate_1.jpg) | Heights, guardrooms behind the front |
-| Kalaklan Lighthouse | [Lighthouse Directory](https://www.ibiblio.org/lighthouse/phlnw.htm) for place and 15 m height, visitor photo on beautyofthephilippines.com | Seaward side, length of the walk |
-| Subic Bay Marina Lighthouse | Lighthouse Directory for 27 m, distant [photo](https://commons.wikimedia.org/wiki/File:Lighthouse_Marina,_Subic_Bay_-_panoramio.jpg) | Ground floor, garden |
+| Kalaklan Lighthouse and its rock | [Lighthouse Directory](https://www.ibiblio.org/lighthouse/phlnw.htm) for place and 15 m height, three photos from the project's owner for the tower, rock, walkway and breakwater | Height of the rock, walkway up to the hill, length of the breakwater, all stones and plants |
+| Subic Bay Marina Lighthouse | Lighthouse Directory for 27 m, distant [photo](https://commons.wikimedia.org/wiki/File:Lighthouse_Marina,_Subic_Bay_-_panoramio.jpg). It stands 5.6 m farther from the hotel than on the map, after an aerial photo from the project's owner | Ground floor, garden |
 | Olongapo City Hall | [Photo](https://commons.wikimedia.org/wiki/File:Olongapo_City_Hall.jpg) of the front | Sides, back, roof |
 | St. Columban Church | Dark street photo from a blog | Everything below the parapets, colors of the roof |
 | Subic Bay Exhibition and Convention Center | Photo of the entrance on juancarlo.ph | Ends of the wings, sides, back |
@@ -39,7 +39,7 @@ The ground data puts the shoreline on Waterfront Road, so the two seaside monume
 - City trees and weeds keep out of the land each landmark fills (`landmarkGrounds`), because the models bring their own gardens.
 - Power poles and cables keep away from the smaller landmarks (`landmarkClearings`), so that none hangs in front of them.
 - Roads end where the old pier at the marina begins (`endAtQuays` in `roadNetwork.ts`), and no parked or moving vehicle is placed there (`nearQuay`).
-- All landmarks together take three draw calls. The full version has about 636,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 166,000. A test keeps them under 660,000 and 175,000.
+- All landmarks together take three draw calls. The full version has about 675,000 triangles. The version for phones, `loadLandmarks(sample, false)`, has about 171,000. A test keeps them under 690,000 and 175,000.
 
 ## Missing buildings
 

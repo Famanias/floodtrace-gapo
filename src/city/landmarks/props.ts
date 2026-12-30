@@ -94,8 +94,7 @@ export function arc(radius: number, from: number, to: number, steps: number, u =
   });
 }
 
-export function tree(m: ModelBuilder, u: number, v: number, height: number, color?: string): void {
-  const y = m.ground(u, v);
+export function tree(m: ModelBuilder, u: number, v: number, height: number, color?: string, y = m.ground(u, v)): void {
   const lean = (hash(u, v) - 0.5) * 0.12 * height;
   const crown = height * 0.3;
   m.bar('wood', '#6e5c48', [u, v, y - 0.5], [u + lean, v, y + height * 0.55], height * 0.032, height * 0.02, m.detailed ? 7 : 4);

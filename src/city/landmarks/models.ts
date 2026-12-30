@@ -3,6 +3,7 @@ import { CITY_HALL } from './city-hall';
 import { CONVENTION_CENTER } from './convention-center';
 import { HARBOR_POINT, HARBOR_POINT_EAST } from './harbor-point';
 import { KALAKLAN } from './kalaklan';
+import { KALAKLAN_HEADLAND } from './kalaklan-headland';
 import { MARINA } from './marina';
 import { MARIKIT_PARK } from './marikit';
 import type { LandmarkModel } from './model';
@@ -19,13 +20,14 @@ import { RIZAL_TRIANGLE } from './triangle';
 import { ULO } from './ulo';
 
 export type LandmarkId =
-  | 'ulo-ng-apo' | 'kalaklan-lighthouse' | 'marina-lighthouse' | 'marina-hotel' | 'marina-port' | 'spanish-gate' | 'st-joseph-church' | 'st-columban-church'
+  | 'ulo-ng-apo' | 'kalaklan-lighthouse' | 'kalaklan-headland' | 'marina-lighthouse' | 'marina-hotel' | 'marina-port' | 'spanish-gate' | 'st-joseph-church' | 'st-columban-church'
   | 'city-hall' | 'sm-central' | 'sm-downtown' | 'harbor-point-west' | 'harbor-point-east' | 'convention-center'
   | 'hellships-memorial' | 'inang-laya' | 'marikit-park-jet' | 'gordon-college' | 'marikit-park' | 'public-market' | 'rizal-triangle';
 
 export const MODELS: Record<LandmarkId, LandmarkModel> = {
   'ulo-ng-apo': ULO,
   'kalaklan-lighthouse': KALAKLAN,
+  'kalaklan-headland': KALAKLAN_HEADLAND,
   'marina-lighthouse': MARINA,
   'marina-hotel': MARINA_HOTEL,
   'marina-port': MARINA_PORT,

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 /** Opaque materials. Each corner carries the number, so all of them are drawn together. */
 export const SOLIDS = {
-  wall: 0, panel: 1, stone: 2, paint: 3, deck: 4, sheet: 5, pave: 6, grass: 7, granite: 8, asphalt: 9, leaf: 10, sprig: 10.25, bronze: 11, wood: 12, concrete: 13, skin: 14, frond: 15,
+  wall: 0, panel: 1, stone: 2, paint: 3, deck: 4, sheet: 5, pave: 6, grass: 7, granite: 8, asphalt: 9, leaf: 10, sprig: 10.25, bronze: 11, wood: 12, concrete: 13, skin: 14, frond: 15, rock: 16,
 } as const;
 export type Solid = keyof typeof SOLIDS;
 /** Glass panes are dark at night, "litGlass" ones may light up. A lamp glows in its own color. */
@@ -165,6 +165,16 @@ LandmarkLook landmarkLook(vec3 base) {
     look.color *= 1.0 - 0.35 * splash;
     look.roughness = 0.93;
     look.bump = 0.004 * lmNoise(at * 19.0) * fine;
+  } else if (kind > 15.5) { // bare sea rock, blackened by rain running down
+    float big = lmClouds(vPlace.xz * 0.3 + vPlace.y * 0.24);
+    float run = lmNoise3(vec3(vPlace.xz * 1.9, vPlace.y * 0.3)) * 0.6 + lmNoise3(vec3(vPlace.xz * 5.0, vPlace.y * 0.6)) * 0.4;
+    float grain = lmNoise3(vPlace * 2.6) * 0.6 + lmNoise3(vPlace * 6.3) * 0.4;
+    float pits = lmNoise3(vPlace * 21.0);
+    look.color *= 0.5 + 0.7 * big + 0.45 * (grain - 0.5) * medium + 0.3 * (pits - 0.5) * fine;
+    look.color *= mix(1.0, 0.62 + 0.72 * run, upright);
+    look.color = mix(look.color, vec3(0.3, 0.29, 0.26), smoothstep(0.62, 0.8, big * 0.5 + grain * 0.5) * 0.3 * medium);
+    look.roughness = 0.9;
+    look.bump = 0.09 * grain * medium + 0.014 * pits * fine;
   } else if (kind > 14.5) { // feather leaves of palms: leaflets with gaps between them
     float leaflet = fract(at.x * 9.0 - at.y * 1.6);
     float cut = 1.0 - smoothstep(0.06, 0.14, fwidth(at.x) );
