@@ -12,6 +12,7 @@ import { createTerrain } from './terrain';
 import { installHud, setLandmarkChoices } from './hud';
 import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
 import { loadSite } from './plants/loadSite';
+import { CALM_WIND } from './plants/wind';
 import type { BuildingDetails } from './buildingDetails';
 import { describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { loadPiers } from './piers';
@@ -415,6 +416,8 @@ async function start() {
 
   const stormParam = params.get('storm');
   const stormHour = Number(params.get('stormHour') ?? Number.NaN);
+  // Kept, because the trees may load after a storm has started.
+  let wind = CALM_WIND;
   flood = installFlood({
     scene,
     camera,
@@ -425,8 +428,11 @@ async function start() {
       atmosphere.setStorm(sky);
       // Streets shine in any real rain, and stay damp under storm cloud.
       roadWetness = Math.max(Math.min(1, sky.rainMmPerHour / 5), 0.45 * sky.overcast);
-      plants?.setWind(1 + 3 * sky.overcast);
       syncAtmosphereConsumers();
+    },
+    setWind: (next) => {
+      wind = next ?? CALM_WIND;
+      plants?.setWind(wind);
     },
     setClock: (hours, dayOfYear) => {
       useLiveTime = false;
@@ -467,6 +473,7 @@ async function start() {
     (loaded) => {
       vegetation.add(loaded.group);
       plants = loaded;
+      plants.setWind(wind);
       plants.setSun(...atmosphere.state.lighting.keyLightDirection);
     },
   );
