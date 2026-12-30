@@ -61,7 +61,7 @@ const FRONTS: Partial<Record<LandmarkId, { bearing: number; pitch?: number; near
   'hellships-memorial': { bearing: 212 },
   'inang-laya': { bearing: 212 },
   'marikit-park-jet': { bearing: 78 },
-  'marikit-park': { bearing: 82, pitch: 62, near: 0.42, at: [-4, 48] },
+  'marikit-park': { bearing: 106, pitch: 62, near: 0.36, at: [2, 56] },
   'public-market': { bearing: 122, pitch: 70, near: 0.5, at: [12, 24] },
   'rizal-triangle': { bearing: 58, pitch: 64, near: 0.55, at: [-2, 4] },
   'gordon-college': { bearing: 300, pitch: 60, near: 0.62, at: [-8, 4] },
