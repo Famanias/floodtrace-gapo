@@ -21,7 +21,7 @@ from .grid import Grid, lonlat_to_utm
 # osm: the building whose outline is used. hide: every OpenStreetMap building the model replaces.
 OUTLINED = {
     # Mapped 6 m from the hotel's wall, which leaves no room for the tower's round garden. An aerial photo shows it farther away.
-    "marina-lighthouse": {"osm": 540967257, "angle": 0.0, "move": (-3.67, 4.23)},
+    "marina-lighthouse": {"osm": 540967257, "angle": 0.0, "move": (-4.33, 4.98)},
     "spanish-gate": {"osm": 29252684, "angle": -0.7},
     # The two extra ids are its bell towers.
     "st-joseph-church": {"osm": 103259772, "angle": 43.4, "hide": [103259772, 1420957195, 1420957196]},

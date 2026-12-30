@@ -487,7 +487,7 @@ function marina(m: ModelBuilder, outline: Point[]): void {
 export const MARINA: LandmarkModel = {
   name: 'Subic Bay Marina Lighthouse',
   height: 27,
-  source: `Outline and place: ${OSM}, but 5.6 m farther from the hotel, which fits an aerial photo from the project's owner. 27 m, octagonal: ${DIRECTORY}. Tiers, colors, the balcony over the ground floor, the round windows with a white cross, the red bands, galleries, drum and lantern: photos on ${PHOTO} and the web, with heights measured against the 27 m.`,
+  source: `Outline and place: ${OSM}, but 6.6 m farther from the hotel, which fits an aerial photo from the project's owner. 27 m, octagonal: ${DIRECTORY}. Tiers, colors, the balcony over the ground floor, the round windows with a white cross, the red bands, galleries, drum and lantern: photos on ${PHOTO} and the web, with heights measured against the 27 m.`,
   guessed: 'The sides that no photo shows, the doors and steps, small details, all lamps except the main one, and the whole garden. The photos were taken from far away and trees hide the ground floor.',
   build: marina,
 };

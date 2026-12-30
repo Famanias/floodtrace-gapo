@@ -266,14 +266,17 @@ function drum(m: ModelBuilder): void {
   const { u, v, r } = DRUM;
   const [sides, foot] = [m.detailed ? 40 : 16, ridge(v) - 0.6];
   const top = ridge(v) + DRUM.height;
-  const damp = weathered('#8a745c', top - 0.1, 2.4, foot, 0.5);
+  const damp = weathered('#7d7569', top - 0.1, 1.6, foot, 0.25);
   const black = new THREE.Color('#2b2723');
-  revolve(m, 'concrete', (p) => damp(p).lerp(black, 0.35 + 0.5 * noise(Math.atan2(p[1] - v, p[0] - u) * 9, 15)), [u, v, 0], UP, [[r, foot], [r, foot + 0.9], [r, top - 0.5], [r, top - 0.12]], sides);
-  revolve(m, 'concrete', ([a, b]) => new THREE.Color('#a08a6d').lerp(black, 0.4 * noise2(a, b, 16)), [u, v, 0], UP, [[r, top - 0.12], [r + 0.06, top - 0.1], [r + 0.06, top - 0.02], [r, top]], sides);
+  revolve(m, 'concrete', (p) => {
+    const round = Math.atan2(p[1] - v, p[0] - u);
+    return damp(p).lerp(black, 0.08 + 0.55 * noise2(round * 5, p[2] * 1.4, 15));
+  }, [u, v, 0], UP, [[r, foot], [r, foot + 0.7], [r, foot + 1.1], [r, top - 0.65], [r, top - 0.35], [r, top - 0.12]], sides);
+  revolve(m, 'concrete', ([a, b]) => new THREE.Color('#958a79').lerp(black, 0.4 * noise2(a, b, 16)), [u, v, 0], UP, [[r, top - 0.12], [r + 0.06, top - 0.1], [r + 0.06, top - 0.02], [r, top]], sides);
   sheet(m, 'concrete', m.detailed ? 40 : 14, 3, (s, t) => {
     const angle = s * Math.PI * 2;
     return [u + Math.cos(angle) * r * (1 - t), v + Math.sin(angle) * r * (1 - t), top];
-  }, ([a, b]) => new THREE.Color('#9b866a').lerp(black, 0.15 + 0.5 * noise2(a * 0.9, b * 0.9, 16)), true);
+  }, ([a, b]) => new THREE.Color('#968a78').lerp(black, 0.15 + 0.5 * noise2(a * 0.9, b * 0.9, 16)), true);
 }
 
 /** Fence of steel pipe across the walkway, with barbed wire on slanted arms and an open gate. */
