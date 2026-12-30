@@ -129,10 +129,51 @@ export function toRoadLines(features: RoadFeature[]): RoadLine[] {
   return lines;
 }
 
+/** Quays that a landmark model draws, as boxes in scene metres [x from, x to, z from, z to]. The map has a plain road there. */
+export const QUAYS: ReadonlyArray<readonly [x0: number, x1: number, z0: number, z1: number]> = [
+  // The port at the end of the road past the marina lighthouse.
+  [-1650, -1580, 1953, 2015],
+];
+
+/** Whether a point lies on a quay or on the way onto one, which stays free of vehicles. */
+export const nearQuay = (x: number, z: number, reach = 22): boolean =>
+  QUAYS.some(([x0, x1, z0, z1]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) < reach);
+
+/** End every road at the edge of the quays it runs onto, and leave out what lies on them. */
+export function endAtQuays(lines: RoadLine[], quays = QUAYS): RoadLine[] {
+  const on = ([x, z]: readonly [number, number]) => quays.find(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+  return lines.flatMap((line) => {
+    const from = line.points.findIndex((point) => !on(point));
+    if (from < 0) return [];
+    const beyond = line.points.findIndex((point, i) => i > from && on(point));
+    if (from === 0 && beyond < 0) return [line];
+    if (from > 0 && on(line.points.at(-1)!)) {
+      // Both ends lie on a quay: treat the two halves on their own.
+      const part = (start: number, end?: number): RoadLine => ({ ...line, points: line.points.slice(start, end), halfWidths: line.halfWidths?.slice(start, end), bridges: undefined });
+      return endAtQuays([part(0, from + 1), part(from)], quays);
+    }
+    if (from > 0) {
+      // Turn the road round, so that it always runs onto the quay.
+      const turned: RoadLine = { ...line, points: [...line.points].reverse() };
+      if (line.halfWidths) turned.halfWidths = [...line.halfWidths].reverse();
+      if (line.bridges) turned.bridges = line.bridges.map(([a, b]) => [line.points.length - 1 - b, line.points.length - 1 - a]);
+      return endAtQuays([turned], quays);
+    }
+    const [[ax, az], [bx, bz]] = [line.points[beyond - 1], line.points[beyond]];
+    const [x0, x1, z0, z1] = on([bx, bz])!;
+    const share = (a: number, b: number, low: number, high: number) => (a < low ? (low - a) / (b - a) : a > high ? (a - high) / (a - b) : 0);
+    const t = Math.max(share(ax, bx, x0, x1), share(az, bz, z0, z1));
+    const cut: RoadLine = { ...line, points: [...line.points.slice(0, beyond), [ax + (bx - ax) * t, az + (bz - az) * t]] };
+    if (line.halfWidths) cut.halfWidths = line.halfWidths.slice(0, beyond + 1);
+    if (line.bridges) cut.bridges = line.bridges.filter(([, end]) => end < beyond);
+    return t > 0 || beyond > 1 ? [cut] : [];
+  });
+}
+
 export async function loadRoadLines(): Promise<RoadLine[]> {
   const response = await fetchData('osm/roads.geojson');
   if (!response.ok) throw new Error(`roads GeoJSON ${response.status}`);
-  const lines = toRoadLines(validateRoadGeoJson(await response.json()));
+  const lines = endAtQuays(toRoadLines(validateRoadGeoJson(await response.json())));
   if (lines.length === 0) throw new Error('roads GeoJSON contains no drawable segments');
   return lines;
 }
