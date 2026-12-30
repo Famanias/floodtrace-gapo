@@ -6,56 +6,74 @@ The 3D demo plays floods that were calculated ahead of time by `bun run simulate
 
 ## From rain to street water
 
-1. **Rain.** `pipeline/storms.toml` lists six storms with their recorded rain totals. ERA5 weather model data gives the hour-by-hour pattern, which the pipeline scales so that each recorded period adds up to its total.
-2. **Hills.** Rain on the hills becomes runoff with the SCS curve-number method, `R = (P − Ia)² / (P − Ia + S)` with `S = 25400 / CN − 254`. Two storage tanks in a row delay it, and larger rivers respond more slowly. Storms in the monsoon start on wet ground.
+1. **Rain.** `pipeline/storms.toml` lists six storms with their recorded rain totals. ERA5 weather model data gives the hour-by-hour pattern, which the pipeline scales so that each recorded period adds up to its total. `era5_late_hours` moves that pattern earlier where the bridges show that the rain came sooner.
+2. **Hills.** Rain on the hills becomes runoff with the SCS curve-number method, `R = (P − Ia)² / (P − Ia + S)` with `S = 25400 / CN − 254`. Just under half of it passes two storage tanks in a row and reaches the rivers within hours, sooner in small rivers than in large ones. The rest seeps out of a third, much larger tank over days. Storms in the monsoon start on wet ground, and most runs begin with a day or more of earlier rain that is not shown.
 3. **City.** Below 25 m, water moves between 30 m squares every few seconds. The method is the local inertial form of the shallow water equations (Bates and others, 2010), with rivers narrower than a square handled as channels inside it (Neal and others, 2012). The code is in `src/hydrology/overland.ts` and `src/hydrology/cityFlood.ts`.
 4. **Drains and sea.** Street drains remove up to 15 mm an hour. The canal between the city and the Freeport is open to the bay. The tide, calculated from its known cycles, sets the water level at the coast and holds the rivers back when it is high.
 
 Satellite heights leave closed pits on the hillsides that would hold ponds which do not exist. Pits with a rim above 6 m and no built-up land in them are filled to that rim before a run. Every low cell has a path to a river or the sea through the sides of its cells, and ground that drains off the edge of the map is left out. A run stops with an error if it holds more than 15 m of water on land.
 
-Each run checks that no water is created or lost. The river part of the calculation is tested against Manning's formula for steady flow, and halving the time step changes the September 2013 peak by 2 buildings out of about 7,500.
+Each run checks that no water is created or lost. The river part of the calculation is tested against Manning's formula for steady flow, and halving the time step leaves the September 2013 peak at the same 4,362 buildings.
 
 | Setting | Value | Where it comes from |
 |---|---:|---|
 | Dry-weather flow | 0.022 m³/s per km² | Assumed: 2 m³/s for the whole Kalaklan basin |
-| Wet-season flow at the start | 0.1 m³/s per km² | Assumed |
-| Response time of the Kalaklan basin | 3 h, less for smaller rivers | Assumed |
+| Wet-season flow between rains | 0.3 m³/s per km² | Fitted to August 2026 |
+| Response time of the Kalaklan basin | 2 h, less for smaller rivers | Fitted to August 2026 |
+| Runoff that seeps out slowly | 55 %, over about 48 h | Fitted to August 2026 |
 | River depth at the city | 3 m | DPWH dredged the Kalaklan to about this depth |
-| River width | 3.7 × √(basin area in km²) m, wider where land cover shows open water | Estimated |
-| Roughness | 0.07 on land, 0.035 in rivers | Usual textbook values |
+| River width | 36 × (basin area in km² ÷ 70)^0.6 m, wider where land cover shows open water | The mapped Santa Rita is 36 m wide (middle value), and the city's desilting plan implies 14 m for the Mabayuan |
+| River slope | Averaged over about 1 km | Shorter averages follow rooftops in the satellite heights |
+| Roughness | 0.07 on land, 0.03 in rivers | Usual textbook values, the river one for dug and partly walled channels |
 | Street drains | 15 mm an hour | Assumed |
 
-River depth and wet-season flow were settled after a first comparison with the August 2026 bridge readings, so those two storms are not an independent test. Typhoon Pedring is.
+The fitted settings were chosen with the readings of 28 and 29 August 2026. The rain of 17 August is an estimate that also suits that day's readings, so neither storm is an independent test. The model still has to prove itself on the next flood with recorded rain.
+
+All six storms run through the rivers as they are now. The Kalaklan was dredged in 2021 and walls were added from 2022 to 2025, so the floods of 2011 and 2013 come out smaller here than they were.
 
 ## Comparison with what was reported
 
 ### Bridge levels
 
-The city reads its rivers on a scale where 4.0 m means the river is spilling. News reports quote some of those readings.
+The city reads its rivers on a scale where 4.0 m means the river is spilling. The readings come from the Olongapo disaster office (DRRMO), directly or through news reports.
 
 | Time | Bridge | Reported | Model | Difference |
 |---|---|---:|---:|---:|
-| 17 Aug 2026, 05:30 | Del Rosario | 1.8 m | 1.7 m | −0.1 |
-| | Sta. Rita | 1.7 m | 1.3 m | −0.4 |
-| | Kalaklan | 2.3 m | 1.3 m | −1.0 |
-| 17 Aug 2026, 13:00 | Del Rosario | 3.2 m | 3.0 m | −0.2 |
-| | Sta. Rita | 3.0 m | 2.3 m | −0.7 |
-| | Kalaklan | 3.1 m | 2.3 m | −0.8 |
-| 17 Aug 2026, 17:00 | Del Rosario | 4.0 m | 4.7 m | +0.7 |
-| | Sta. Rita | 4.0 m | 3.9 m | −0.1 |
-| | Kalaklan | 4.0 m | 3.5 m | −0.5 |
-| 28 Aug 2026, 09:30 | Del Rosario | 2.9 m | 2.7 m | −0.2 |
-| | Sta. Rita | 3.2 m | 2.1 m | −1.1 |
-| | Kalaklan | 2.7 m | 2.0 m | −0.7 |
-| 28 Aug 2026, 18:30 | Del Rosario | 4.0 m | 4.7 m | +0.7 |
-| | Sta. Rita | 4.0 m | 3.9 m | −0.1 |
-| | Kalaklan | 3.3 m | 3.6 m | +0.3 |
+| 17 Aug 2026, 05:30 | Del Rosario | 1.8 m | 2.2 m | +0.4 |
+|  | Sta. Rita | 1.7 m | 1.9 m | +0.2 |
+|  | Kalaklan | 2.3 m | 1.8 m | −0.5 |
+| 17 Aug 2026, 13:00 | Del Rosario | 3.2 m | 2.9 m | −0.3 |
+|  | Sta. Rita | 3.0 m | 2.6 m | −0.4 |
+|  | Kalaklan | 3.1 m | 2.5 m | −0.6 |
+| 17 Aug 2026, 16:45 | Del Rosario | 4.0 m | 4.2 m | +0.2 |
+|  | Sta. Rita | 4.0 m | 3.8 m | −0.2 |
+|  | Kalaklan | 4.0 m | 3.5 m | −0.5 |
+| 28 Aug 2026, 09:40 | Del Rosario | 2.9 m | 2.7 m | −0.2 |
+|  | Sta. Rita | 3.2 m | 2.3 m | −0.9 |
+|  | Kalaklan | 2.7 m | 2.2 m | −0.5 |
+| 28 Aug 2026, 13:20 | Del Rosario | 3.2 m | 3.7 m | +0.5 |
+|  | Sta. Rita | 3.5 m | 3.2 m | −0.3 |
+|  | Kalaklan | 2.7 m | 3.0 m | +0.3 |
+| 28 Aug 2026, 16:35 | Del Rosario | 3.1 m | 3.7 m | +0.6 |
+|  | Sta. Rita | 3.3 m | 3.3 m | 0.0 |
+|  | Kalaklan | 2.9 m | 3.0 m | +0.1 |
+| 28 Aug 2026, 18:30 | Del Rosario | 4.0 m | 4.2 m | +0.2 |
+|  | Sta. Rita | 4.0 m | 3.8 m | −0.2 |
+|  | Kalaklan | 3.3 m | 3.5 m | +0.2 |
+| 29 Aug 2026, 01:00 | Del Rosario | 3.0 m | 4.2 m | +1.2 |
+|  | Sta. Rita | 3.2 m | 3.7 m | +0.5 |
+|  | Kalaklan | 2.8 m | 3.5 m | +0.7 |
+| 29 Aug 2026, 06:00 | Del Rosario | 3.2 m | 3.5 m | +0.3 |
+|  | Sta. Rita | 3.5 m | 3.2 m | −0.3 |
+|  | Kalaklan | 2.9 m | 3.0 m | +0.1 |
 
-The model has the right order of events and is close when the rivers spill. It runs low at Sta. Rita and Kalaklan while they are still rising.
+On 28 and 29 August the model is 0.40 m off on average, and 13 of 18 readings are within 0.5 m. Before the rivers were corrected it was 1.04 m off, with 5 of 18 within 0.5 m, and it kept all three rivers above spilling level through the night. On 17 August it is 0.38 m off on average.
+
+The largest error left is at 01:00 on 29 August, when the model is 0.5 to 1.2 m too high. The rivers had already fallen, but the estimated hourly rain has not eased yet. Hourly rain from the city's Kalaklan station would show whether the rain or the rivers are at fault. `src/hydrology/august2026.integration.test.ts` fails if a change makes these comparisons worse.
 
 ### Which barangays flood
 
-- **Santa Rita has by far the most buildings in water in every storm**, in line with the reports. In the larger storms 57 to 65 % of its mapped buildings stand in at least 30 cm of water.
+- **Santa Rita has by far the most buildings in water in every storm**, in line with the reports. In September 2013 42 % of its mapped buildings stand in at least 30 cm of water, and on 28 August 2026 20 %.
 - **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 14 and leaves New Cabalan dry apart from 4 buildings. It misses Asinan and Pag-asa.
 - **Typhoon Pedring, September 2011.** This storm was not used to choose any setting. The city plan names seven flooded barangays: Banicain, East Bajac-bajac, New Kalalake, Kalaklan, Mabayuan, New Ilalim and Santa Rita. The model reaches five of them clearly, with only 36 buildings in water in Kalaklan and 3 in Banicain. It also floods places the plan does not name, above all West Bajac-bajac, Old Cabalan and East Tapinac.
 

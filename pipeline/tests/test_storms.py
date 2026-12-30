@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from floodtrace_pipeline.storms import PHT, fit_totals, sharpen, tide_at
+from floodtrace_pipeline.storms import PHT, fit_totals, sharpen, storm_event, tide_at
 
 
 def test_sharpen_keeps_the_total_and_raises_the_peak():
@@ -37,3 +37,16 @@ def test_tide_repeats_with_its_constituent():
     noon = datetime(2024, 7, 24, 8, tzinfo=PHT)
     assert tide_at(constants, noon) == pytest.approx(0.5)
     assert tide_at(constants, noon + timedelta(hours=6)) == pytest.approx(-0.5)
+
+
+def test_era5_rain_that_came_late_is_moved_earlier():
+    hours = {f"2026-08-27T{h:02d}": [9.0 if h == 10 else 1.0, 0, 0, 25, 25] for h in range(16)}
+    storm = {"id": "x", "name": "x", "start": "2026-08-27T08:00", "hours": 12, "sources": [],
+             "totals": [{"from": "2026-08-27T08:00", "to": "2026-08-27T20:00", "mm": 40}]}
+    constants = {"epoch": "2000-01-01T00:00:00Z", "constituents": []}
+    era5 = {"hoursUtc": hours, "retrieved": "2026-12-29"}
+    rain = lambda late: storm_event({**storm, "era5_late_hours": late}, era5, constants, 1.0)["weather"]["rainfallMm"]
+    # The hour that ends at 10:00 UTC starts at 17:00 in Olongapo, nine hours into the storm.
+    assert rain(0).index(max(rain(0))) == 9
+    assert rain(2).index(max(rain(2))) == 7
+    assert sum(rain(2)) == pytest.approx(40, abs=0.05)

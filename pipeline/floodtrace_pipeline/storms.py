@@ -58,7 +58,9 @@ def storm_event(storm: Mapping, era5: Mapping, constants: Mapping, power: float)
     first = min([_local(storm["start"]), *(_local(w["from"]) for w in windows)])
     last = max([_local(storm["start"]) + timedelta(hours=storm["hours"]), *(_local(w["to"]) for w in windows)])
     times = [time for time in starts if first <= time < last]
-    raw = [hourly[time + timedelta(hours=1)][0] for time in times]
+    # Where the bridges show that the real rain came sooner than in ERA5, its pattern is read that many hours later.
+    late = timedelta(hours=1 + storm.get("era5_late_hours", 0))
+    raw = [hourly[time + late][0] for time in times]
     if "hourly" in storm:
         if len(storm["hourly"]) != storm["hours"]:
             raise ValueError(f"{storm['id']} needs one rain value for each hour")
