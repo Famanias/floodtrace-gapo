@@ -49,6 +49,9 @@ def build_labels(basins, waterways: gpd.GeoDataFrame, barangays: gpd.GeoDataFram
                 elevation = float(elevation)
             except (TypeError, ValueError):
                 elevation = None
+            # A missing height reads as NaN, which browsers reject in JSON.
+            if elevation is not None and not math.isfinite(elevation):
+                elevation = None
             labels.append({"kind": "peak", "name": name, "lngLat": _lnglat(point), "elevation": elevation, "priority": 2})
         elif kind in {"suburb", "quarter", "neighbourhood", "village"} and name.casefold() not in barangay_names:
             labels.append({"kind": "place", "name": name, "lngLat": _lnglat(point), "elevation": None, "priority": 1})
@@ -78,7 +81,7 @@ def overlays(cfg: dict | None = None) -> None:
     labels = build_labels(basins, waterways, barangays, places)
     overlay_dir = public / "overlays"
     overlay_dir.mkdir(parents=True, exist_ok=True)
-    (overlay_dir / "labels.json").write_text(json.dumps(labels, indent=2) + "\n", encoding="utf-8")
+    (overlay_dir / "labels.json").write_text(json.dumps(labels, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
     features = []
     for zone, mask in hazard_masks(hand, basin).items():
