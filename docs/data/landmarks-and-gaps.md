@@ -69,7 +69,7 @@ Footprints, roads and rivers were drawn by different people from different pictu
 
 Large buildings on steep ground are not changed in the data. The app draws them in steps down the hill (`src/city/buildingTerraces.ts`), because the ground heights are too coarse to show the real terraces.
 
-Some 37 houses, most of them along the Santa Rita River, lie more than 1 m lower than the river's drawn low water. The 30 m elevation model has the valley floor up to a cell beside the mapped river. Correct this before the flood calculation is tied to the 3D water.
+Some 37 houses used to lie more than 1 m below the low water of a stream beside them, because the 30 m elevation model puts dips in narrow valley floors. The `ground` stage now keeps every stream below its lower bank and fills the dips that are left, by at most 2.5 m. Hillsides stay as measured. Six halls on posts over the old base's canal are the only buildings still below the water beside them, and a test checks that.
 
 The corrected positions are estimates, not a survey. `pipeline/reports/placement.json` lists every building that was changed, kept on purpose or left in conflict. The mapped files are not changed: the corrections are in `pipeline/work/osm/placement.gpkg`.
 

@@ -397,8 +397,13 @@ export function simulateCity(model: CityModel, storm: CityStorm, onFrame: (frame
   const setInflow = (tick: number) => {
     inflow.fill(0);
     for (const { flow, hills: members } of hydrographs.values()) {
-      const perKm2 = baseflow + (tick < 0 ? 0 : flow[tick] / 3.6);
-      for (const hill of members) inflow[hill.cell] += perKm2 * hill.areaKm2;
+      const storm = tick < 0 ? 0 : flow[tick] / 3.6;
+      for (const hill of members) {
+        // Between rains a hillside's water keeps to its stream. Poured on the 30 m ground, it would pond in the streets.
+        const stream = drainsTo[hill.cell] >= 0 ? domain.channelCell[drainsTo[hill.cell]] : hill.cell;
+        inflow[stream] += baseflow * hill.areaKm2;
+        inflow[hill.cell] += storm * hill.areaKm2;
+      }
     }
   };
   const rainOnStreets = (hour: number) => {

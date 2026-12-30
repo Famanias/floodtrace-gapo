@@ -32,6 +32,12 @@ const WIDTH_SMOOTHING_PASSES = 40;
  * with less averaging they put a flat step in the bed at Del Rosario Bridge that held the water there far too high.
  */
 const PROFILE_SMOOTHING_PASSES = 800;
+/** Small streams are steep and curved, so that much averaging would lift their beds above the valley floor. */
+const SMALL_PROFILE_SMOOTHING_PASSES = 40;
+/** The longer averaging fades in from this upstream area to twice as much. */
+const LARGE_RIVER_KM2 = 20;
+/** How far above the ground beside it the overall slope of a small stream may run. */
+const PROFILE_ABOVE_GROUND_M = 0.5;
 /** How far a single stretch of bank may sit below or above the river's overall slope. */
 const BANK_DIP_M = 1;
 const BANK_RISE_M = 1.5;
@@ -175,7 +181,23 @@ export function buildRiverNetwork(raster: HydroRaster, heights: Float32Array, la
     }
     return current;
   };
-  const profile = smoothAlong(lowest.map((level, node) => (level + highest[node]) / 2), PROFILE_SMOOTHING_PASSES);
+  const between = lowest.map((level, node) => (level + highest[node]) / 2);
+  const longAverage = smoothAlong(between, PROFILE_SMOOTHING_PASSES);
+  const profile = smoothAlong(between, SMALL_PROFILE_SMOOTHING_PASSES);
+  /** Upstream to downstream, so that the river never climbs. */
+  const keepFalling = (limit: (node: number) => number) => {
+    for (let node = 0; node < nodes; node += 1) {
+      profile[node] = Math.min(profile[node], limit(node));
+      const down = nodeDown[node];
+      if (down >= 0) profile[down] = Math.min(profile[down], profile[node]);
+    }
+  };
+  keepFalling((node) => beside[node] + PROFILE_ABOVE_GROUND_M);
+  for (let node = 0; node < nodes; node += 1) {
+    const large = Math.min(1, Math.max(0, nodeAreaKm2[node] / LARGE_RIVER_KM2 - 1));
+    profile[node] += (longAverage[node] - profile[node]) * large;
+  }
+  keepFalling(() => Infinity);
   openWater = smoothAlong(openWater, WIDTH_SMOOTHING_PASSES);
   const nodeWidth = openWater.map((open, node) => Math.max(open, channelWidth(nodeAreaKm2[node])));
   const nodeBank = new Float32Array(nodes);

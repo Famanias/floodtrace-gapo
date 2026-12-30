@@ -13,7 +13,7 @@ The 3D demo plays floods that were calculated ahead of time by `bun run simulate
 
 Satellite heights leave closed pits on the hillsides that would hold ponds which do not exist. Pits with a rim above 6 m and no built-up land in them are filled to that rim before a run. Every low cell has a path to a river or the sea through the sides of its cells, and ground that drains off the edge of the map is left out. A run stops with an error if it holds more than 15 m of water on land.
 
-Each run checks that no water is created or lost. The river part of the calculation is tested against Manning's formula for steady flow, and halving the time step leaves the September 2013 peak at the same 4,362 buildings.
+Each run checks that no water is created or lost. The river part of the calculation is tested against Manning's formula for steady flow, and halving the time step left the September 2013 peak unchanged.
 
 | Setting | Value | Where it comes from |
 |---|---:|---|
@@ -23,7 +23,7 @@ Each run checks that no water is created or lost. The river part of the calculat
 | Runoff that seeps out slowly | 55 %, over about 48 h | Fitted to August 2026 |
 | River depth at the city | 3 m | DPWH dredged the Kalaklan to about this depth |
 | River width | 36 × (basin area in km² ÷ 70)^0.6 m, wider where land cover shows open water | The mapped Santa Rita is 36 m wide (middle value), and the city's desilting plan implies 14 m for the Mabayuan |
-| River slope | Averaged over about 1 km | Shorter averages follow rooftops in the satellite heights |
+| River slope | Averaged over about 1 km on rivers that drain 40 km² or more, and less on small streams, which also stay at most 0.5 m above the slope of the ground beside them | Shorter averages follow rooftops in the satellite heights |
 | Roughness | 0.07 on land, 0.03 in rivers | Usual textbook values, the river one for dug and partly walled channels |
 | Street drains | 15 mm an hour | Assumed |
 
@@ -52,12 +52,12 @@ The city reads its rivers on a scale where 4.0 m means the river is spilling. Th
 |  | Sta. Rita | 3.2 m | 2.3 m | −0.9 |
 |  | Kalaklan | 2.7 m | 2.2 m | −0.5 |
 | 28 Aug 2026, 13:20 | Del Rosario | 3.2 m | 3.7 m | +0.5 |
-|  | Sta. Rita | 3.5 m | 3.2 m | −0.3 |
+|  | Sta. Rita | 3.5 m | 3.3 m | −0.2 |
 |  | Kalaklan | 2.7 m | 3.0 m | +0.3 |
 | 28 Aug 2026, 16:35 | Del Rosario | 3.1 m | 3.7 m | +0.6 |
 |  | Sta. Rita | 3.3 m | 3.3 m | 0.0 |
-|  | Kalaklan | 2.9 m | 3.0 m | +0.1 |
-| 28 Aug 2026, 18:30 | Del Rosario | 4.0 m | 4.2 m | +0.2 |
+|  | Kalaklan | 2.9 m | 3.1 m | +0.2 |
+| 28 Aug 2026, 18:30 | Del Rosario | 4.0 m | 4.3 m | +0.3 |
 |  | Sta. Rita | 4.0 m | 3.8 m | −0.2 |
 |  | Kalaklan | 3.3 m | 3.5 m | +0.2 |
 | 29 Aug 2026, 01:00 | Del Rosario | 3.0 m | 4.2 m | +1.2 |
@@ -71,11 +71,15 @@ On 28 and 29 August the model is 0.40 m off on average, and 13 of 18 readings ar
 
 The largest error left is at 01:00 on 29 August, when the model is 0.5 to 1.2 m too high. The rivers had already fallen, but the estimated hourly rain has not eased yet. Hourly rain from the city's Kalaklan station would show whether the rain or the rivers are at fault. `src/hydrology/august2026.integration.test.ts` fails if a change makes these comparisons worse.
 
+### With no rain
+
+A run without rain in the wet season is part of the tests. The Mabayuan then runs 0.3 m deep in a bed of 1.9 m, and 3 buildings stand in at least 30 cm of water. Between rains, water from the hillsides goes straight into the streams. Poured onto the 30 m ground, it used to pond around 112 buildings.
+
 ### Which barangays flood
 
-- **Santa Rita has by far the most buildings in water in every storm**, in line with the reports. In September 2013 42 % of its mapped buildings stand in at least 30 cm of water, and on 28 August 2026 20 %.
-- **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 14 and leaves New Cabalan dry apart from 4 buildings. It misses Asinan and Pag-asa.
-- **Typhoon Pedring, September 2011.** This storm was not used to choose any setting. The city plan names seven flooded barangays: Banicain, East Bajac-bajac, New Kalalake, Kalaklan, Mabayuan, New Ilalim and Santa Rita. The model reaches five of them clearly, with only 36 buildings in water in Kalaklan and 3 in Banicain. It also floods places the plan does not name, above all West Bajac-bajac, Old Cabalan and East Tapinac.
+- **Santa Rita has by far the most buildings in water in every storm**, in line with the reports. In September 2013 39 % of its mapped buildings stand in at least 30 cm of water. On 28 August 2026 it is 19 %, and 38 % stand in at least 10 cm. People there describe most of the barangay as flooded, so the model may now be too dry in its streets even though the river levels fit.
+- **September 2013.** Reports say 16 of 17 barangays flooded, all except New Cabalan. The model floods 13 of them clearly and leaves New Cabalan dry apart from 2 buildings. It misses Asinan and Pag-asa, and has only 3 buildings in water in Banicain.
+- **Typhoon Pedring, September 2011.** This storm was not used to choose any setting. The city plan names seven flooded barangays: Banicain, East Bajac-bajac, New Kalalake, Kalaklan, Mabayuan, New Ilalim and Santa Rita. The model reaches three of them clearly. It has only 22 buildings in water in Kalaklan, 17 in Mabayuan, 5 in New Ilalim and 3 in Banicain, partly because it runs the storm through today's deeper rivers. It also floods places the plan does not name, above all East Tapinac and Old Cabalan.
 
 ### How deep it gets
 
@@ -83,9 +87,9 @@ Depths are at mapped buildings that stand in at least 30 cm of water, at their d
 
 | Storm | Place | Reported | Model |
 |---|---|---|---|
-| September 2013 | Santa Rita | More than 10 feet (3 m) in places | Half above 1.1 m, deepest 4.5 m |
-| September 2013 | Public market, East Bajac-bajac | More than 5 feet (1.5 m) | Deepest 1.2 m in the barangay |
-| 28 August 2026 | Santa Rita | Waist-deep, and neck-deep in one home | Half above 0.7 m, deepest 4.0 m |
+| September 2013 | Santa Rita | More than 10 feet (3 m) in places | Half above 0.6 m, deepest 3.6 m |
+| September 2013 | Public market, East Bajac-bajac | More than 5 feet (1.5 m) | Deepest 1.1 m in the barangay |
+| 28 August 2026 | Santa Rita | Waist-deep, and neck-deep in one home | Half above 0.5 m, deepest 3.1 m |
 
 ## Known gaps
 
