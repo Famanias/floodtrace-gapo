@@ -31,6 +31,7 @@ OUTLINED = {
     "harbor-point-west": {"osm": 540975625, "angle": -0.5},
     "harbor-point-east": {"osm": 540975627, "angle": -1.9},
     "convention-center": {"osm": 148064870, "angle": -4.2},
+    "marina-hotel": {"osm": 245141608, "angle": 49.0},
 }
 # Garden and forecourt that a model draws around itself, as (u0, u1, v0, v1) in its own frame. City trees stay out of it.
 GROUNDS = {
@@ -48,7 +49,7 @@ GROUNDS = {
     "convention-center": (-81, 97, -58, 53),
     "hellships-memorial": (-27, 32, -7, 21),
     "inang-laya": (-32, 31, -7, 21),
-    "marikit-park-jet": (-17, 17, -12, 12),
+    "marina-hotel": (-68, 34, -41, 19),
 }
 # Landmarks that are not mapped as buildings.
 POINTS = {
@@ -59,8 +60,45 @@ POINTS = {
     # Both from the Historical Marker Database, https://www.hmdb.org. u runs along the shore, v towards the sea.
     "hellships-memorial": {"lonlat": (120 + 16.852 / 60, 14 + 49.005 / 60), "angle": 148.0},
     "inang-laya": {"lonlat": (120 + 16.822 / 60, 14 + 49.022 / 60), "angle": 148.0},
-    # Atlas Obscura gives 14.837418, 120.283181, on the road edge. This is the middle of the park next to it.
-    "marikit-park-jet": {"lonlat": (120.283047, 14.837463), "angle": 43.0},
+}
+# Parks, a campus, a pier and a market whose edge is drawn by hand between the mapped streets, in scene metres.
+DRAWN = {
+    # Atlas Obscura gives 14.837418, 120.283181, on the road edge. It stands in the park next to it, with its nose along Old Hospital Road.
+    "marikit-park-jet": {
+        "x": -378.55, "z": 120.35, "angle": 132.6, "grounds": (-17, 17, -12, 12),
+        "outline": [],
+        "hide": [],
+    },
+    # The oval, the college and the schools around it.
+    "gordon-college": {
+        "x": -414, "z": 649, "angle": -2.6, "grounds": (-71, 76, -121, 107),
+        "outline": [[-46, -38], [-46, -58], [-30, -70], [-6, -78], [5, -109.6], [39.5, -120.7], [45.2, -103.2], [30, -72], [46, -34], [60, -27], [60, 91], [-2, 101], [-56, 102], [-60, 89], [-60, -38]],
+        "hide": [245576363, 245603184, 245603237, 245744776, 245744876, 114749408],
+    },
+    # The old pier at the end of the marina road.
+    "marina-port": {
+        "x": -1622, "z": 1965, "angle": 0.0, "grounds": (-22, 42, -56, 16),
+        "outline": [[-6, 12], [-6, -4], [36, -54], [42, -49], [16, -10], [40, 36], [34, 36]],
+        "hide": [],
+    },
+    # Between Old Hospital Road, Rizal Avenue and the river.
+    "marikit-park": {
+        "x": -340, "z": 180, "angle": 42.6, "grounds": (-21, 50.5, -63, 106),
+        "outline": [[-20.4, -44], [1, -45.6], [13, -51], [36, -63], [50, -56], [50.5, 0], [50, 60], [46.5, 90], [28, 97.5], [8, 106], [-21, 106]],
+        "hide": [198254755, 1169210376, 1169210377, 1169210378, 1169211307],
+    },
+    # The block between 20th and East 21st Street. No building is mapped there.
+    "public-market": {
+        "x": 20, "z": -205, "angle": 43, "grounds": (-50.4, 66.6, -39, 44.5),
+        "outline": [[-48.5, -36.5], [65, -36.5], [65, 29.5], [-48.5, 29.5]],
+        "hide": [],
+    },
+    # Between Rizal Avenue, Arthur Street and West 22nd Place.
+    "rizal-triangle": {
+        "x": 60, "z": -335, "angle": 43, "grounds": (-36, 53, -13, 8),
+        "outline": [[-46, -12.4], [55.4, -13.2], [53.6, 42], [52.6, 58.4], [44.4, 55.2], [14.8, 40.3], [-2.2, 31.4], [-23.8, 16], [-36.5, 8], [-46.6, 2.2], [-49, -4]],
+        "hide": [103258548, 3000020023],
+    },
 }
 
 
@@ -105,6 +143,8 @@ def landmarks(cfg: dict | None = None) -> None:
         sites.append(outline_site(name, shapes[site["osm"]], site["angle"], hide, grid))
     for site in sites:
         site["grounds"] = list(GROUNDS[site["id"]])
+    sites += [{"id": name, "x": site["x"], "z": site["z"], "angleDeg": site["angle"], "outline": site["outline"],
+               "replacesOsmIds": site["hide"], "grounds": list(site["grounds"])} for name, site in DRAWN.items()]
     out = public / "landmarks.json"
     out.write_text("[\n" + ",\n".join("  " + json.dumps(site) for site in sites) + "\n]\n", encoding="utf-8")
     print(f"landmarks: {len(sites)} sites")
