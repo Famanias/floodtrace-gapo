@@ -87,6 +87,8 @@ const TICK_S = 0.05;
 /** Drivers let those in the roundabout go first, for this long at most, and the ones farther off for less. */
 const YIELD_S = 25;
 const YIELD_FAR_S = 8;
+/** After this long without room in the lane they want, nobody else may take it. */
+const CLAIM_S = 12;
 /** Drivers keep to groups of streets with at least this many metres of lanes when water cuts the city up. */
 const ROUND_TRIP_M = 800;
 /** Drivers who cannot get on try another way after this long, and then every few seconds. */
@@ -570,12 +572,19 @@ export class TrafficSimulation {
       if (waiting.length > 1) waiting.sort((a, b) => urgency(b) - urgency(a));
       const passes = this.passing.get(node) ?? [];
       const firstInLine: number[] = [];
+      const claimed: number[] = [];
       for (const vehicle of waiting) {
         const turn = paths[vehicle.next] as Turn;
-        if (!this.room(vehicle, turn.to) || this.mustYield(vehicle, turn)) continue;
+        // Whoever has waited long for room keeps smaller vehicles from taking it first.
+        if (claimed.includes(turn.to) && !lanes[turn.from].ring) continue;
+        if (!this.room(vehicle, turn.to)) {
+          if (vehicle.waited > CLAIM_S) claimed.push(turn.to);
+          continue;
+        }
+        if (this.mustYield(vehicle, turn)) continue;
         const crosses = (id: number) => turn.conflicts.has(id);
         const squeezes = vehicle.waited > SQUEEZE_S;
-        if (!squeezes && (passes.some((pass) => crosses(pass.turn)) || firstInLine.some(crosses))) {
+        if (!squeezes && (passes.some((pass) => pass.vehicle !== vehicle && crosses(pass.turn)) || firstInLine.some(crosses))) {
           firstInLine.push(turn.id);
           continue;
         }
