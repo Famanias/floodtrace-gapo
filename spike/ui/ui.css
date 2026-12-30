@@ -1,0 +1,188 @@
+/* The controls over the 3D view: the bar along the bottom, its sheets, the storm note and the settings. */
+
+:root {
+  --ui-ink: #f5f2eb;
+  --ui-soft: #c3c7cd;
+  --ui-line: rgba(245, 242, 235, 0.18);
+  --ui-accent: #3987e5;
+  --ui-edge: 12px;
+}
+
+.ui-card {
+  box-sizing: border-box;
+  color: var(--ui-ink);
+  background: rgba(20, 24, 30, 0.96);
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+}
+.ui-icon { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 6px 14px;
+  font: inherit;
+  color: var(--ui-ink);
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ui-button:hover { background: rgba(255, 255, 255, 0.18); }
+.ui-button[aria-pressed='true'] { background: var(--ui-accent); color: #fff; }
+.ui-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ui-heading { margin-bottom: 7px; font-size: 13px; color: var(--ui-soft); }
+.ui-heading strong { color: var(--ui-ink); font-weight: 600; }
+.ui-soft { margin: 0; font-size: 13px; color: var(--ui-soft); }
+#dock :focus-visible, #hud :focus-visible, .hud-open:focus-visible, .storm-note :focus-visible { outline: 2px solid #9ec5f4; outline-offset: 2px; }
+
+#dock {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 2;
+  box-sizing: border-box;
+  max-height: 100dvh;
+  padding: 0 var(--ui-edge) max(var(--ui-edge), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#dock > * { pointer-events: auto; }
+#dock [hidden], .storm-note[hidden] { display: none; }
+.dock-sheet {
+  max-width: 100%;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#sheet-landmarks { width: fit-content; }
+#sheet-storms { width: 1000px; }
+.dock-bar { flex: none; display: flex; gap: 4px; padding: 5px; }
+.dock-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 132px;
+  min-height: 46px;
+  padding: 6px 16px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ui-soft);
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.dock-tab:hover { color: var(--ui-ink); background: rgba(255, 255, 255, 0.09); }
+.dock-tab.current { color: #fff; background: var(--ui-accent); }
+
+.explore { display: grid; grid-template-columns: auto auto; gap: 12px 28px; }
+.explore-hint { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--ui-soft); text-align: center; }
+
+.landmark-list { display: grid; grid-template-columns: repeat(4, minmax(0, 220px)); gap: 6px; }
+.landmark-list > p { grid-column: 1 / -1; }
+.landmark-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 52px;
+  padding: 8px 12px;
+  font: inherit;
+  line-height: 1.3;
+  text-align: left;
+  color: var(--ui-ink);
+  background: rgba(255, 255, 255, 0.07);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.landmark-choice:hover { background: rgba(255, 255, 255, 0.17); }
+.landmark-choice strong { font-weight: 600; }
+.landmark-card { display: flex; align-items: center; justify-content: space-between; gap: 12px 32px; }
+.landmark-title { display: flex; flex-direction: column; min-width: 230px; }
+.landmark-title strong { font-size: 17px; }
+.landmark-step:first-child { padding-left: 8px; }
+.landmark-step:nth-child(2) { flex-direction: row-reverse; padding-right: 8px; }
+
+.storm-note {
+  position: fixed;
+  top: var(--ui-edge);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 150px);
+  padding: 5px 6px 5px 16px;
+}
+.storm-note .ui-button { min-height: 34px; }
+
+.hud-open {
+  position: fixed;
+  top: var(--ui-edge);
+  right: var(--ui-edge);
+  z-index: 2;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  background: rgba(20, 24, 30, 0.9);
+  border-color: var(--ui-line);
+}
+.hud-open:hover { background: #333a44; }
+#hud {
+  position: fixed;
+  top: var(--ui-edge);
+  right: var(--ui-edge);
+  z-index: 3;
+  box-sizing: border-box;
+  width: 330px;
+  max-width: calc(100vw - 2 * var(--ui-edge));
+  max-height: calc(100dvh - 2 * var(--ui-edge));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px 16px;
+  color: var(--ui-ink);
+  background: rgba(20, 24, 30, 0.98);
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+}
+#hud[hidden] { display: none; }
+.hud-head { display: flex; align-items: center; justify-content: space-between; }
+#hud h2 { margin: 0; font-size: 17px; }
+#hud h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 400; color: var(--ui-soft); }
+#hud-time { color: var(--ui-ink); }
+.hud-close { width: 38px; padding: 0; }
+.hud-toggles label { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+.hud-toggles input { width: 17px; height: 17px; margin: 0; accent-color: var(--ui-accent); }
+.hud-toggles label:has(:disabled) { opacity: 0.5; cursor: default; }
+#time-slider { display: block; width: 100%; height: 28px; margin: 0; accent-color: var(--ui-accent); cursor: pointer; }
+#hud-technical { margin-top: 14px; font-size: 12px; color: var(--ui-soft); }
+#hud-technical summary { min-height: 28px; font-size: 13px; cursor: pointer; }
+#hud-technical > div { margin-top: 6px; overflow-wrap: anywhere; }
+.layer-status-error { color: #ff7f71; }
+.layer-status-ok { color: #9fd3a6; }
+
+body.capture :is(#dock, #hud, .hud-open, .storm-note) { display: none; }
+
+@media (max-width: 899px) {
+  :root { --ui-edge: 8px; }
+  .dock-sheet, #sheet-landmarks { width: 100%; padding: 12px; }
+  .dock-bar { width: 100%; }
+  .dock-tab { flex: 1; min-width: 0; padding: 6px 4px; gap: 6px; font-size: 14px; }
+  .explore { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .explore .ui-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+  .explore .ui-button { flex: none; }
+  .landmark-list { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); max-height: 46dvh; overflow: auto; }
+  .landmark-card { flex-direction: column; align-items: stretch; }
+  .landmark-card .ui-button { flex: 1 1 auto; }
+  .storm-note { left: var(--ui-edge); right: 62px; transform: none; max-width: none; justify-content: space-between; padding-left: 12px; font-size: 13px; }
+}

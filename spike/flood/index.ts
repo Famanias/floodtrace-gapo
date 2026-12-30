@@ -6,7 +6,7 @@ import type { AtmosphereState } from '../atmosphere';
 import { createFloodLabels } from './labels';
 import { loadFloodCells, loadRun, loadStormChoices, type LoadedRun } from './load';
 import { createFloodPanel } from './panel';
-import { clockAt, peakFrame, valueAt, weatherAt } from './playback';
+import { clockAt, peakFrame, valueAt, weatherAt, type StormWeather } from './playback';
 import { createStormEffects } from './rain';
 import { CLEAR_SKY, type StormSky } from './stormLight';
 import { createFloodWater, type FloodLevels, type FloodWater } from './water';
@@ -35,13 +35,15 @@ export interface FloodViewOptions {
   /** Raised and lowered with the tide while a storm is showing. */
   sea: THREE.Object3D;
   setStorm: (sky: StormSky) => void;
+  /** The storm's wind at the time shown, or undefined in calm weather. */
+  setWind?: (wind: Pick<StormWeather, 'windKph' | 'windFromDeg'> | undefined) => void;
   /** Light the scene for a clock time. */
   setClock: (hours: number, dayOfYear?: number) => void;
   goTo: (view: ViewSpec) => void;
   /** Asks for smooth full-speed drawing while the storm plays. */
   noteActivity: () => void;
-  /** Called when the storm starts showing and when the view returns to calm weather. */
-  onActive?: (active: boolean) => void;
+  /** Called when the storm starts showing, with its name, and when the view returns to calm weather. */
+  onActive?: (active: boolean, storm?: string) => void;
   /** Raindrops in a downpour. Lower it for phones. */
   rainDrops?: number;
   /** Keep the light as it is when a storm starts, for pictures taken at a chosen hour. */
@@ -52,6 +54,10 @@ export interface FloodViewOptions {
 
 export interface FloodView {
   ready: Promise<void>;
+  /** The storm player, for the page to place. */
+  element: HTMLElement;
+  /** Return to calm weather. */
+  end: () => void;
   update: (nowMs: number) => void;
   syncAtmosphere: (state: AtmosphereState, fogEnabled: boolean) => void;
   /** The water that is showing, with a mark that changes whenever the water does. Undefined in calm weather. */
@@ -99,6 +105,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     sea.position.y = calmSeaY + valueAt(run.tideM, frame);
     labels.setFrame(frame);
     lightFor(weather);
+    options.setWind?.(weather);
     if (followClock) {
       const clock = clockAt(run, frame);
       if (!(Math.abs(clock.hours - litHours) < CLOCK_STEP_HOURS)) {
@@ -114,12 +121,13 @@ export function installFlood(options: FloodViewOptions): FloodView {
     effects.object.visible = next;
     labels.element.hidden = !next;
     panel.setActive(next);
-    options.onActive?.(next);
+    options.onActive?.(next, run?.name);
     if (next) {
       if (!followClock && !options.keepClock) options.setClock(DAYLIGHT_HOURS);
     } else {
       sea.position.y = calmSeaY;
       lightFor(CLEAR_SKY);
+      options.setWind?.(undefined);
     }
   };
   const setPlaying = (next: boolean) => {
@@ -147,6 +155,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
       water?.setRun(loaded.frames, loaded.run.tideM);
       labels.setRun(loaded.run);
       panel.setRun(loaded.run);
+      if (active) options.onActive?.(true, loaded.run.name);
       frame = 0;
       panel.setMessage('');
       show();
@@ -156,6 +165,12 @@ export function installFlood(options: FloodViewOptions): FloodView {
       panel.setMessage(`This storm could not be loaded: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
+  };
+
+  const end = () => {
+    setPlaying(false);
+    setActive(false);
+    options.noteActivity();
   };
 
   const panel = createFloodPanel(PLACES, {
@@ -170,7 +185,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     },
     onSeek: seek,
     onSpeed: (speed) => { hoursPerSecond = speed; },
-    onClear: () => { setPlaying(false); setActive(false); options.noteActivity(); },
+    onClear: end,
     onDepthColours: (enabled) => { water?.setDepthColours(enabled); options.noteActivity(); },
     onFollowClock: (enabled) => {
       followClock = enabled;
@@ -189,7 +204,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     },
   });
   labels.element.hidden = true;
-  document.body.append(labels.element, panel.element);
+  document.body.append(labels.element);
 
   const start = async () => {
     const [choices, cells] = await Promise.all([loadStormChoices(), loadFloodCells()]);
@@ -214,6 +229,8 @@ export function installFlood(options: FloodViewOptions): FloodView {
   return {
     ready,
     showing: () => (active && run && water ? { levels: water.levels, moment: `${run.id} ${Math.floor(frame)}` } : undefined),
+    element: panel.element,
+    end,
     update: (nowMs) => {
       const seconds = nowMs / 1000;
       const elapsed = Number.isFinite(lastMs) ? Math.min(0.25, (nowMs - lastMs) / 1000) : 0;

@@ -7,6 +7,7 @@ import {
 } from './plants/shading';
 import type { Site } from './plants/site';
 import { growGroundPlants } from './plants/undergrowth';
+import { PlantWind, type Wind } from './plants/wind';
 import { addPatchTrees, PlantList, type Planting } from './settleTrees';
 
 export interface VegetationTile {
@@ -49,8 +50,8 @@ export interface Vegetation {
   update: (camera: THREE.Camera, nowMs: number) => boolean;
   /** Number of plants handed to the graphics card. */
   drawn: () => number;
-  /** 1 is a light breeze, 4 a storm. */
-  setWind: (strength: number) => void;
+  /** Bend and sway for this wind. The plants take a few seconds to follow. */
+  setWind: (wind: Wind) => void;
   /** Direction to the light that casts the shadows. */
   setSun: (x: number, y: number, z: number) => void;
 }
@@ -246,6 +247,9 @@ export function buildVegetation(
   uniforms.uFullUntil.value = quality.fullUntilM;
   uniforms.uGroundReach.value = quality.groundPlantsM;
   const reach = uniforms.uReach.value.set(quality.nearM, quality.midM, quality.treesM);
+  const wind = new PlantWind();
+  uniforms.uWind.value = wind.velocity;
+  uniforms.uGusts.value = wind.travelled;
   const pictures = takePictures(renderer, uniforms, quality.pictureCell);
   renderer.domElement.addEventListener('webglcontextrestored', () => pictures.take());
 
@@ -460,6 +464,7 @@ export function buildVegetation(
     camera.updateMatrixWorld();
     camera.getWorldPosition(eye);
     uniforms.uTime.value = nowMs / 1000;
+    wind.update(nowMs / 1000);
     const jumped = !(lastEye.distanceTo(eye) < 100);
     lastEye.copy(eye);
     const grown = growAround(hurry ? Infinity : performance.now() + WORK_MS);
@@ -485,9 +490,7 @@ export function buildVegetation(
       for (const { count } of treeCells.values()) total += count;
       return total;
     },
-    setWind: (strength) => {
-      uniforms.uWind.value = strength;
-    },
+    setWind: (next) => wind.set(next, hurry),
     setSun: (x, y, z) => {
       uniforms.uSun.value.set(x, y, z).normalize();
     },

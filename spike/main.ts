@@ -4,14 +4,18 @@ import { getOlongapoLocalTime } from '../src/geo/solar';
 import { installVisualCheck, summarizeFrameTimes, type FrameMetrics } from '../src/devtools/visualCheck';
 import { loadSpikeData } from './data';
 import { lngLatToScene } from '../src/geo/projection';
-import { viewToCamera, type ViewSpec } from '../src/geo/view';
-import { applyView, clampAboveTerrain, groundShift } from './camera';
+import { viewToCamera, type CameraPose, type ViewSpec } from '../src/geo/view';
+import { applyView, clampAboveTerrain, flightMs, flightPose, groundShift } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
 import { createTerrain } from './terrain';
-import { installHud, setLandmarkChoices } from './hud';
+import { installHud } from './hud';
+import { createDock } from './ui/dock';
+import { createExplore } from './ui/explore';
+import { createLandmarkTour } from './ui/landmarkTour';
 import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
 import { loadSite } from './plants/loadSite';
+import { CALM_WIND } from './plants/wind';
 import type { BuildingDetails } from './buildingDetails';
 import { describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { loadPiers } from './piers';
@@ -58,7 +62,6 @@ const FLOOD_CHECK_MS = 700;
 // Accept a display tick that lands slightly early instead of waiting for the next one.
 const IDLE_FRAME_TOLERANCE_MS = 4;
 const READOUT_FRAMES = 120;
-const FLIGHT_MS = 1_600;
 const OPTIONAL_LAYERS = ['landcover', 'sea', 'buildings', 'landmarks', 'vegetation', 'roads', 'riverWalls', 'overlays', 'flood'] as const;
 type OptionalLayer = (typeof OPTIONAL_LAYERS)[number];
 
@@ -257,7 +260,7 @@ async function start() {
 
   const pendingLoads: Promise<void>[] = [];
   let loadsInFlight = 0;
-  const loadLayer = <T>(name: OptionalLayer, loader: () => Promise<T>, apply: (value: T) => void): void => {
+  const loadLayer = <T>(name: OptionalLayer, loader: () => Promise<T>, apply: (value: T) => void, failed?: () => void): void => {
     loadsInFlight += 1;
     loadingNote.waitFor(name);
     const task = Promise.resolve()
@@ -270,7 +273,8 @@ async function start() {
       })
       .catch((error: unknown) => {
         layerStatus[name] = `missing (${errorMessage(error)})`;
-        loadingNote.done(name);
+        failed?.();
+        loadingNote.failed(name);
         console.warn(`optional ${name} layer unavailable`, error);
       })
       .finally(() => {
@@ -341,22 +345,21 @@ async function start() {
   };
 
   // A smooth move to a new view, stopped as soon as the person takes over.
-  let flight: { startMs: number; from: THREE.Vector3; fromTarget: THREE.Vector3; to: THREE.Vector3; toTarget: THREE.Vector3 } | undefined;
-  const flyTo = (view: ViewSpec) => {
+  let flight: { startMs: number; ms: number; from: CameraPose; to: CameraPose } | undefined;
+  const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const flyTo = (view: ViewSpec, lookAtY?: number) => {
     const [x, , z] = lngLatToScene(view.target);
-    const pose = viewToCamera(view, sample(x, z));
-    flight = {
-      startMs: performance.now(), from: camera.position.clone(), fromTarget: controls.target.clone(),
-      to: new THREE.Vector3(...pose.position), toTarget: new THREE.Vector3(...pose.target),
-    };
+    const from: CameraPose = { position: camera.position.toArray(), target: controls.target.toArray() };
+    const to = viewToCamera(view, lookAtY ?? sample(x, z));
+    flight = { startMs: performance.now(), ms: calmMotion.matches ? 0 : flightMs(from, to), from, to };
     noteActivity();
   };
   const continueFlight = () => {
     if (!flight) return;
-    const share = Math.min(1, (performance.now() - flight.startMs) / FLIGHT_MS);
-    const eased = share * share * (3 - 2 * share);
-    camera.position.lerpVectors(flight.from, flight.to, eased);
-    controls.target.lerpVectors(flight.fromTarget, flight.toTarget, eased);
+    const share = flight.ms > 0 ? Math.min(1, (performance.now() - flight.startMs) / flight.ms) : 1;
+    const pose = flightPose(flight.from, flight.to, share);
+    camera.position.set(...pose.position);
+    controls.target.set(...pose.target);
     noteActivity();
     if (share >= 1) flight = undefined;
   };
@@ -366,6 +369,28 @@ async function start() {
   jumpTo(VIEWS.oblique, sample(0, 0));
 
   loadingNote.sceneReady();
+
+  // The names step aside for a storm, which has labels of its own.
+  let namesOn = namesWanted;
+  const showNames = () => {
+    landmarkNames.visible = namesOn && !stormShowing;
+  };
+  /** Light the scene for an hour of the clock, or for the time it is now. */
+  const chooseTime = (hours: number | undefined, dayOfYear?: number) => {
+    useLiveTime = hours === undefined;
+    const now = getOlongapoLocalTime();
+    atmosphere.setTime(hours ?? now.hours, hours === undefined ? now.dayOfYear : dayOfYear);
+    syncAtmosphereConsumers();
+    showClock();
+  };
+  const explore = createExplore({
+    onView: (view, street) => flyTo(street ? view : fitView(view)),
+    onTime: chooseTime,
+  });
+  const tour = createLandmarkTour((id) => {
+    const landmark = landmarkRuntime?.views.get(id);
+    if (landmark) flyTo(fitView(landmark.view), landmark.targetY);
+  });
 
   const hud = installHud({
     renderer,
@@ -378,14 +403,15 @@ async function start() {
     sea,
     buildings,
     landmarks,
-    landmarkNames,
+    landmarkNames: {
+      get visible() { return namesOn; },
+      set visible(visible) { namesOn = visible; showNames(); },
+    },
     vegetation,
     roads,
     overlays,
     postProcessingEnabled: Boolean(post),
     aoEnabled,
-    initialHours,
-    initialLiveTime: useLiveTime,
     getAtmosphereState: () => atmosphere.state,
     layerStatus: () => ({ ...layerStatus }),
     onFog: (enabled) => {
@@ -412,23 +438,18 @@ async function start() {
       aoEnabled = enabled;
       if (post) setPostAoEnabled(post, enabled);
     },
-    onTimeChange: (hours, live) => {
-      useLiveTime = live;
-      if (live) {
-        const now = getOlongapoLocalTime();
-        atmosphere.setTime(now.hours, now.dayOfYear);
-      } else {
-        atmosphere.setTime(hours);
-      }
-      syncAtmosphereConsumers();
-    },
-    onSelectView: (viewName) => {
-      void setView(viewName);
-    },
+    onTimeChange: chooseTime,
   });
+  const showClock = () => {
+    explore.setClock(atmosphere.state.localHours, useLiveTime);
+    hud?.setClock(atmosphere.state.localHours);
+  };
+  showClock();
 
   const stormParam = params.get('storm');
   const stormHour = Number(params.get('stormHour') ?? Number.NaN);
+  // Kept, because the trees may load after a storm has started.
+  let wind = CALM_WIND;
   flood = installFlood({
     scene,
     camera,
@@ -439,21 +460,20 @@ async function start() {
       atmosphere.setStorm(sky);
       // Streets shine in any real rain, and stay damp under storm cloud.
       roadWetness = Math.max(Math.min(1, sky.rainMmPerHour / 5), 0.45 * sky.overcast);
-      plants?.setWind(1 + 3 * sky.overcast);
       syncAtmosphereConsumers();
     },
-    setClock: (hours, dayOfYear) => {
-      useLiveTime = false;
-      hud?.setClock(hours);
-      atmosphere.setTime(hours, dayOfYear);
-      syncAtmosphereConsumers();
+    setWind: (next) => {
+      wind = next ?? CALM_WIND;
+      plants?.setWind(wind);
     },
+    setClock: chooseTime,
     goTo: flyTo,
     noteActivity,
     rainDrops: quality.rainDrops,
-    onActive: (active) => {
+    onActive: (active, storm) => {
       stormShowing = active;
-      landmarkNames.visible = !active && namesWanted;
+      dock.setStorm(active ? storm : undefined);
+      showNames();
       showRivers();
     },
     keepClock: Number.isFinite(parsedHour) || capture,
@@ -462,6 +482,11 @@ async function start() {
       hour: Number.isFinite(stormHour) ? stormHour : undefined,
       depthColours: params.get('depth') === '1',
     },
+  });
+  const dock = createDock({
+    sheets: { explore: explore.element, landmarks: tour.element, storms: flood.element },
+    start: stormParam ? 'storms' : 'explore',
+    onEndStorm: flood.end,
   });
   flood.syncAtmosphere(atmosphere.state, fogEnabled);
   const floodReady = flood.ready;
@@ -481,6 +506,7 @@ async function start() {
     (loaded) => {
       vegetation.add(loaded.group);
       plants = loaded;
+      plants.setWind(wind);
       plants.setSun(...atmosphere.state.lighting.keyLightDirection);
     },
   );
@@ -501,8 +527,8 @@ async function start() {
     moveChildren(landmarks, loaded.models);
     landmarkNames.set(loaded.names);
     loaded.setNightFactor(atmosphere.state.lighting.nightFactor);
-    setLandmarkChoices([...loaded.views].map(([id, { name }]) => ({ id, name })));
-  });
+    tour.setLandmarks([...loaded.views].map(([id, { name }]) => ({ id, name })));
+  }, tour.setFailed);
   loadLayer(
     'roads',
     async () => {
@@ -589,6 +615,7 @@ async function start() {
       const clock = getOlongapoLocalTime();
       atmosphere.setTime(clock.hours, clock.dayOfYear);
       syncAtmosphereConsumers();
+      showClock();
     }
 
     continueFlight();

@@ -2,7 +2,8 @@ import './panel.css';
 import { gaugeStatus, keyMoments, type FloodRun } from '../../src/hydrology/floodRun';
 import { createCharts, GAUGE_COLOURS } from './charts';
 import type { StormChoice } from './load';
-import { buildingsInWater, clockAt, floodedBarangays, rainSoFar, valueAt, weatherAt } from './playback';
+import { buildingsInWater, clockAt, floodedBarangays, rainInWords, rainSoFar, valueAt, weatherAt } from './playback';
+import { friendlyTime } from '../ui/clock';
 import { DEPTH_CLASSES } from './water';
 
 /** The storm player: pick a storm, play or drag through it, and read what the water is doing. */
@@ -41,30 +42,33 @@ const TEMPLATE = `
     <div class="flood-heading">
       <label class="flood-storm"><span class="flood-hidden">Storm</span><select data-part="storm"></select></label>
       <div class="flood-clock"><strong data-part="time">–</strong> <span data-part="day"></span></div>
+      <div class="flood-happening" data-part="happening">Press play to watch the storm</div>
     </div>
     <div class="flood-now">
-      <div><strong data-part="rain">–</strong><span>mm/h rain</span></div>
-      <div><strong data-part="fallen">–</strong><span>mm so far</span></div>
+      <div><strong data-part="rain">–</strong><span data-part="rain-rate">rain now</span></div>
+      <div><strong data-part="fallen">–</strong><span>rain so far</span></div>
       <div><strong data-part="buildings">–</strong><span>buildings in water</span></div>
     </div>
     <div class="flood-buttons">
-      <button type="button" data-part="speed" title="Playback speed"></button>
-      <button type="button" data-part="clear" title="Back to calm weather" hidden>Clear</button>
-      <button type="button" data-part="more" aria-expanded="true" aria-controls="flood-details"></button>
+      <button type="button" data-part="clear" title="Back to calm weather" hidden>End storm</button>
+      <button type="button" data-part="more" aria-expanded="false" aria-controls="flood-details"></button>
     </div>
   </div>
   <input class="flood-scrubber" data-part="scrubber" type="range" min="0" max="1" step="0.1" value="0" aria-label="Time in the storm" disabled>
-  <div class="flood-gauges" data-part="gauges"></div>
+  <div class="flood-foot">
+    <div class="flood-gauges" data-part="gauges" role="group" aria-label="River level at the bridges"></div>
+    <div class="flood-places" data-part="places" role="group" aria-label="Look at"></div>
+  </div>
   <div class="flood-legend" data-part="legend" hidden></div>
   <div class="flood-details" id="flood-details">
     <div class="flood-main">
       <div data-part="charts"></div>
       <p class="flood-note" data-part="chart-note"></p>
       <div class="flood-options">
+        <button type="button" data-part="speed" title="Playback speed"></button>
         <label><input type="checkbox" data-part="depth"> Colour water by depth</label>
         <label><input type="checkbox" data-part="follow"> Follow day and night</label>
       </div>
-      <div class="flood-places" data-part="places"></div>
     </div>
     <div class="flood-side">
       <h3>Barangays in water now</h3>
@@ -119,11 +123,11 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   let speedIndex = 1;
   let shownAt = Number.NaN;
 
-  const showSpeed = () => { speed.textContent = `${SPEEDS[speedIndex]}×`; speed.setAttribute('aria-label', `Speed: ${SPEEDS[speedIndex]} storm hours each second`); };
+  const showSpeed = () => { speed.textContent = `Speed ${SPEEDS[speedIndex]}×`; speed.setAttribute('aria-label', `Speed: ${SPEEDS[speedIndex]} storm hours each second`); };
   const setExpanded = (expanded: boolean) => {
     element.classList.toggle('collapsed', !expanded);
     more.setAttribute('aria-expanded', String(expanded));
-    more.textContent = expanded ? 'Less' : 'More';
+    more.textContent = expanded ? 'Hide details' : 'Details';
   };
   const setPlaying = (playing: boolean) => {
     play.dataset.playing = String(playing);
@@ -131,7 +135,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   };
   showSpeed();
   setPlaying(false);
-  setExpanded(matchMedia('(min-width: 900px) and (min-height: 900px)').matches);
+  setExpanded(false);
 
   play.addEventListener('click', handlers.onPlay);
   storm.addEventListener('change', () => handlers.onStorm(storm.value));
@@ -189,7 +193,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       button.dataset.frame = String(moment.frame);
       const time = document.createElement('time');
       const clock = clockAt(next, moment.frame);
-      time.textContent = `${clock.day.split(' ').slice(0, 2).join(' ')}, ${clock.time}`;
+      time.textContent = `${clock.day.split(' ').slice(0, 2).join(' ')}, ${friendlyTime(clock.hours)}`;
       button.append(time, moment.text);
       button.addEventListener('click', () => handlers.onSeek(moment.frame));
       item.append(button);
@@ -202,7 +206,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
     part('check-rows').replaceChildren(...rows.map(({ gauge, reading }) => {
       const row = document.createElement('tr');
       row.append(
-        cell(clockAt(next, reading.frame).time), cell(gauge.name.replace(' Bridge', '')),
+        cell(friendlyTime(clockAt(next, reading.frame).hours)), cell(gauge.name.replace(' Bridge', '')),
         cell(`${reading.levelM.toFixed(1)} m`), cell(`${valueAt(gauge.levelM, reading.frame).toFixed(1)} m`),
       );
       return row;
@@ -231,10 +235,12 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   const showNumbers = (frame: number) => {
     if (!run) return;
     const clock = clockAt(run, frame);
-    part('time').textContent = clock.time;
+    part('time').textContent = friendlyTime(clock.hours);
     part('day').textContent = clock.day;
-    part('rain').textContent = weatherAt(run, frame).rainMmPerHour.toFixed(0);
-    part('fallen').textContent = rainSoFar(run, frame).toFixed(0);
+    const { rainMmPerHour } = weatherAt(run, frame);
+    part('rain').textContent = rainInWords(rainMmPerHour);
+    part('rain-rate').textContent = `${rainMmPerHour.toFixed(0)} mm an hour`;
+    part('fallen').textContent = `${rainSoFar(run, frame).toFixed(0)} mm`;
     part('buildings').textContent = buildingsInWater(run, frame).toLocaleString('en-US');
     for (const gauge of run.gauges) {
       const chip = gaugeChips.get(gauge.id);
@@ -268,6 +274,9 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       if (past) current = button;
     }
     current?.setAttribute('aria-current', 'true');
+    // Tell the story in words as the storm plays: the last thing that happened.
+    if (current) part('happening').textContent = current.lastChild?.textContent ?? '';
+    else part('happening').textContent = frame > 0 ? 'The storm is starting' : 'Press play to watch the storm';
   };
 
   return {

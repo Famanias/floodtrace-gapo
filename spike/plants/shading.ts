@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { paintLeafAtlas } from './leafAtlas';
-import { PLANT_KINDS } from './models';
+import { PLANT, PLANT_KINDS } from './models';
+import { GUST_SHARE } from './wind';
 
 /**
  * How plants are drawn. Every plant is an instance: `place` is where it stands and its size, and `look` is its turn,
@@ -17,12 +18,26 @@ export const PICTURE_ELEVATIONS_DEG = [2, 28, 55, 82] as const;
 /** Pictures from this many sides. */
 export const PICTURE_SIDES = 4;
 
+/** Slim trunks give way to the wind, and thick ones hardly. Kinds that are left out bend as much as the forest canopy. */
+const SUPPLE: Partial<Record<number, number>> = {
+  [PLANT.lauan]: 0.75,
+  [PLANT.rainTree]: 0.55,
+  [PLANT.mango]: 0.65,
+  [PLANT.coconut]: 1.5,
+  [PLANT.banana]: 1.6,
+  [PLANT.bamboo]: 2,
+  [PLANT.shrub]: 1.3,
+  [PLANT.bougainvillea]: 1.3,
+};
+
 export interface PlantUniforms {
   /** Where the viewer is, also while shadows are drawn from the sun. */
   uEye: THREE.IUniform<THREE.Vector3>;
   uTime: THREE.IUniform<number>;
-  /** 1 is a light breeze. */
-  uWind: THREE.IUniform<number>;
+  /** Average wind in m/s along x and z. */
+  uWind: THREE.IUniform<THREE.Vector2>;
+  /** How far the wind has carried its gusts, in metres along x and z. */
+  uGusts: THREE.IUniform<THREE.Vector2>;
   /** Metres where the detailed model ends, the plain model ends, and single trees end. */
   uReach: THREE.IUniform<THREE.Vector3>;
   /** Beyond this many metres fewer and fewer of the far plants are drawn. */
@@ -37,6 +52,8 @@ export interface PlantUniforms {
   uPictureNormal: THREE.IUniform<THREE.Texture | null>;
   /** Half the width, half the height and the middle height of each kind. */
   uKindSize: THREE.IUniform<THREE.Vector3[]>;
+  /** How easily each kind bends in the wind. */
+  uSupple: THREE.IUniform<number[]>;
 }
 
 export function createPlantUniforms(leafCell: number): PlantUniforms {
@@ -50,7 +67,8 @@ export function createPlantUniforms(leafCell: number): PlantUniforms {
   return {
     uEye: { value: new THREE.Vector3() },
     uTime: { value: 0 },
-    uWind: { value: 1 },
+    uWind: { value: new THREE.Vector2(2.5, 1) },
+    uGusts: { value: new THREE.Vector2() },
     uReach: { value: new THREE.Vector3(80, 220, 900) },
     uFullUntil: { value: 2500 },
     uShare: { value: 1 },
@@ -60,6 +78,7 @@ export function createPlantUniforms(leafCell: number): PlantUniforms {
     uPictureColor: { value: null },
     uPictureNormal: { value: null },
     uKindSize: { value: Array.from({ length: PLANT_KINDS }, () => new THREE.Vector3(1, 1, 1)) },
+    uSupple: { value: Array.from({ length: PLANT_KINDS }, (_, kind) => SUPPLE[kind] ?? 1) },
   };
 }
 
@@ -79,7 +98,10 @@ attribute vec4 place;
 attribute vec4 look;
 uniform vec3 uEye;
 uniform float uTime;
-uniform float uWind;
+uniform vec2 uWind;
+uniform vec2 uGusts;
+uniform vec3 uKindSize[KINDS];
+uniform float uSupple[KINDS];
 uniform vec3 uReach;
 uniform float uFullUntil;
 uniform float uShare;
@@ -119,6 +141,51 @@ vec3 plantTint() {
   return tint * (0.82 + 0.36 * other);
 }`;
 
+/**
+ * The wind at one plant. Gusts are a pattern on the ground that the wind carries along, so they cross a forest as
+ * waves. All versions of a plant, from the detailed model to the forest patch, use the same rules and move alike.
+ */
+const WIND_PARS = /* glsl */ `
+struct PlantAir { vec2 along; float speed; float gust; };
+
+PlantAir plantAir() {
+  PlantAir air;
+  vec2 p = place.xz - uGusts;
+  float broad = sin(p.x * 0.019 + 1.7 * sin(p.y * 0.0131)) * sin(p.y * 0.0163 + 1.4 * sin(p.x * 0.0117 + 1.0));
+  float fine = sin(p.x * 0.061 + p.y * 0.037 + 2.0 * sin(p.y * 0.029)) * sin(p.y * 0.053 - p.x * 0.031);
+  air.gust = clamp(broad * 1.15 + fine * 0.35, -1.0, 1.0);
+  float average = length(uWind);
+  air.along = uWind / max(average, 0.01);
+  air.speed = average * (1.0 + ${GUST_SHARE.toFixed(2)} * air.gust);
+  return air;
+}
+
+/** How far the wind pushes a point at this height above the foot of the plant. The foot stays where it is. */
+vec3 plantSway(PlantAir air, float height, float size) {
+  if (size <= 0.0 || height <= 0.0) return vec3(0.0);
+  #ifdef GROUND_PLANTS
+    float tall = 1.2 * size;
+    float supple = 2.4;
+  #else
+    int kind = int(look.y * 255.0 + 0.5);
+    float tall = max(2.0 * uKindSize[kind].z * size, 0.5);
+    float supple = uSupple[kind];
+  #endif
+  float own = plantHash(place.zx + 9.0) * 6.2831853;
+  // Tall plants swing slowly.
+  float beat = uTime * 6.2831853 / (1.1 + 0.13 * tall);
+  float lean = min(0.55, supple * 0.3 * pow(air.speed / 25.0, 1.2));
+  float bend = height * min(1.3, height / tall);
+  vec2 push = lean * bend * (air.along * (1.0 + 0.42 * sin(beat + own)) + vec2(-air.along.y, air.along.x) * 0.3 * sin(beat * 0.77 + own * 2.0));
+  return vec3(push.x, -0.6 * dot(push, push) / max(height, 0.5), push.y);
+}
+
+/** Gusts turn leaves over and show their paler undersides, which is how wind on a hillside shows from far away. */
+vec3 plantFlash(PlantAir air) {
+  float strength = smoothstep(2.0, 16.0, length(uWind));
+  return vec3(1.0) + strength * air.gust * vec3(0.17, 0.16, 0.2);
+}`;
+
 const MODEL_VERTEX = /* glsl */ `
 float plantSize = plantScale();
 float plantTurn = look.x * 6.2831853;
@@ -130,18 +197,29 @@ mat3 plantYaw = mat3(plantCos, 0.0, -plantSin, 0.0, 1.0, 0.0, plantSin, 0.0, pla
 const MODEL_POSITION = /* glsl */ `
 vec3 plantLocal = plantYaw * position * plantSize;
 #ifndef PLANT_SHADOW
-  float gust = sin(uTime * 0.9 + place.x * 0.021 + place.z * 0.017) * 0.6 + 0.4;
-  float flutter = sin(uTime * 2.7 + place.x + position.x * 1.3 + position.y * 0.9) * 0.5;
-  plantLocal.xz += flex.x * uWind * (gust + flutter) * vec2(0.8, 0.45);
+  vec3 plantPush = plantSway(plantWindNow, plantLocal.y, plantSize);
+  // Leaves stream downwind and flutter, faster in a strong wind.
+  float leafPull = flex.x * plantSize * pow(plantWindNow.speed / 2.8, 0.7);
+  float leafPhase = place.x + position.x * 1.3 + position.y * 0.9;
+  float flutter = 0.5 * sin(uTime * 2.7 + leafPhase) + min(0.45, plantWindNow.speed * 0.025) * sin(uTime * 8.3 + leafPhase * 2.3 + position.z * 1.9);
+  plantPush.xz += leafPull * (plantWindNow.along * (0.4 + flutter) + vec2(-plantWindNow.along.y, plantWindNow.along.x) * 0.45 * flutter);
+  plantPush.y += leafPull * 0.35 * flutter;
+  plantLocal += plantPush;
 #endif
 vec3 transformed = place.xyz + plantLocal;`;
+
+/** Shadows are drawn once and not in every frame, so look them up where this part of the plant stands without wind. */
+const CALM_SHADOWS = (push: string) => /* glsl */ `
+#include <worldpos_vertex>
+#if defined(USE_SHADOWMAP)
+  worldPosition.xyz -= (${push});
+#endif`;
 
 /**
  * Turn a picture towards the viewer and pick the one taken from about the same direction.
  * View direction, size of the card and picture cell all use the same rules as impostors.ts.
  */
 const PICTURE_PARS = /* glsl */ `
-uniform vec3 uKindSize[KINDS];
 uniform vec3 uSun;
 
 struct PictureCard { vec3 center; vec3 right; vec3 up; vec3 toward; vec2 uv; float depth; };
@@ -216,10 +294,11 @@ export function createModelMaterial(uniforms: PlantUniforms, band: 'near' | 'mid
   material.alphaToCoverage = smoothEdges;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    let vertex = swap(shader.vertexShader, '#include <common>', `#include <common>\n${placePars(band)}\nattribute vec2 flex;\nvarying vec2 vLeafUv;\nvarying float vGlow;\nvarying float vPlantHeight;`);
-    vertex = swap(vertex, '#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= plantTint();\nvLeafUv = uv;\nvGlow = flex.y;');
+    let vertex = swap(shader.vertexShader, '#include <common>', `#include <common>\n${placePars(band)}\n${WIND_PARS}\nattribute vec2 flex;\nvarying vec2 vLeafUv;\nvarying float vGlow;\nvarying float vPlantHeight;`);
+    vertex = swap(vertex, '#include <color_vertex>', '#include <color_vertex>\nPlantAir plantWindNow = plantAir();\nvColor.rgb *= plantTint() * plantFlash(plantWindNow);\nvLeafUv = uv;\nvGlow = flex.y;');
     vertex = swap(vertex, '#include <beginnormal_vertex>', `${MODEL_VERTEX}\nvec3 objectNormal = plantYaw * normal;`);
     vertex = swap(vertex, '#include <begin_vertex>', MODEL_POSITION);
+    vertex = swap(vertex, '#include <worldpos_vertex>', CALM_SHADOWS('plantPush'));
     shader.vertexShader = swap(vertex, '#include <fog_vertex>', FOG_VERTEX);
     let fragment = swap(shader.fragmentShader, '#include <common>', `#include <common>\nuniform sampler2D uLeaves;\nvarying vec2 vLeafUv;\nvarying float vGlow;\nvarying float vPlantHeight;\n${LEAF_ALPHA}`);
     fragment = swap(fragment, '#include <map_fragment>', /* glsl */ `
@@ -257,27 +336,26 @@ export function createPictureMaterial(uniforms: PlantUniforms, band: 'tree' | 'p
   material.alphaToCoverage = smoothEdges;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    let vertex = swap(shader.vertexShader, '#include <common>', `#include <common>\n${placePars(band)}\n${PICTURE_PARS}\nvarying vec2 vPictureUv;\nvarying vec3 vRight;\nvarying vec3 vUp;\nvarying vec3 vToward;\nvarying vec3 vTint;\nvarying float vPlantHeight;`);
+    let vertex = swap(shader.vertexShader, '#include <common>', `#include <common>\n${placePars(band)}\n${WIND_PARS}\n${PICTURE_PARS}\nvarying vec2 vPictureUv;\nvarying vec3 vRight;\nvarying vec3 vUp;\nvarying vec3 vToward;\nvarying vec3 vTint;\nvarying float vPlantHeight;`);
     vertex = swap(vertex, '#include <beginnormal_vertex>', /* glsl */ `
-      PictureCard card = pictureCard(plantScale(), normalize(cameraPosition - place.xyz), position.xy);
+      float plantSize = plantScale();
+      PictureCard card = pictureCard(plantSize, normalize(cameraPosition - place.xyz), position.xy);
+      PlantAir plantWindNow = plantAir();
+      vec3 plantPush = plantSway(plantWindNow, card.center.y - place.y, plantSize);
       vPictureUv = card.uv;
       vRight = mat3(viewMatrix) * card.right;
       vUp = mat3(viewMatrix) * card.up;
       vToward = mat3(viewMatrix) * card.toward;
-      vTint = plantTint();
+      vTint = plantTint() * plantFlash(plantWindNow);
       vec3 objectNormal = card.toward;`);
-    vertex = swap(vertex, '#include <begin_vertex>', 'vec3 transformed = card.center;');
+    vertex = swap(vertex, '#include <begin_vertex>', 'vec3 transformed = card.center + plantPush;');
     // Draw the card as deep as the front of the crown, so that steep ground does not cut through it.
     vertex = swap(vertex, '#include <project_vertex>', /* glsl */ `
       #include <project_vertex>
       vec4 front = projectionMatrix * (mvPosition + vec4(0.0, 0.0, card.depth, 0.0));
       gl_Position.z = front.z / front.w * gl_Position.w;`);
     // Look up shadows from the sunny side of the crown, so that a plant's own shadow card does not darken it.
-    vertex = swap(vertex, '#include <worldpos_vertex>', `
-      #include <worldpos_vertex>
-      #if defined(USE_SHADOWMAP)
-        worldPosition.xyz += uSun * card.depth * 1.15;
-      #endif`);
+    vertex = swap(vertex, '#include <worldpos_vertex>', CALM_SHADOWS('plantPush - uSun * card.depth * 1.15'));
     shader.vertexShader = swap(vertex, '#include <fog_vertex>', FOG_VERTEX);
     let fragment = swap(shader.fragmentShader, '#include <common>', `#include <common>\nuniform sampler2D uPictureColor;\nuniform sampler2D uPictureNormal;\nvarying vec2 vPictureUv;\nvarying vec3 vRight;\nvarying vec3 vUp;\nvarying vec3 vToward;\nvarying vec3 vTint;\nvarying float vPlantHeight;\n${LEAF_ALPHA}`);
     fragment = swap(fragment, '#include <map_fragment>', /* glsl */ `

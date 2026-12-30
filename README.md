@@ -37,7 +37,9 @@ npm run dev
 Then open <http://localhost:5173/spike/index.html>. If the terminal shows a different port, use that one.
 
 - Drag to move, right-drag to turn, and scroll to zoom.
-- The lighting starts at the current time in Olongapo, so the city may be dark. Choose **Morning** in the panel for daylight.
+- The buttons along the bottom are the three things to do: **Explore** the city, visit its **Landmarks**, or play one of the **Storms**. Press the lit button again to hide its panel.
+- The lighting starts at the current time in Olongapo, so the city may be dark. Choose **Explore**, then **Morning**, for daylight.
+- The button in the top right corner opens the settings. Frame rate, camera position and what has loaded are there under **Technical details**.
 - Press `Ctrl+C` in the terminal to stop.
 
 ### Make a copy for a web page or a phone
