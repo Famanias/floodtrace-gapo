@@ -62,9 +62,10 @@ const FRAGMENT_SHADER = `
 
   /**
    * Streaks that drift down the river: height around 0 in x, slope in the world in yz, and in w how far they show.
-   * At the speed of the river one takes \`seconds\` to pass, and it is \`width\` metres across. They stand out while they span a few pixels, and
-   * fade before they get finer than that or when smaller ones take over closer up. \`pace\` speeds up the
-   * drift, the wide ones most, because the true one is hard to notice, and invisible from high up.
+   * At the speed of the river one takes \`seconds\` to pass, and it is \`width\` metres across. They stand out while
+   * they span a few pixels, and fade before they get finer than that or when smaller ones take over closer up.
+   * \`pace\` speeds up the drift, the wide ones most, because the true one is hard to notice, and invisible from
+   * high up.
    */
   vec4 streaks(float seconds, float width, float pace, vec2 footprint, vec2 along, float speed) {
     float size = max(footprint.x / seconds, footprint.y / width);
