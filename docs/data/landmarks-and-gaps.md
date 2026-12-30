@@ -2,7 +2,7 @@
 
 ## Landmarks
 
-Every landmark is drawn by our own code in `spike/landmarks`. No 3D models, textures or photos are used, and no photo is in this repository. Each landmark has its own file, which lists what comes from a source (`source`) and what is guessed (`guessed`).
+Every landmark is drawn by our own code in `src/city/landmarks`. No 3D models, textures or photos are used, and no photo is in this repository. Each landmark has its own file, which lists what comes from a source (`source`) and what is guessed (`guessed`).
 
 `public/data/landmarks.json` holds only map facts: position, turn, outline, and the plain buildings that the model replaces. The pipeline stage `landmarks` writes it. Outlines come from OpenStreetMap and heights from Google Open Buildings 2.5D Temporal, 2023.
 

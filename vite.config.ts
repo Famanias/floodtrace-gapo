@@ -1,9 +1,7 @@
 import { defineConfig } from 'vitest/config';
-import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  build: { rollupOptions: { input: 'index.html' } },
-  test: { include: ['src/**/*.test.{ts,tsx}', 'spike/**/*.test.ts'], environment: 'node' }
+  // Three.js and the city are one program, so one large file is expected.
+  build: { chunkSizeWarningLimit: 2000 },
+  test: { include: ['src/**/*.test.ts'], environment: 'node' },
 });

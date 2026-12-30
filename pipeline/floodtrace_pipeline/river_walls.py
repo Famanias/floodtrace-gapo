@@ -29,7 +29,7 @@ MIN_RUN_M = 15.0
 MIN_RISE_M, MAX_RISE_M = 1.2, 5.0
 CREST_M = np.arange(5.0, 13.0, 1.0)  # the land behind the bank is measured here
 FILL_MAX_M = 7.0
-# Room in metres that a sloped wall of height h needs beside the water. These match spike/riverWalls.ts.
+# Room in metres that a sloped wall of height h needs beside the water. These match src/city/riverWalls.ts.
 ROOM = {"slabs": lambda h: 0.95 * h + 1.5 + 0.6, "stone": lambda h: 0.93 * h + 1.0}
 UPRIGHT_ROOM_M = 0.65
 GUARD_BAND_M = 0.5    # the guard wall stands within this distance of the wall's top edge
