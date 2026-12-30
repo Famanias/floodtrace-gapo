@@ -68,7 +68,7 @@ const FRAGMENT_SHADER = `
    */
   vec4 streaks(float seconds, float width, float pace, vec2 footprint, vec2 along, float speed) {
     float size = max(footprint.x / seconds, footprint.y / width);
-    float shown = smoothstep(0.012, 0.05, size) * (1.0 - smoothstep(0.22, 0.6, size));
+    float shown = smoothstep(0.03, 0.09, size) * (1.0 - smoothstep(0.22, 0.6, size));
     if (shown < 0.004) return vec4(0.0);
     vec2 at = vec2((vStream.x - uTime * pace) / seconds, vStream.y / width);
     vec3 broad = noise(at + width * 7.31);
@@ -107,10 +107,10 @@ const FRAGMENT_SHADER = `
     float froth = 0.0;
     if (moving > 0.0) {
       float reach = max(speed, 0.1);
-      vec4 a = streaks(3.5, 0.55, 1.2, footprint, along, reach);
-      vec4 b = streaks(11.0, 1.7, 2.2, footprint, along, reach);
-      vec4 c = streaks(34.0, 4.6, 5.0, footprint, along, reach);
-      vec4 d = streaks(110.0, 12.0, 13.0, footprint, along, reach);
+      vec4 a = streaks(3.5, 0.55, 1.4, footprint, along, reach);
+      vec4 b = streaks(11.0, 1.7, 4.0, footprint, along, reach);
+      vec4 c = streaks(34.0, 4.6, 9.0, footprint, along, reach);
+      vec4 d = streaks(110.0, 12.0, 22.0, footprint, along, reach);
       vec4 sum = a + b + c + d;
       float shown = max(1.0, sum.w);
       float follows = moving * vStream.z;

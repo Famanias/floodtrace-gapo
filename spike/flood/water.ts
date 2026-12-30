@@ -93,7 +93,7 @@ const FRAGMENT_SHADER = `
    */
   vec2 streaks(vec2 p, float width, float seconds, float pace, float pixel, vec2 along) {
     float size = pixel / width;
-    float shown = smoothstep(0.012, 0.05, size) * (1.0 - smoothstep(0.22, 0.6, size));
+    float shown = smoothstep(0.03, 0.09, size) * (1.0 - smoothstep(0.22, 0.6, size));
     if (shown < 0.004) return vec2(0.0);
     float height = 0.0;
     for (int copy = 0; copy < 2; copy += 1) {
@@ -143,7 +143,7 @@ const FRAGMENT_SHADER = `
     float moving = smoothstep(0.12, 0.9, speed);
     if (moving > 0.0) {
       vec2 along = vFlow / speed;
-      vec2 sum = streaks(p, 0.9, 3.0, 1.0, pixel, along) + streaks(p, 4.0, 5.0, 2.5, pixel, along) + streaks(p, 14.0, 7.0, 7.0, pixel, along);
+      vec2 sum = streaks(p, 0.9, 3.0, 1.2, pixel, along) + streaks(p, 4.0, 4.5, 3.5, pixel, along) + streaks(p, 14.0, 5.0, 10.0, pixel, along);
       streak = sum.x / max(1.0, sum.y) * moving;
     }
     float rain = clamp(uRain / 25.0, 0.0, 1.0);
