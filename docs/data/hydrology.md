@@ -94,6 +94,7 @@ The heavy preset floods less than the 28 August run because it leaves out the 11
 | Pressure at the centre | Read from the wind speed, as in the Japan Meteorological Agency's best tracks |
 | Rain of the storm | R-CLIPER (Tuleya and others, 2007), more where wind climbs the hills and less where it comes down (Lonfat and others, 2007) |
 | Rain of the monsoon | Grows with the wind from the sea, up to 30 km/h. "Strong" is fitted to August 2026, Carina and Pedring |
+| The eye | Inside about two thirds of the distance to the strongest wind, a storm near typhoon strength has no rain and an open sky. Weaker storms have no clear eye |
 | Over Luzon | The wind near the centre falls by 2.7 % an hour towards 43 km/h, fitted to the four storms below |
 | Sea level | The tide, 1 cm for each hPa of low pressure, and the wind pushing water into the bay. Waves are left out |
 
@@ -111,8 +112,8 @@ Four storms with a known track were compared with [PAGASA's records for Cubi Poi
 | Preset | Track and strength | Wettest day | Strongest gust | Most buildings in water |
 |---|---|---|---|---:|
 | Tropical storm | 80 km/h, passing 187 km to the north | 140 mm | 64 km/h | 219 |
-| Typhoon | 155 km/h, passing 44 km to the south | 79 mm | 120 km/h | 99 |
-| Super typhoon | 215 km/h at sea and 143 km/h when it reaches the city | 297 mm | 188 km/h | 2,580 |
+| Typhoon | 155 km/h, passing 44 km to the south | 79 mm | 121 km/h | 99 |
+| Super typhoon | 215 km/h at sea and 143 km/h when it reaches the city | 258 mm | 194 km/h | 1,444 |
 
 The typhoon floods less than two days of heavy monsoon rain, because its wind comes over the hills from the land. That fits Glenda. The super typhoon has no counterpart in the city's records. Rain comes in made-up bands every six hours. Storm surge is a rough estimate, since no measured surge was found for the city, and the depth of the sea off the bay is a guess. The track starts at the edge of the Philippine area, but the flood is only calculated from 36 hours before the closest moment to 24 hours after it.
 

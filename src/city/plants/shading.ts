@@ -201,8 +201,8 @@ const MODEL_POSITION = /* glsl */ `
 vec3 plantLocal = plantYaw * position * plantSize;
 #ifndef PLANT_SHADOW
   vec3 plantPush = plantSway(plantWindNow, plantLocal.y, plantSize);
-  // Leaves stream downwind and flutter, faster in a strong wind.
-  float leafPull = flex.x * plantSize * pow(plantWindNow.speed / 2.8, 0.7);
+  // Leaves stream downwind and flutter, faster in a strong wind. Past 65 km/h they are stretched as far as they go.
+  float leafPull = flex.x * plantSize * pow(min(plantWindNow.speed, 18.0) / 2.8, 0.7);
   float leafPhase = place.x + position.x * 1.3 + position.y * 0.9;
   float flutter = 0.5 * sin(uTime * 2.7 + leafPhase) + min(0.45, plantWindNow.speed * 0.025) * sin(uTime * 8.3 + leafPhase * 2.3 + position.z * 1.9);
   plantPush.xz += leafPull * (plantWindNow.along * (0.4 + flutter) + vec2(-plantWindNow.along.y, plantWindNow.along.x) * 0.45 * flutter);

@@ -1,3 +1,4 @@
+import type { Monsoon } from './typhoon';
 import { AssetFormatError } from '../data/errors';
 
 /**
@@ -33,6 +34,9 @@ export interface TyphoonPath {
   radiusKm: number;
   /** One for each hour of the run, and one for its end. */
   hours: TyphoonHour[];
+  monsoon: Monsoon;
+  /** Turning points of the storm itself, by hour of the run. */
+  moments: { hour: number; text: string }[];
 }
 
 export interface FloodRun {
@@ -146,6 +150,7 @@ export interface RunMoment { frame: number; text: string }
 export function keyMoments(run: FloodRun): RunMoment[] {
   const moments: RunMoment[] = [];
   const framesPerHour = 60 / run.frameMinutes;
+  for (const { hour, text } of run.typhoon?.moments ?? []) moments.push({ frame: Math.round(hour * framesPerHour), text });
   const heavy = run.rainfallMm.findIndex((rain) => rain >= 15);
   if (heavy >= 0) moments.push({ frame: heavy * framesPerHour, text: `Heavy rain starts, ${Math.round(run.rainfallMm[heavy])} mm in one hour` });
   for (const gauge of run.gauges) {

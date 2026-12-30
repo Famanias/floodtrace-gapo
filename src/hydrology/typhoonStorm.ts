@@ -3,7 +3,7 @@ import type { CityStorm } from './cityFlood';
 import { SOAKED_BY_MM, type GroundState } from './customStorm';
 import type { RunLabel } from './stormRun';
 import { harmonicTide, hoursSinceEpoch } from './tide';
-import { centreAt, isSeaWind, weatherAt, type Monsoon, type TrackPoint, type Typhoon } from './typhoon';
+import { centreAt, isSeaWind, weatherAt, type Monsoon, type TrackPoint, type Typhoon, type TyphoonWeather } from './typhoon';
 
 /** A typhoon that a person sets up, turned into the hourly weather that the flood model reads. */
 
@@ -102,6 +102,29 @@ export function seaRise(pressureHpa: number, windKph: number, windFromDeg: numbe
 /** Rain comes in bands, not evenly. Averages one over each 6 hours. */
 const band = (hour: number) => 1 + 0.6 * Math.sin(Math.PI * hour / 3);
 
+/** What the city feels at an hour of the run. The flood model gets hourly averages of this, and the 3D view shows it as it is. */
+export function cityWeather(typhoon: Typhoon, monsoon: Monsoon, hour: number, runStart = 0): TyphoonWeather {
+  const weather = weatherAt(typhoon, runStart + hour, CITY, monsoon);
+  return { ...weather, rainMmPerHour: weather.rainMmPerHour * band(hour) };
+}
+
+const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
+const compass = (degrees: number) => COMPASS[Math.round(degrees / 45) % 8];
+
+/** The closest pass, and the eye when it crosses the city. */
+function stormMoments(at: (hour: number) => TyphoonWeather, hours: number): { hour: number; text: string }[] {
+  const steps = Array.from({ length: hours * 2 + 1 }, (_, step) => ({ hour: step / 2, ...at(step / 2) }));
+  const closest = steps.reduce((best, now) => (now.distanceKm < best.distanceKm ? now : best));
+  const inside = steps.filter(({ eye }) => eye > 0.5);
+  if (inside.length === 0) return [{ hour: closest.hour, text: `The storm passes closest, ${Math.round(closest.distanceKm)} km away` }];
+  const last = inside[inside.length - 1].hour;
+  const after = steps.filter(({ hour }) => hour > last && hour <= last + 3).reduce((best, now) => (now.windKph > best.windKph ? now : best), inside[0]);
+  return [
+    { hour: inside[0].hour, text: 'The eye reaches the city. Wind and rain stop for a while' },
+    { hour: Math.min(hours, last + 0.5), text: `The eye has passed. Strong wind returns from the ${compass(after.windFromDeg)}` },
+  ];
+}
+
 const within = (value: number, [low, high]: readonly [number, number]) => (Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : low);
 
 export function limitTyphoon(settings: TyphoonSettings): TyphoonSettings {
@@ -122,14 +145,16 @@ export function typhoonStorm(chosen: TyphoonSettings, tide: TideConstants, label
   for (const { hour, lngLat } of typhoon.track) if (kmBetween(lngLat, CITY) < kmBetween(centreAt(typhoon, closest).lngLat, CITY)) closest = hour;
   const from = Math.max(0, closest - HOURS_BEFORE);
   const hours = Math.max(HOURS_BEFORE, Math.min(lastHour, closest + HOURS_AFTER) - from);
-  const at = (hour: number) => weatherAt(typhoon, hour, CITY, monsoon);
-  const during = Array.from({ length: hours }, (_, hour) => at(from + hour + 0.5));
-  const rainfallMm = during.map(({ rainMmPerHour }, hour) => rainMmPerHour * band(hour + 0.5));
+  const at = (hour: number) => cityWeather(typhoon, monsoon, hour, from);
+  const during = Array.from({ length: hours }, (_, hour) => at(hour + 0.5));
+  // Ten-minute steps, so that a narrow eyewall is not missed between two hours.
+  const rainfallMm = during.map((_, hour) => [1, 3, 5, 7, 9, 11].reduce((sum, part) => sum + at(hour + part / 12).rainMmPerHour / 6, 0));
   const earlier = Array.from({ length: HOURS_EARLIER }, (_, hour) => (
-    (from - HOURS_EARLIER + hour < 0 ? 0 : at(from - HOURS_EARLIER + hour + 0.5).rainMmPerHour) + (ground === 'soaked' ? SOAKED_BY_MM / HOURS_EARLIER : 0)));
+    (from - HOURS_EARLIER + hour < 0 ? 0 : weatherAt(typhoon, from - HOURS_EARLIER + hour + 0.5, CITY, monsoon).rainMmPerHour) + (ground === 'soaked' ? SOAKED_BY_MM / HOURS_EARLIER : 0)));
   const start = hoursSinceEpoch(START);
-  const peak = during.reduce((best, weather) => (weather.gustKph > best.gustKph ? weather : best));
-  const nearest = during.reduce((best, weather) => (weather.distanceKm < best.distanceKm ? weather : best));
+  const quarters = Array.from({ length: hours * 4 }, (_, quarter) => at(quarter / 4));
+  const peak = quarters.reduce((best, weather) => (weather.gustKph > best.gustKph ? weather : best));
+  const nearest = quarters.reduce((best, weather) => (weather.distanceKm < best.distanceKm ? weather : best));
   return {
     storm: {
       rainfallMm,
@@ -144,9 +169,11 @@ export function typhoonStorm(chosen: TyphoonSettings, tide: TideConstants, label
       typhoon: {
         path: settings.path,
         radiusKm: settings.radiusKm,
+        monsoon,
+        moments: stormMoments(at, hours),
         hours: Array.from({ length: hours + 1 }, (_, hour) => {
           const { lngLat, windKph } = centreAt(typhoon, from + hour);
-          const { gustKph, pressureHpa, distanceKm } = at(from + hour);
+          const { gustKph, pressureHpa, distanceKm } = at(hour);
           return {
             lngLat: [Number(lngLat[0].toFixed(3)), Number(lngLat[1].toFixed(3))] as LngLat,
             windKph: Math.round(windKph), gustKph: Math.round(gustKph), pressureHpa: Math.round(pressureHpa), distanceKm: Math.round(distanceKm),
