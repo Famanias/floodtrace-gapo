@@ -1,4 +1,5 @@
 import './ui.css';
+import { createAbout } from './about';
 import { button, el, icon } from './dom';
 
 /** The bar along the bottom: three things to do in the city, each with its own sheet of controls above the bar. */
@@ -61,7 +62,7 @@ export function createDock({ sheets, start, onEndStorm }: DockOptions): Dock {
 
   const bar = el('nav', 'dock-bar ui-card', ...tabs.values());
   bar.setAttribute('aria-label', 'What to do');
-  const dock = el('div', '', ...holders.values(), bar);
+  const dock = el('div', '', ...holders.values(), bar, createAbout());
   dock.id = 'dock';
   document.body.append(stormNote, dock);
 
