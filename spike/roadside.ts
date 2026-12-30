@@ -574,10 +574,10 @@ function upload(attribute: THREE.InstancedBufferAttribute, count: number): void 
 const models = new Map<string, THREE.BufferGeometry>();
 
 /** The model of a vehicle, built once and shared by all who draw it. */
-export function vehicleModel(kind: VehicleKind, detail: VehicleDetail): THREE.BufferGeometry {
-  const key = `${kind}-${detail}`;
+export function vehicleModel(kind: VehicleKind, detail: VehicleDetail, driven = false): THREE.BufferGeometry {
+  const key = `${kind}-${detail}-${driven && (kind === 'motorbike' || kind === 'tricycle')}`;
   let model = models.get(key);
-  if (!model) models.set(key, (model = buildVehicleGeometry(kind, detail)));
+  if (!model) models.set(key, (model = buildVehicleGeometry(kind, detail, driven)));
   return model;
 }
 

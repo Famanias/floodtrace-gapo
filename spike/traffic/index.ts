@@ -94,7 +94,7 @@ export function createTraffic(lines: RoadLine[], ground: Ground, options: Traffi
   group.name = 'traffic';
   const material = createVehicleMaterial();
   const batch = (kind: VehicleKind, detail: 'near' | 'far', room: number) => {
-    const made = new Batch(vehicleModel(kind, detail), material, room, `traffic-${kind}-${detail}`, false);
+    const made = new Batch(vehicleModel(kind, detail, true), material, room, `traffic-${kind}-${detail}`, false);
     group.add(made.mesh);
     return made;
   };
