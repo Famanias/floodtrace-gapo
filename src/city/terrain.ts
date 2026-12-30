@@ -4,6 +4,7 @@ import { citySampleScene, type Ground } from '../geo/ground';
 import { BEHIND_ROADS, createGroundMaterial, setGroundChannel } from './ground';
 import { buildBaseGeometry, buildCityGeometries } from './groundMesh';
 import type { RoadLine } from './roadNetwork';
+import type { Surfaces } from './surfaces/paint';
 
 export function createTerrain(
   ground: Ground,
@@ -11,12 +12,13 @@ export function createTerrain(
   sea?: Uint8Array,
   roads: RoadLine[] = [],
   errorScale = 1,
-): THREE.Mesh {
+  surfaces?: Surfaces,
+): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
   const { grid, heights, city } = ground;
   const geometry = buildBaseGeometry(ground, errorScale);
   geometry.computeBoundingSphere();
 
-  const material = createGroundMaterial(grid, heights, landcover, sea);
+  const material = createGroundMaterial(grid, heights, landcover, sea, surfaces);
   if (city) {
     const { header, channel } = city;
     const [x, z] = citySampleScene(grid, header, 0, 0);
@@ -33,6 +35,8 @@ export function createTerrain(
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'terrain';
+  // Draw the ground after everything that stands on it, so that nothing is spent on ground that nobody sees.
+  mesh.renderOrder = 2;
   mesh.receiveShadow = true;
   mesh.castShadow = true;
 
@@ -40,6 +44,7 @@ export function createTerrain(
   for (const cityGeometry of buildCityGeometries(ground, roads, errorScale)) {
     const cityMesh = new THREE.Mesh(cityGeometry, material);
     cityMesh.name = 'terrain-city';
+    cityMesh.renderOrder = mesh.renderOrder;
     cityMesh.receiveShadow = true;
     cityMesh.castShadow = true;
     mesh.add(cityMesh);

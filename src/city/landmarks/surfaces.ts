@@ -1,5 +1,7 @@
 /** What the landmarks are made of. Every texture is computed in the shader; there are no image files. */
 import * as THREE from 'three';
+import type { Surfaces } from '../surfaces/paint';
+import { SURFACE_READ } from '../surfaces/read';
 
 /** Opaque materials. Each corner carries the number, so all of them are drawn together. */
 export const SOLIDS = {
@@ -68,6 +70,11 @@ LandmarkLook landmarkLook(vec3 base) {
   float medium = 1.0 - smoothstep(0.15, 0.9, px);
   float blotch = lmClouds(vPlace.xz * 0.31 + vPlace.y * 0.27);
   float upright = 1.0 - smoothstep(0.55, 0.8, vFacade.w);
+  #ifdef LANDMARK_SURFACES
+    vec2 atX = dFdx(at);
+    vec2 atY = dFdy(at);
+    float patchy = lmNoise(at * 0.13) * 6.0 + lmNoise(at * 0.04 + 9.0) * 5.0;
+  #endif
   // Rain runs down in streaks, and dirt splashes up from the ground.
   float streak = lmNoise(vec2(at.x * 4.5, at.y * 0.22)) * 0.6 + lmNoise(vec2(at.x * 11.0, at.y * 0.4)) * 0.4;
   float splash = upright * (1.0 - smoothstep(0.0, 0.9, at.y + 0.5 * lmNoise(vec2(at.x * 1.7, 1.0))));
@@ -125,12 +132,24 @@ LandmarkLook landmarkLook(vec3 base) {
     look.color *= (0.86 + 0.2 * lmHash(floor(at / 0.6)) * medium + 0.05 * (1.0 - medium)) * (1.0 - 0.45 * joint) * (0.8 + 0.3 * blotch);
     look.roughness = 0.85;
     look.bump = -0.006 * joint;
+    #ifdef LANDMARK_SURFACES
+      // Dirt and wear between and on the slabs, the same as on the city's own paving.
+      Surface wear = readScattered(LAYER_CONCRETE, at / 6.0, atX / 6.0, atY / 6.0, patchy);
+      look.color *= pow(surfaceAccent(wear.color, LAYER_CONCRETE), vec3(0.45));
+    #endif
   } else if (kind < 7.5) { // lawn
     float tufts = lmNoise(at * 9.0) * 0.6 + lmNoise(at * 27.0) * 0.4;
     look.color *= mix(0.95, 0.55 + 0.85 * tufts, fine) * (0.75 + 0.5 * lmClouds(at * 0.4));
     look.color = mix(look.color, look.color * vec3(1.5, 1.2, 0.8), smoothstep(0.55, 0.8, lmClouds(at * 0.23 + 5.0)) * 0.5);
     look.roughness = 1.0;
     look.bump = 0.02 * tufts * fine;
+    #ifdef LANDMARK_SURFACES
+      Surface turf = readScattered(LAYER_LAWN, at / 2.0, atX / 2.0, atY / 2.0, patchy);
+      Surface tufty = readScattered(LAYER_FIELD, at / 16.0, atX / 16.0, atY / 16.0, patchy * 0.4);
+      // Gardeners keep these lawns, so the bare spots of wild grass hardly show.
+      look.color = base * surfaceAccent(turf.color, LAYER_LAWN) * pow(surfaceAccent(tufty.color, LAYER_FIELD), vec3(0.45));
+      look.bump = 0.03 * turf.height * fine;
+    #endif
   } else if (kind < 8.5) { // polished granite
     float speck = lmHash(floor(at * 130.0));
     float tile = max(lmJoint(at.x, 0.9, 0.006), lmJoint(at.y, 0.7, 0.006));
@@ -140,6 +159,10 @@ LandmarkLook landmarkLook(vec3 base) {
   } else if (kind < 9.5) { // asphalt
     look.color *= (0.72 + 0.4 * lmClouds(at * 0.5)) * mix(1.0, 0.8 + 0.4 * lmNoise(at * 30.0), fine);
     look.roughness = 0.95;
+    #ifdef LANDMARK_SURFACES
+      Surface tar = readScattered(LAYER_ASPHALT, at / 4.0, atX / 4.0, atY / 4.0, patchy);
+      look.color *= pow(surfaceAccent(tar.color, LAYER_ASPHALT), vec3(0.8));
+    #endif
   } else if (kind < 10.5) { // leaves
     float leaves = lmNoise3(vPlace * 7.0) * 0.5 + lmNoise3(vPlace * 15.0) * 0.5;
     // The outline is ragged: towards the rim, more and more gaps between the leaves let the background through.
@@ -251,13 +274,15 @@ function withFacade(name: string, material: THREE.MeshStandardMaterial, edit: (s
   return material;
 }
 
-export function createLandmarkMaterials(): LandmarkMaterials {
+/** With the painted close-up surfaces, lawns and floors get the same blades, cracks and stains as the city's ground. */
+export function createLandmarkMaterials(surfaces?: Pick<Surfaces, 'color' | 'shape'>): LandmarkMaterials {
   const night = { value: 0 };
   const solid = withFacade('solid', new THREE.MeshStandardMaterial({ roughness: 1 }), (shader) => {
     shader.uniforms.uNight = night;
+    if (surfaces) Object.assign(shader.uniforms, { uSurfaceColor: { value: surfaces.color }, uSurfaceShape: { value: surfaces.shape } });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${VARYINGS}\nuniform float uNight;`)
-      .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>${NOISE}${SOLID}`)
+      .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>${surfaces ? `\n#define LANDMARK_SURFACES\n${SURFACE_READ}` : ''}${NOISE}${SOLID}`)
       .replace('#include <color_fragment>', 'landmark = landmarkLook(vTint.rgb);\ndiffuseColor.rgb = landmark.color;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landmark.roughness;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = landmark.metalness;')

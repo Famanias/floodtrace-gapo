@@ -145,7 +145,7 @@ vec3 plantTint() {
  * The wind at one plant. Gusts are a pattern on the ground that the wind carries along, so they cross a forest as
  * waves. All versions of a plant, from the detailed model to the forest patch, use the same rules and move alike.
  */
-const WIND_PARS = /* glsl */ `
+export const PLANT_AIR = /* glsl */ `
 struct PlantAir { vec2 along; float speed; float gust; };
 
 PlantAir plantAir() {
@@ -158,7 +158,10 @@ PlantAir plantAir() {
   air.along = uWind / max(average, 0.01);
   air.speed = average * (1.0 + ${GUST_SHARE.toFixed(2)} * air.gust);
   return air;
-}
+}`;
+
+const WIND_PARS = /* glsl */ `
+${PLANT_AIR}
 
 /** How far the wind pushes a point at this height above the foot of the plant. The foot stays where it is. */
 vec3 plantSway(PlantAir air, float height, float size) {

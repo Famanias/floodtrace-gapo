@@ -90,7 +90,7 @@ The [setup guide](SETUP_GUIDE.md) covers the pipeline and other tools.
 
 ## The ground
 
-There are no satellite photos in this project. Land cover data says where forest, grass, farmland, buildings and shore are, and code in `src/city/ground.ts` draws each surface. The patterns are generated in `src/city/groundTextures.ts` when the demo starts.
+There are no satellite photos in this project. Land cover data says where forest, grass, farmland, buildings and shore are, and code in `src/city/ground.ts` draws each surface. The close-up surfaces (grass, soil, sand, gravel, concrete, paving, leaves, rock, mud and asphalt) are painted blade by blade and stone by stone in `src/city/surfaces/` when the demo starts, and roads and landmarks use them too. Near the viewer, `src/city/plants/turf.ts` grows real blades of grass wherever the ground shows grass.
 
 ## Data credits
 
