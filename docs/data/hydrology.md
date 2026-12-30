@@ -161,6 +161,17 @@ This shows how well it copies the full calculation, not how well either matches 
 
 The chances come from 60 slightly different versions of the storm. A typical version has 15 % more or less rain for rain set by hand. For a typhoon it is 35 %, with a track 40 km off, both north or south and east or west. The model's own typical error is added too. These spreads are assumptions. "3 in 10" means that the barangay floods in 3 of 10 versions **in this simulation**, not that it has that chance in reality. A barangay counts as flooded when at least 2 % of its buildings, and at least 15, stand in 30 cm of water.
 
+### The next days
+
+"Next days" in the app reads the ECMWF ensemble forecast (`ecmwf_ifs025_ensemble`, 51 runs) from [Open-Meteo.com](https://open-meteo.com/en/docs/ensemble-api) when someone opens it. Nothing is stored or sent apart from the coordinates of the river basin. The code is in `src/hydrology/forecast.ts`.
+
+- **One line for each day.** Every run goes through the quick estimate for each of the next five days, together with the rain that came before that day. A chance is the share of the runs that flood. The ranges leave out the lowest and highest tenth.
+- **The ground** counts as wet when more than 53 mm fell in the five days before, the usual limit for soaked ground in the curve number method.
+- **The 3D flood** is the full calculation of one run: the middle one, or one that 1 in 10 runs goes over. It covers the two days around that run's highest river.
+- **The sea** follows the normal tide, without storm surge.
+
+@@AUG@@
+
 ### With no rain
 
 A run without rain in the wet season is part of the tests. The Mabayuan then runs 0.3 m deep in a bed of 1.9 m, and 3 buildings stand in at least 30 cm of water. Between rains, water from the hillsides goes straight into the streams. Poured onto the 30 m ground, it used to pond around 112 buildings.

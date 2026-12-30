@@ -50,8 +50,16 @@
 .flood-typhoon { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 8px 20px; }
 .flood-typhoon .flood-custom-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
 .flood-typhoon .flood-note { margin: 4px 0 0; }
-/* The settings and the map need the room, and there is nothing to play until they are done. */
-#flood-typhoon:not([hidden]) ~ :not(.flood-message) { display: none; }
+.flood-days { width: 100%; border-collapse: collapse; }
+.flood-days th { padding: 3px 14px 3px 0; font-weight: 400; text-align: left; color: var(--soft); }
+.flood-days td { padding: 3px 14px 3px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#flood-panel .flood-days tbody th { border-top: 1px solid var(--line); color: var(--ink); font-size: inherit; font-weight: 600; white-space: nowrap; }
+#flood-forecast p { margin: 6px 0 0; }
+#flood-forecast a { color: inherit; }
+#flood-forecast .flood-custom-fields { margin-top: 10px; }
+#flood-forecast .flood-custom-fields label { grid-column: span 2; }
+/* These settings need the room, and there is nothing to play until they are done. */
+#flood-typhoon:not([hidden]) ~ :not(.flood-message), #flood-forecast:not([hidden]) ~ :not(.flood-message) { display: none; }
 
 .storm-map { display: block; width: 100%; border-radius: 7px; background: #1d3a56; }
 .storm-land { fill: #5c6b57; stroke: #8b9a85; stroke-width: 0.6; }

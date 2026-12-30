@@ -46,8 +46,8 @@ describe('the quick flood estimate', () => {
 
   it('is told in plain words', () => {
     const estimated = { bridgesM: [], inWater: [], all: 543 };
-    expect(buildingsInWords({ estimate: estimated, range: [310, 890], spills: [], floods: [] })).toBe('About 540 buildings in water, probably between 310 and 890');
-    expect(buildingsInWords({ estimate: { ...estimated, all: 12 }, range: [0, 90], spills: [], floods: [] })).toBe('Few buildings in water, probably fewer than 90');
+    expect(buildingsInWords({ estimate: estimated, range: [310, 890], bridgeRanges: [], spills: [], floods: [] })).toBe('About 540 buildings in water, probably between 310 and 890');
+    expect(buildingsInWords({ estimate: { ...estimated, all: 12 }, range: [0, 90], bridgeRanges: [], spills: [], floods: [] })).toBe('Few buildings in water, probably fewer than 90');
     expect([0.04, 0.62, 1].map(chanceInWords)).toEqual(['0 in 10', '6 in 10', 'almost certain']);
   });
 });

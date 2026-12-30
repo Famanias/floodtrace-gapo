@@ -62,6 +62,10 @@ export const CREDITS: ReadonlyArray<{ data: string; notice: readonly Part[] }> =
     data: 'Tides',
     notice: [{ text: 'Weather data by Open-Meteo.com', href: 'https://open-meteo.com/' }, ', ', CC_BY, '.'],
   },
+  {
+    data: 'Forecast for the next days',
+    notice: [{ text: 'Weather data by Open-Meteo.com', href: 'https://open-meteo.com/' }, ' from the ', { text: 'ECMWF', href: 'https://www.ecmwf.int/' }, ' ensemble forecast, ', CC_BY, '. The app turns its rain into floods.'],
+  },
 ];
 
 function link(text: string, href: string): HTMLAnchorElement {
