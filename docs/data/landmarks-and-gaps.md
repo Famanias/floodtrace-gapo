@@ -62,8 +62,14 @@ Footprints, roads and rivers were drawn by different people from different pictu
 
 1. Real cases stay: roofs over a road, gates and halls that a road runs through, buildings on piers, and buildings mapped inside mapped water.
 2. Other buildings move by the shortest way that frees them, at most 2.5 m, without touching a neighbour.
-3. Where there is no room, the part in the way is cut off along a straight line, at most a quarter of the footprint.
-4. A machine-detected footprint is removed if it stands mostly on a road, in the water or in another building. A mapped building is removed only if it is mapped twice, or if it is the outline of a compound whose buildings are mapped as well.
+3. Where there is no room, the part in the way is cut off along a straight line, at most a quarter of the footprint. A mapped building that is still stuck after that may lose up to half.
+4. A machine-detected footprint is removed if it stands mostly on a road, in the water or in another building. A mapped building is removed only if it is mapped twice, if it lies inside or mostly inside another building, if it floats in the open sea, or if it is the outline of a compound whose buildings are mapped as well.
+5. Where a road comes out on the other side of a building of up to 1,000 m², the building is drawn as an open roof.
+6. Houses keep off the garden and paving of the smaller landmarks. One hall in the sea beside the Wawandue Fish Dock stands on a quay that is a guess.
+
+Large buildings on steep ground are not changed in the data. The app draws them in steps down the hill (`src/city/buildingTerraces.ts`), because the ground heights are too coarse to show the real terraces.
+
+Some 37 houses, most of them along the Santa Rita River, lie more than 1 m lower than the river's drawn low water. The 30 m elevation model has the valley floor up to a cell beside the mapped river. Correct this before the flood calculation is tied to the 3D water.
 
 The corrected positions are estimates, not a survey. `pipeline/reports/placement.json` lists every building that was changed, kept on purpose or left in conflict. The mapped files are not changed: the corrections are in `pipeline/work/osm/placement.gpkg`.
 

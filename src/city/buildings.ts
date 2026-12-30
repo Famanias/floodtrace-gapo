@@ -6,6 +6,7 @@ import { MeshWriter, type GroundSampler } from './buildingMesh';
 import { addBuilding } from './buildingShapes';
 import { createSignAtlas } from './buildingSigns';
 import { createSite } from './buildingSite';
+import { terraces } from './buildingTerraces';
 
 /** Packed footprint files under public/data/buildings. Add a name here to draw another set. */
 export const BUILDING_SETS = ['osm', 'ml'];
@@ -59,13 +60,15 @@ export async function buildBuildings(footprints: readonly Footprint[], options: 
   group.userData.heightCounts = heights;
   const material = createBuildingMaterial(uniforms);
 
+  // Neighbours are found by the mapped outlines. What is drawn may step down a hill in several parts.
   const site = createSite(footprints, options.roads, options.water);
+  const parts = new Map(footprints.map((footprint) => [footprint, terraces(footprint, options.ground, options.water)]));
   await pause();
 
   let sliceStart = performance.now();
   for (const [key, members] of chunks) {
     const writer = new MeshWriter();
-    for (const footprint of members) {
+    for (const footprint of members.flatMap((member) => parts.get(member)!)) {
       addBuilding(writer, footprint, options.ground, options.simple, site);
       if (performance.now() - sliceStart > WORK_SLICE_MS) {
         await pause();
@@ -79,7 +82,7 @@ export async function buildBuildings(footprints: readonly Footprint[], options: 
     group.add(mesh);
   }
   if (options.detail) {
-    const details = new BuildingDetails(footprints, { ...options, ...options.detail, material, site });
+    const details = new BuildingDetails(footprints.flatMap((footprint) => parts.get(footprint)!), { ...options, ...options.detail, material, site });
     group.add(details.group);
     group.userData.buildingDetails = details;
   }
