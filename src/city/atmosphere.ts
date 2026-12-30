@@ -72,6 +72,7 @@ function createStarfield(): THREE.Points {
   const stars = new THREE.Points(geometry, material);
   stars.name = 'starfield';
   stars.frustumCulled = false;
+  stars.renderOrder = -10; // behind the clouds
   return stars;
 }
 
@@ -82,6 +83,8 @@ function createSky(): Sky {
   if (!sky.material.fragmentShader.includes(output)) throw new Error('sky shader: three.js changed its output line');
   sky.material = sky.material.clone();
   sky.material.uniforms['skyGain'] = { value: 1 };
+  // Its flat painted clouds would show behind the ones in ./clouds.
+  sky.material.uniforms['cloudCoverage'].value = 0;
   sky.material.fragmentShader = `uniform float skyGain;\n${sky.material.fragmentShader.replace(output, 'gl_FragColor = vec4( texColor * skyGain, 1.0 );')}`;
   return sky;
 }
