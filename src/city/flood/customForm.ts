@@ -1,6 +1,7 @@
 import { limitRain, mostRainMm, RAIN_LIMITS, type CustomRain, type GroundState } from '../../hydrology/customStorm';
 import type { Monsoon } from '../../hydrology/typhoon';
 import { TRACKS, TYPHOON_LIMITS, type LngLat, type TyphoonSettings } from '../../hydrology/typhoonStorm';
+import { createOutlook } from './outlook';
 import type { CustomStorm } from './simulate';
 import { createStormMap } from './stormMap';
 
@@ -8,6 +9,8 @@ import { createStormMap } from './stormMap';
 
 export interface CustomForm {
   element: HTMLElement;
+  /** Show or hide the form. The quick estimate is only worked out once it shows. */
+  setOpen: (open: boolean) => void;
   /** Share of the calculation done, or undefined when none is running. */
   setProgress: (done: number | undefined) => void;
 }
@@ -29,7 +32,7 @@ const GROUND = `
       </select></label>`;
 
 const FOOT = `
-  <div class="flood-custom-foot">
+  <div class="flood-custom-foot" data-part="foot">
     <button type="submit" data-part="run">Calculate this flood</button>
     <button type="button" data-part="cancel" hidden>Stop</button>
     <progress data-part="bar" max="1" value="0" aria-label="Flood calculation" hidden></progress>
@@ -38,7 +41,7 @@ const FOOT = `
 
 const inWords = (seconds: number) => (seconds < 50 ? 'less than a minute' : seconds < 100 ? 'about a minute' : `about ${Math.round(seconds / 60)} minutes`);
 
-function createForm(id: string, fields: string, fill: (part: Part) => () => CustomStorm, handlers: CustomFormHandlers): CustomForm {
+function createForm(id: string, fields: string, fill: (part: Part, changed: () => void) => () => CustomStorm, handlers: CustomFormHandlers): CustomForm {
   const element = document.createElement('form');
   element.className = 'flood-custom';
   element.id = id;
@@ -49,7 +52,11 @@ function createForm(id: string, fields: string, fill: (part: Part) => () => Cust
     if (!found) throw new Error(`${id} has no part "${name}"`);
     return found;
   };
-  const read = fill(part);
+  const outlook = createOutlook();
+  part('foot').before(outlook.element);
+  const changed = () => { if (element.hidden === false) outlook.show(read()); };
+  const read = fill(part, changed);
+  element.addEventListener('input', changed);
   let startedMs = 0;
   element.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -59,6 +66,10 @@ function createForm(id: string, fields: string, fill: (part: Part) => () => Cust
 
   return {
     element,
+    setOpen: (open) => {
+      element.hidden = !open;
+      changed();
+    },
     setProgress: (done) => {
       const running = done !== undefined;
       if (done === 0) startedMs = performance.now();
@@ -145,7 +156,7 @@ export function createTyphoonForm(handlers: CustomFormHandlers): CustomForm {
         </select></label>
     </div>
   </div>`;
-  return createForm('flood-typhoon', fields, (part) => {
+  return createForm('flood-typhoon', fields, (part, changed) => {
     const track = part<HTMLSelectElement>('track');
     let path: LngLat[] = TRACKS[0].path;
     const read = (): TyphoonSettings => ({
@@ -153,7 +164,7 @@ export function createTyphoonForm(handlers: CustomFormHandlers): CustomForm {
       radiusKm: Number(part<HTMLInputElement>('radius').value), monsoon: part<HTMLSelectElement>('monsoon').value as Monsoon,
       ground: part<HTMLSelectElement>('ground').value as GroundState, surgeM: Number(part<HTMLSelectElement>('surge').value),
     });
-    const map = createStormMap((next) => { path = next; track.value = OWN_TRACK; });
+    const map = createStormMap((next) => { path = next; track.value = OWN_TRACK; changed(); });
     part('map').append(map.element);
     const show = () => {
       const { windKph, travelKph, radiusKm } = read();
@@ -167,6 +178,7 @@ export function createTyphoonForm(handlers: CustomFormHandlers): CustomForm {
     track.addEventListener('change', () => {
       path = TRACKS.find(({ id }) => id === track.value)?.path ?? path;
       map.setPath(path, read().radiusKm);
+      changed();
     });
     return () => {
       const settings = read();

@@ -133,7 +133,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   presets.after(...customs.map(({ form }) => form.element));
   /** Open one form and close the other. */
   const openCustom = (open: number | undefined) => customs.forEach(({ form }, index) => {
-    form.element.hidden = index !== open;
+    form.setOpen(index === open);
     customButtons[index].setAttribute('aria-expanded', String(index === open));
   });
   const customButtons = customs.map(({ label, form }, index) => {

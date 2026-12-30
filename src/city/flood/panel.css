@@ -35,6 +35,12 @@
 .flood-custom output { color: var(--ink); font-weight: 600; }
 .flood-custom input, .flood-custom select { flex: 1 1 100%; min-width: 0; }
 .flood-custom input { height: 34px; margin: 0; accent-color: #3987e5; cursor: pointer; }
+.flood-outlook { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.flood-outlook p { margin: 0 0 4px; }
+.flood-outlook div { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.flood-outlook span { color: var(--soft); }
+.flood-outlook div > span:first-child { min-width: 118px; }
+.flood-outlook strong { color: var(--ink); font-weight: 600; }
 .flood-custom-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
 #flood-panel .flood-custom [type='submit'] { background: #3987e5; border-color: #3987e5; }
 #flood-panel .flood-custom button:disabled { opacity: 0.5; cursor: default; }

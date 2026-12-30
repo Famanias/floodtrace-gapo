@@ -17,6 +17,7 @@ It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 mons
 - A storm player. Pick a storm and press play, or press a quick preset to start it at once, to see the rain, the rivers rise and the streets fill, with bridge levels and the barangays in water over time.
 - Typhoons you set yourself. Pick a track, drag its points on a map, and choose the storm's strength, speed and size and how strong the monsoon is. A small map shows the storm on its way while the flood plays. If the eye of a strong typhoon crosses the city, the wind and rain stop, the sky brightens, and then the wind comes back from the other side.
 - Rain you set yourself. Choose how much falls and over how many hours, how wet the ground is and how high the sea stands. The browser calculates the flood in the background, in about one to three minutes, and then plays it.
+- A quick estimate for the storm you are setting up: the likely bridge levels and buildings in water, and each barangay's chance of flooding. A small model that learned from made-up storms answers while you move the sliders, before the real calculation.
 - Flood calculations behind the player, for rainfall, rivers, tides and street water. The [flood notes](docs/data/hydrology.md) compare them with reported floods and list what they get wrong. Some settings are assumptions.
 
 **Only planned**
