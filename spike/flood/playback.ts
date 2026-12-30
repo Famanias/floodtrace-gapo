@@ -40,6 +40,15 @@ export function weatherAt(run: FloodRun, frame: number): StormWeather {
   };
 }
 
+/** Rain in the words that PAGASA uses for each hourly amount. */
+export function rainInWords(mmPerHour: number): string {
+  if (mmPerHour < 0.5) return 'No rain';
+  if (mmPerHour < 2.5) return 'Light rain';
+  if (mmPerHour < 7.5) return 'Moderate rain';
+  if (mmPerHour < 15) return 'Heavy rain';
+  return mmPerHour < 30 ? 'Intense rain' : 'Torrential rain';
+}
+
 export function rainSoFar(run: FloodRun, frame: number): number {
   const hour = frame * run.frameMinutes / 60;
   return run.rainfallMm.reduce((sum, rain, index) => sum + rain * clamp(hour - index, 0, 1), 0);

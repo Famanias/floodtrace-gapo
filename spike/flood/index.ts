@@ -40,8 +40,8 @@ export interface FloodViewOptions {
   goTo: (view: ViewSpec) => void;
   /** Asks for smooth full-speed drawing while the storm plays. */
   noteActivity: () => void;
-  /** Called when the storm starts showing and when the view returns to calm weather. */
-  onActive?: (active: boolean) => void;
+  /** Called when the storm starts showing, with its name, and when the view returns to calm weather. */
+  onActive?: (active: boolean, storm?: string) => void;
   /** Raindrops in a downpour. Lower it for phones. */
   rainDrops?: number;
   /** Keep the light as it is when a storm starts, for pictures taken at a chosen hour. */
@@ -52,6 +52,10 @@ export interface FloodViewOptions {
 
 export interface FloodView {
   ready: Promise<void>;
+  /** The storm player, for the page to place. */
+  element: HTMLElement;
+  /** Return to calm weather. */
+  end: () => void;
   update: (nowMs: number) => void;
   syncAtmosphere: (state: AtmosphereState, fogEnabled: boolean) => void;
 }
@@ -112,7 +116,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     effects.object.visible = next;
     labels.element.hidden = !next;
     panel.setActive(next);
-    options.onActive?.(next);
+    options.onActive?.(next, run?.name);
     if (next) {
       if (!followClock && !options.keepClock) options.setClock(DAYLIGHT_HOURS);
     } else {
@@ -145,6 +149,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
       water?.setRun(loaded.frames, loaded.run.tideM);
       labels.setRun(loaded.run);
       panel.setRun(loaded.run);
+      if (active) options.onActive?.(true, loaded.run.name);
       frame = 0;
       panel.setMessage('');
       show();
@@ -154,6 +159,12 @@ export function installFlood(options: FloodViewOptions): FloodView {
       panel.setMessage(`This storm could not be loaded: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
+  };
+
+  const end = () => {
+    setPlaying(false);
+    setActive(false);
+    options.noteActivity();
   };
 
   const panel = createFloodPanel(PLACES, {
@@ -168,7 +179,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     },
     onSeek: seek,
     onSpeed: (speed) => { hoursPerSecond = speed; },
-    onClear: () => { setPlaying(false); setActive(false); options.noteActivity(); },
+    onClear: end,
     onDepthColours: (enabled) => { water?.setDepthColours(enabled); options.noteActivity(); },
     onFollowClock: (enabled) => {
       followClock = enabled;
@@ -187,7 +198,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     },
   });
   labels.element.hidden = true;
-  document.body.append(labels.element, panel.element);
+  document.body.append(labels.element);
 
   const start = async () => {
     const [choices, cells] = await Promise.all([loadStormChoices(), loadFloodCells()]);
@@ -211,6 +222,8 @@ export function installFlood(options: FloodViewOptions): FloodView {
 
   return {
     ready,
+    element: panel.element,
+    end,
     update: (nowMs) => {
       const seconds = nowMs / 1000;
       const elapsed = Number.isFinite(lastMs) ? Math.min(0.25, (nowMs - lastMs) / 1000) : 0;
