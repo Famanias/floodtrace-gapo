@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AtmosphereState } from '../atmosphere';
 import type { StormWeather } from './playback';
 
-/** Rain is drawn as streaks in a box that travels with the camera, and cloud as a dome around it. */
+/** Rain is drawn as streaks in a box that travels with the camera. The clouds above it are in ../clouds. */
 
 export const DEFAULT_DROPS = 9000;
 const BOX = new THREE.Vector3(64, 44, 64);
@@ -10,7 +10,6 @@ const FALL_MPS = 9;
 /** How long the eye smears each drop, which sets the streak length. */
 const STREAK_SECONDS = 0.075;
 const DOWNPOUR_MM_PER_HOUR = 40;
-const DOME_RADIUS_M = 70_000;
 
 const RAIN_VERTEX = `
   attribute vec3 position;
@@ -36,55 +35,6 @@ const RAIN_FRAGMENT = `
   uniform float uOpacity;
   varying float vFade;
   void main() { gl_FragColor = vec4(uColour, uOpacity * vFade); }
-`;
-
-const DOME_VERTEX = `
-  varying vec3 vDirection;
-  void main() {
-    vDirection = position;
-    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
-  }
-`;
-
-const DOME_FRAGMENT = `
-  uniform vec3 uHorizon;
-  uniform vec3 uCloud;
-  uniform float uOvercast;
-  uniform vec2 uDrift;
-  varying vec3 vDirection;
-  float hash(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-  }
-  float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = p - i;
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-  }
-  float billows(vec2 p) {
-    float sum = 0.0;
-    float size = 0.5;
-    for (int octave = 0; octave < 5; octave += 1) {
-      sum += noise(p) * size;
-      p = mat2(1.6, 1.2, -1.2, 1.6) * p;
-      size *= 0.5;
-    }
-    return sum;
-  }
-  void main() {
-    vec3 direction = normalize(vDirection);
-    float up = max(direction.y, 0.0);
-    vec2 p = direction.xz / (up + 0.18) * 1.3 + uDrift;
-    float low = billows(p + billows(p * 0.7) * 1.4);
-    float shade = smoothstep(0.25, 0.75, low);
-    vec3 colour = mix(uCloud * 0.55, uCloud * 1.15, shade);
-    colour = mix(uHorizon, colour, smoothstep(0.02, 0.30, up));
-    float cover = smoothstep(1.0 - uOvercast * 1.25, 1.35 - uOvercast * 1.25, low + 0.25);
-    float alpha = mix(cover, 1.0, smoothstep(0.75, 1.0, uOvercast));
-    gl_FragColor = vec4(colour, alpha * smoothstep(0.0, 0.15, uOvercast));
-  }
 `;
 
 export interface StormEffects {
@@ -130,28 +80,9 @@ export function createStormEffects(drops = DEFAULT_DROPS): StormEffects {
   rain.frustumCulled = false;
   rain.renderOrder = 10;
 
-  const domeMaterial = new THREE.ShaderMaterial({
-    name: 'storm-cloud',
-    side: THREE.BackSide,
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      uHorizon: { value: new THREE.Color('#a3adb3') },
-      uCloud: { value: new THREE.Color('#a3adb3') },
-      uOvercast: { value: 0 },
-      uDrift: { value: new THREE.Vector2() },
-    },
-    vertexShader: DOME_VERTEX,
-    fragmentShader: DOME_FRAGMENT,
-  });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(DOME_RADIUS_M, 48, 24), domeMaterial);
-  dome.name = 'storm-cloud';
-  dome.frustumCulled = false;
-  dome.renderOrder = -5; // behind the sea and flood, which are transparent too
-
   const object = new THREE.Group();
   object.name = 'storm-effects';
-  object.add(rain, dome);
+  object.add(rain);
 
   const velocity = rainMaterial.uniforms.uVelocity.value as THREE.Vector3;
   const shift = rainMaterial.uniforms.uShift.value as THREE.Vector3;
@@ -176,19 +107,9 @@ export function createStormEffects(drops = DEFAULT_DROPS): StormEffects {
       rain.visible = weather.rainMmPerHour > 0.2;
       rainGeometry.setDrawRange(0, Math.round(drops * strength ** 0.6) * 2);
       rainMaterial.uniforms.uOpacity.value = 0.2 + 0.28 * strength;
-
-      dome.visible = weather.overcast > 0;
-      dome.position.copy(camera.position);
-      domeMaterial.uniforms.uOvercast.value = weather.overcast;
-      const drift = domeMaterial.uniforms.uDrift.value as THREE.Vector2;
-      drift.x -= velocity.x * elapsed * 0.0012;
-      drift.y -= velocity.z * elapsed * 0.0012;
     },
     syncAtmosphere: ({ lighting }) => {
-      const horizon = domeMaterial.uniforms.uHorizon.value as THREE.Color;
-      horizon.set(lighting.fogColor);
-      (domeMaterial.uniforms.uCloud.value as THREE.Color).set(lighting.hemiSkyColor);
-      (rainMaterial.uniforms.uColour.value as THREE.Color).copy(horizon).lerp(new THREE.Color(1, 1, 1), 0.35 * (1 - lighting.nightFactor) + 0.08);
+      (rainMaterial.uniforms.uColour.value as THREE.Color).set(lighting.fogColor).lerp(new THREE.Color(1, 1, 1), 0.35 * (1 - lighting.nightFactor) + 0.08);
     },
   };
 }

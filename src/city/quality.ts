@@ -3,6 +3,7 @@ import type { PlantQuality } from './vegetation';
 import type { RoadOptions } from './roads';
 import type { RoadsideOptions } from './roadside';
 import type { TrafficQuality } from './traffic';
+import type { CloudQuality } from './clouds';
 
 /** How much to draw. "Light" keeps the whole city on a phone by leaving out what a small screen hardly shows. */
 export interface Quality {
@@ -28,6 +29,7 @@ export interface Quality {
   roadside: RoadsideOptions;
   traffic: TrafficQuality;
   rainDrops: number;
+  clouds: CloudQuality;
   /** Free each mesh's memory once the graphics card has it. */
   dropMeshCopies: boolean;
   /** Lower the resolution when frames take too long. */
@@ -63,6 +65,7 @@ const FULL: Quality = {
   roadside: {},
   traffic: { vehicles: 4000, range: 1400, near: 120 },
   rainDrops: 9_000,
+  clouds: { width: 4096, height: 512, steps: 160, billows: 96 },
   dropMeshCopies: false,
   adaptResolution: false,
 };
@@ -96,6 +99,7 @@ const LIGHT: Quality = {
   roadside: { radius: 450 },
   traffic: { vehicles: 2400, range: 500, near: 45 },
   rainDrops: 2_500,
+  clouds: { width: 3072, height: 384, steps: 96, billows: 64 },
   dropMeshCopies: true,
   adaptResolution: true,
 };

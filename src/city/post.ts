@@ -14,6 +14,7 @@ import {
 // @ts-expect-error n8ao has no declaration file.
 import { N8AOPostPass } from 'n8ao';
 import { aoRadiusForDistance } from './tuning';
+import type { CloudShadows } from './clouds/shadows';
 
 interface AoPassHandle {
   enabled: boolean;
@@ -42,6 +43,7 @@ export function createPost(
   enableAoByDefault = false,
   /** Smooth edges with multisampling in the scene pass instead of SMAA's extra passes. */
   multisample = false,
+  cloudShadows?: CloudShadows,
 ): EffectComposer {
   const gl = renderer.getContext();
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
@@ -71,6 +73,8 @@ export function createPost(
   composer.addPass(
     new EffectPass(
       camera,
+      // Shade belongs to the light in the scene, so it comes before anything that grades the picture.
+      ...(cloudShadows ? [cloudShadows] : []),
       new ToneMappingEffect({ mode: ToneMappingMode.AGX }),
       contrast,
       new HueSaturationEffect({ saturation: 0.18 }),
