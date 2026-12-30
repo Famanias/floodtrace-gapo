@@ -11,7 +11,7 @@
 .ui-card {
   box-sizing: border-box;
   color: var(--ui-ink);
-  background: rgba(20, 24, 30, 0.93);
+  background: rgba(20, 24, 30, 0.96);
   border: 1px solid var(--ui-line);
   border-radius: 16px;
 }
@@ -151,7 +151,7 @@
   overscroll-behavior: contain;
   padding: 14px 16px 16px;
   color: var(--ui-ink);
-  background: rgba(20, 24, 30, 0.96);
+  background: rgba(20, 24, 30, 0.98);
   border: 1px solid var(--ui-line);
   border-radius: 16px;
 }
