@@ -8,6 +8,9 @@ import { viewToCamera, type CameraPose, type ViewSpec } from '../geo/view';
 import { applyView, clampAboveTerrain, flightMs, flightPose, groundShift } from './camera';
 import { VIEWS } from './heroes';
 import { installAtmosphere } from './atmosphere';
+import { createClouds } from './clouds';
+import { CloudShadows } from './clouds/shadows';
+import { FAIR_WEATHER } from './clouds/weather';
 import { createTerrain } from './terrain';
 import { installHud } from './hud';
 import { createDock } from './ui/dock';
@@ -31,6 +34,7 @@ import { buildCityWalls, loadBankRuns, pressGround } from './riverWallRuns';
 import { settleTrees } from './settleTrees';
 import { createSea, updateSeaAtmosphere } from './water';
 import { installFlood, type FloodView } from './flood';
+import { CLEAR_SKY } from './flood/stormLight';
 import { createOverlays } from './overlays';
 import { LANDMARK_OSM_IDS, landmarkClearings, loadLandmarks, loadLandmarkSites, type Landmarks } from './landmarks';
 import type { LandmarkId } from './landmarks/models';
@@ -123,7 +127,10 @@ async function start() {
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     // Without copies of the meshes there is nothing to draw from, so start again.
     if (quality.dropMeshCopies) location.reload();
-    else requestShadowUpdate();
+    else {
+      requestShadowUpdate();
+      clouds.redraw();
+    }
   });
   // The arrays of the building details are gone once they are drawn, but they are quick to build again.
   renderer.domElement.addEventListener('webglcontextlost', () => buildingDetails?.clear());
@@ -149,6 +156,9 @@ async function start() {
   const initialHours = Number.isFinite(parsedHour) ? parsedHour : capture ? 16.5 : liveClock.hours;
 
   const atmosphere = installAtmosphere(scene, VIEWS.overview.distance, renderer, initialHours, liveClock.dayOfYear, quality.shadowMapSize);
+  const cloudShadows = new CloudShadows(camera);
+  const clouds = createClouds(renderer, quality.clouds, { shadows: cloudShadows, still: capture });
+  scene.add(clouds.object);
 
   // Without the file there are no walls to fit the ground to; the layer below reports the failure.
   const bankRuns = await loadBankRuns().catch(() => []);
@@ -228,6 +238,7 @@ async function start() {
     const { keyLightDirection, keyLightIntensity, hemiIntensity } = atmosphere.state.lighting;
     traffic?.setLight(Math.max(lampsOn, 0.5 * roadWetness), keyLightDirection, 0.75 * (keyLightIntensity / (keyLightIntensity + 1.6 * hemiIntensity)) * (1 - lampsOn));
     flood?.syncAtmosphere(atmosphere.state, fogEnabled);
+    clouds.syncAtmosphere(atmosphere.state, fogEnabled);
     plants?.setSun(...atmosphere.state.lighting.keyLightDirection);
     renderer.toneMappingExposure = atmosphere.state.lighting.exposure;
   };
@@ -291,7 +302,7 @@ async function start() {
   let previous = performance.now();
   let post: EffectComposer | undefined;
   try {
-    post = createPost(renderer, scene, camera, aoEnabled, quality.multisample);
+    post = createPost(renderer, scene, camera, aoEnabled, quality.multisample, cloudShadows);
   } catch (error) {
     postEnabled = false;
     renderer.toneMapping = THREE.AgXToneMapping;
@@ -398,6 +409,7 @@ async function start() {
     instances: () => plants?.drawn() ?? 0,
     terrain,
     sea,
+    clouds: clouds.object,
     buildings,
     landmarks,
     landmarkNames: {
@@ -417,6 +429,7 @@ async function start() {
       updateSeaAtmosphere(sea, atmosphere.state, fogEnabled);
       if (riverMesh) updateSeaAtmosphere(riverMesh, atmosphere.state, fogEnabled);
       flood?.syncAtmosphere(atmosphere.state, fogEnabled);
+      clouds.syncAtmosphere(atmosphere.state, fogEnabled);
     },
     onLayerToggle: () => {
       showRivers();
@@ -447,6 +460,8 @@ async function start() {
   const stormHour = Number(params.get('stormHour') ?? Number.NaN);
   // Kept, because the trees may load after a storm has started.
   let wind = CALM_WIND;
+  let stormSky = CLEAR_SKY;
+  const showWeather = () => clouds.setWeather({ ...FAIR_WEATHER, ...stormSky, ...wind });
   flood = installFlood({
     scene,
     camera,
@@ -454,6 +469,8 @@ async function start() {
     seaMask: seaBytes,
     sea,
     setStorm: (sky) => {
+      stormSky = sky;
+      showWeather();
       atmosphere.setStorm(sky);
       // Streets shine in any real rain, and stay damp under storm cloud.
       roadWetness = Math.max(Math.min(1, sky.rainMmPerHour / 5), 0.45 * sky.overcast);
@@ -462,6 +479,7 @@ async function start() {
     setWind: (next) => {
       wind = next ?? CALM_WIND;
       plants?.setWind(wind);
+      showWeather();
     },
     setClock: chooseTime,
     goTo: flyTo,
@@ -669,6 +687,7 @@ async function start() {
     // Pictures for comparison must always show the same, so nobody drives in them.
     vehiclesInSight = roads.visible && traffic ? traffic.update(camera, capture ? 0 : dt / 1000) : 0;
 
+    clouds.update(now);
     renderer.info.reset();
     if (post && postEnabled) {
       setPostDistance(post, dist);

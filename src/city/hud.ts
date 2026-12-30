@@ -18,6 +18,7 @@ export interface HudOptions {
   instances: () => number;
   terrain: THREE.Object3D;
   sea: THREE.Object3D;
+  clouds: THREE.Object3D;
   buildings: THREE.Object3D;
   landmarks: THREE.Object3D;
   landmarkNames: { visible: boolean };
@@ -57,6 +58,7 @@ export function installHud(options: HudOptions): Hud | undefined {
     { name: 'vegetation', checked: true, label: 'Trees and plants' },
     { name: 'roads', checked: true, label: 'Roads' },
     { name: 'sea', checked: true, label: 'Sea and rivers' },
+    { name: 'clouds', checked: true, label: 'Clouds' },
     { name: 'terrain', checked: true, label: 'Ground' },
   ];
   const picture: Toggle[] = [
@@ -120,6 +122,7 @@ export function installHud(options: HudOptions): Hud | undefined {
       vegetation: options.vegetation,
       roads: options.roads,
       sea: options.sea,
+      clouds: options.clouds,
       'streams / basins': options.overlays,
     })[name];
 
