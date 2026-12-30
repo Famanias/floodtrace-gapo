@@ -25,6 +25,8 @@ export interface TyphoonWeather {
   pressureHpa: number;
   /** Rain in the hills above the city, from the storm and the monsoon together. */
   rainMmPerHour: number;
+  /** 1 inside a clear eye, 0 outside it or in a storm too weak to have one. */
+  eye: number;
 }
 
 /** Pressure around a storm in the Philippine Sea. */
@@ -121,6 +123,20 @@ export function stormRain(distanceKm: number, windKph: number): number {
   return Math.max(0, inchesPerDay) * 25.4 / 24;
 }
 
+const ramp = (low: number, high: number, value: number) => {
+  const share = Math.min(1, Math.max(0, (value - low) / (high - low)));
+  return share * share * (3 - 2 * share);
+};
+
+/**
+ * How far a place is inside the eye. Only a storm near typhoon strength clears one. The strongest wind blows in the
+ * ring of cloud around it, so the eye ends a little before that. The rain formula is an average over many storms and
+ * leaves the eye wet, which is why this is separate.
+ */
+export function eyeShare(distanceKm: number, radiusKm: number, windKph: number): number {
+  return ramp(95, 125, windKph) * (1 - ramp(0.45, 0.85, distanceKm / radiusKm));
+}
+
 export function isSeaWind(fromDeg: number): boolean {
   return bearing(fromDeg) >= SEA_FROM_DEG[0] && bearing(fromDeg) <= SEA_FROM_DEG[1];
 }
@@ -160,11 +176,13 @@ export function weatherAt(typhoon: Typhoon, hour: number, place: readonly [numbe
   // Lonfat et al. (2007) and its later tests: each kilometre that air climbs in an hour adds the storm's own rain once more.
   const climb = HILL_SLOPE * uphillKph;
   const hills = Math.max(0, 1 + (climb > 0 ? climb : climb * SINKING_SHARE));
+  const eye = eyeShare(distanceKm, radiusKm, peakKph);
   const windKph = Math.hypot(...wind) * (overSea ? 1 : LAND_WIND);
   return {
     distanceKm, bearingDeg: bearing(fromCentreDeg + 180), windKph, windFromDeg: fromDeg(wind),
     gustKph: windKph * (overSea ? GUST_OFF_SEA : GUST_OFF_LAND),
     pressureHpa: OUTER_HPA - dropHpa * (1 - Math.exp(-ratio)),
-    rainMmPerHour: stormRain(distanceKm, peakKph) * hills + rainPerKph * Math.min(MONSOON_WIND_LIMIT_KPH, Math.max(0, uphillKph)),
+    rainMmPerHour: (1 - eye) * (stormRain(distanceKm, peakKph) * hills + rainPerKph * Math.min(MONSOON_WIND_LIMIT_KPH, Math.max(0, uphillKph))),
+    eye,
   };
 }

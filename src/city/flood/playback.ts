@@ -1,5 +1,7 @@
 import type { FloodRun, TyphoonPath } from '../../hydrology/floodRun';
 
+import { cityWeather } from '../../hydrology/typhoonStorm';
+
 /** Pure lookups into a flood run at a fractional frame number. */
 
 const MINUTE_MS = 60_000;
@@ -25,18 +27,42 @@ export function valueAt(values: readonly number[], position: number): number {
   return values[index] + (values[next] - values[index]) * (at - index);
 }
 
+/** Compass directions turn the short way round, so 350 and 10 degrees meet at north. */
+function directionAt(degrees: readonly number[], position: number): number {
+  const at = clamp(position, 0, degrees.length - 1);
+  const from = degrees[Math.floor(at)];
+  const turn = ((degrees[Math.min(degrees.length - 1, Math.floor(at) + 1)] - from + 540) % 360) - 180;
+  return (from + turn * (at - Math.floor(at)) + 360) % 360;
+}
+
+/** Storm cloud reaches the city from this far away, and closes the sky at the second distance. */
+const CLOUD_REACH_KM = [700, 250] as const;
+
+/** The weather of a moving typhoon changes within the hour, most of all in its eye, so it is worked out again here. */
+function typhoonWeather({ hours, radiusKm, monsoon }: TyphoonPath, hour: number): StormWeather & { eye: number } {
+  const track = hours.map(({ lngLat, windKph }, at) => ({ hour: at, lngLat, windKph }));
+  const { distanceKm, windKph, windFromDeg, rainMmPerHour, eye } = cityWeather({ track, radiusKm }, monsoon, clamp(hour, 0, hours.length - 1));
+  const near = clamp((CLOUD_REACH_KM[0] - distanceKm) / (CLOUD_REACH_KM[0] - CLOUD_REACH_KM[1]), 0, 1);
+  return { rainMmPerHour, windKph, windFromDeg, overcast: 0.35 + 0.65 * near, eye };
+}
+
 export function weatherAt(run: FloodRun, frame: number): StormWeather {
   const hour = frame * run.frameMinutes / 60;
   // Each hourly rain total belongs to the middle of its hour.
   const rainMmPerHour = valueAt(run.rainfallMm, hour - 0.5);
   let recent = 0;
   for (let back = -3; back <= 3; back += 1) recent = Math.max(recent, valueAt(run.rainfallMm, hour - 0.5 + back) * (1 - Math.abs(back) / 5));
-  const from = run.windDirDeg[clamp(Math.floor(hour), 0, run.windDirDeg.length - 1)];
+  const overcast = clamp(0.35 + 0.65 * recent / FULL_OVERCAST_MM_PER_HOUR, 0, 1);
+  if (run.typhoon) {
+    const { eye, ...weather } = typhoonWeather(run.typhoon, hour);
+    // Inside the eye the sky opens, with the ring of cloud still all around.
+    return { ...weather, overcast: Math.max(weather.overcast, overcast) * (1 - 0.75 * eye) };
+  }
   return {
     rainMmPerHour,
     windKph: valueAt(run.windKph, hour),
-    windFromDeg: from,
-    overcast: clamp(0.35 + 0.65 * recent / FULL_OVERCAST_MM_PER_HOUR, 0, 1),
+    windFromDeg: directionAt(run.windDirDeg, hour),
+    overcast,
   };
 }
 
@@ -103,8 +129,12 @@ export function clockAt(run: FloodRun, frame: number): LocalClock {
 }
 
 /** Where a typhoon is and how it feels in the city, at an hour of its run. */
-export function stormInWords({ hours }: TyphoonPath, hour: number): string {
-  const { distanceKm, windKph, gustKph } = hours[Math.min(hours.length - 1, Math.max(0, Math.round(hour)))];
+export function stormInWords({ hours, radiusKm, monsoon }: TyphoonPath, hour: number): string {
+  const now = clamp(hour, 0, hours.length - 1);
+  const track = hours.map(({ lngLat, windKph }, at) => ({ hour: at, lngLat, windKph }));
+  const city = cityWeather({ track, radiusKm }, monsoon, now);
+  const [distanceKm, windKph, gustKph] = [city.distanceKm, valueAt(hours.map((at) => at.windKph), now), city.gustKph].map(Math.round);
+  if (city.eye > 0.5) return `The eye is over the city. Around it the wind still blows at ${windKph} km/h.`;
   const where = distanceKm < 15 ? 'The centre is over the city' : `The centre is ${distanceKm} km away`;
   return `${where}, with ${windKph} km/h wind near it. Gusts in the city reach ${gustKph} km/h.`;
 }

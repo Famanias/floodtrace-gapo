@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centralPressure, isSeaWind, stormRain, weatherAt, type Monsoon, type Typhoon } from './typhoon';
+import { centralPressure, eyeShare, isSeaWind, stormRain, weatherAt, type Monsoon, type Typhoon } from './typhoon';
 import { CITY, followPath, isOverLuzon, seaRise, TRACKS, TYPHOON_PRESETS, typhoonStorm, type TyphoonSettings } from './typhoonStorm';
 
 const KPH_PER_KNOT = 1.852;
@@ -63,11 +63,13 @@ describe('a moving typhoon', () => {
   });
 
   it('is calm in the eye', () => {
-    const typhoon = followPath({ ...settings, path: pathOf('over'), radiusKm: 40 });
+    const typhoon = followPath({ ...settings, path: pathOf('over'), radiusKm: 40, windKph: 200 });
     const winds = typhoon.track.map(({ hour }) => weatherAt(typhoon, hour, CITY));
     const eye = winds.reduce((best, now) => (now.distanceKm < best.distanceKm ? now : best));
     expect(eye.distanceKm).toBeLessThan(15);
     expect(eye.windKph).toBeLessThan(Math.max(...winds.map(({ windKph }) => windKph)) / 2);
+    expect(eye.rainMmPerHour).toBeLessThan(0.5);
+    expect(eyeShare(0, 40, 80)).toBe(0); // a tropical storm has no clear eye
   });
 
   it('weakens over Luzon and keeps its strength at sea', () => {
@@ -82,6 +84,14 @@ describe('a moving typhoon', () => {
     const total = (change: Partial<TyphoonSettings>) => run(change).storm.rainfallMm.reduce((sum, mm) => sum + mm, 0);
     expect(total({ travelKph: 12 })).toBeGreaterThan(total({ travelKph: 30 }) * 1.3);
     expect(total({ monsoon: 'strong' })).toBeGreaterThan(total({ monsoon: 'normal' }));
+  });
+
+  it('names the eye when it crosses the city, and the closest moment when it does not', () => {
+    const textOf = (change: Partial<TyphoonSettings>) => run(change).label.typhoon?.moments.map(({ text }) => text);
+    expect(textOf({ path: pathOf('over'), windKph: 200 })).toEqual([
+      'The eye reaches the city. Wind and rain stop for a while', expect.stringContaining('Strong wind returns from the south'),
+    ]);
+    expect(textOf({ path: pathOf('north') })).toEqual([expect.stringMatching(/^The storm passes closest, 1\d\d km away$/)]);
   });
 
   it('gives one weather value for each hour, and storm positions up to the end', () => {

@@ -32,7 +32,7 @@ export interface CloudForm {
 export const FAIR_WEATHER: CloudWeather = { overcast: 0, rainMmPerHour: 0, ...CALM_WIND };
 
 const HEAVY_RAIN_MM_PER_HOUR = 30;
-/** Wind that starts to tear the cloud, and wind that tears it fully. The strongest storm here reaches 50 km/h. */
+/** Wind that starts to tear the cloud, and wind that tears it fully. The recorded storms reach 50 km/h, and a set-up typhoon far more. */
 const TEARING_KPH = [12, 45] as const;
 /** Clouds ride in faster wind than the one felt on the ground. */
 const WIND_ALOFT = 1.6;
