@@ -8,6 +8,8 @@ const NAMES: Record<string, string> = {
 export interface LoadingNote {
   waitFor: (layer: string) => void;
   done: (layer: string) => void;
+  /** The layer is not coming. Say so if the person would miss it. */
+  failed: (layer: string) => void;
   /** The ground can be seen, so shrink the cover to a small note. */
   sceneReady: () => void;
 }
@@ -16,13 +18,18 @@ export interface LoadingNote {
 export function showLoading(): LoadingNote {
   const element = document.getElementById('loading');
   const waiting = new Set<string>();
+  const missing = new Set<string>();
   let downloaded = '';
   let scene = false;
   const refresh = () => {
     if (!element) return;
-    element.hidden = scene && waiting.size === 0;
-    const names = [...waiting].map((layer) => NAMES[layer]).filter(Boolean);
-    element.textContent = !scene ? `Loading Olongapo 3D${downloaded || '…'}` : `Adding ${names.join(', ') || 'details'}${downloaded || '…'}`;
+    const wordsFor = (layers: Set<string>) => [...layers].map((layer) => NAMES[layer]).filter(Boolean).join(', ');
+    element.hidden = scene && waiting.size === 0 && missing.size === 0;
+    if (scene && waiting.size === 0 && missing.size > 0) {
+      element.textContent = `Could not load: ${wordsFor(missing)}. Reload the page to try again.`;
+      return;
+    }
+    element.textContent = !scene ? `Loading Olongapo 3D${downloaded || '…'}` : `Adding ${wordsFor(waiting) || 'details'}${downloaded || '…'}`;
   };
   watchProgress(({ received, total }) => {
     const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
@@ -32,6 +39,11 @@ export function showLoading(): LoadingNote {
   return {
     waitFor: (layer) => { waiting.add(layer); refresh(); },
     done: (layer) => { waiting.delete(layer); refresh(); },
+    failed: (layer) => {
+      waiting.delete(layer);
+      if (NAMES[layer]) missing.add(layer);
+      refresh();
+    },
     sceneReady: () => { scene = true; element?.classList.add('note'); refresh(); },
   };
 }
