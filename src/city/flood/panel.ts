@@ -2,6 +2,8 @@ import './panel.css';
 import { gaugeStatus, keyMoments, type FloodRun } from '../../hydrology/floodRun';
 import { createCharts, GAUGE_COLOURS } from './charts';
 import type { StormChoice } from './load';
+import { createCustomForm } from './customForm';
+import { CUSTOM_ID, type CustomRain } from '../../hydrology/customStorm';
 import { buildingsInWater, clockAt, floodedBarangays, rainInWords, rainSoFar, valueAt, weatherAt } from './playback';
 import { friendlyTime } from '../ui/clock';
 import { DEPTH_CLASSES } from './water';
@@ -16,6 +18,11 @@ export interface PlaceButton { id: string; label: string }
 
 export interface PanelHandlers {
   onStorm: (id: string) => void;
+  /** A quick preset opens and plays at once. */
+  onPreset: (id: string) => void;
+  /** Calculate a flood from rain that the person set. */
+  onCustom: (settings: CustomRain) => void;
+  onCustomCancel: () => void;
   onPlay: () => void;
   onSeek: (frame: number) => void;
   onSpeed: (hoursPerSecond: number) => void;
@@ -34,9 +41,12 @@ export interface FloodPanel {
   /** Whether the storm shows in the 3D view, as opposed to calm weather. */
   setActive: (active: boolean) => void;
   setMessage: (message: string) => void;
+  /** Share of a custom flood that is calculated, or undefined when none is running. */
+  setCustomProgress: (done: number | undefined) => void;
 }
 
 const TEMPLATE = `
+  <div class="flood-presets" data-part="presets" role="group" aria-label="Quick presets" hidden></div>
   <div class="flood-bar">
     <button type="button" class="flood-play" data-part="play" aria-label="Play the storm" disabled></button>
     <div class="flood-heading">
@@ -112,10 +122,23 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   const speed = part<HTMLButtonElement>('speed');
   const clear = part<HTMLButtonElement>('clear');
   const more = part<HTMLButtonElement>('more');
+  const presets = part('presets');
   const gauges = part('gauges');
   const legend = part('legend');
   const barangayRows = part('barangays');
   const moments = part('moments');
+  const custom = createCustomForm({ onRun: handlers.onCustom, onCancel: handlers.onCustomCancel });
+  presets.after(custom.element);
+  const customButton = document.createElement('button');
+  customButton.type = 'button';
+  customButton.textContent = 'Set your own rain';
+  customButton.setAttribute('aria-controls', custom.element.id);
+  customButton.setAttribute('aria-expanded', 'false');
+  const openCustom = (open: boolean) => {
+    custom.element.hidden = !open;
+    customButton.setAttribute('aria-expanded', String(open));
+  };
+  customButton.addEventListener('click', () => openCustom(custom.element.hidden !== false));
   const charts = createCharts(handlers.onSeek);
   part('charts').append(charts.element);
 
@@ -229,6 +252,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       link.textContent = source.name;
       return link;
     });
+    part('sources').hidden = links.length === 0;
     part('sources').replaceChildren('Sources: ', ...links.flatMap((link, index) => (index === 0 ? [link] : ['; ', link])));
   };
 
@@ -276,17 +300,39 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
     current?.setAttribute('aria-current', 'true');
     // Tell the story in words as the storm plays: the last thing that happened.
     if (current) part('happening').textContent = current.lastChild?.textContent ?? '';
-    else part('happening').textContent = frame > 0 ? 'The storm is starting' : 'Press play to watch the storm';
+    else part('happening').textContent = frame > 0 ? 'The rivers are still low' : 'Press play to watch the storm';
   };
 
   return {
     element,
     setChoices: (choices, selected) => {
-      storm.replaceChildren(...choices.map(({ id, name }) => new Option(name, id, id === selected, id === selected)));
+      const group = (label: string, members: readonly StormChoice[]) => {
+        const element = document.createElement('optgroup');
+        element.label = label;
+        element.append(...members.map(({ id, name }) => new Option(name, id, id === selected, id === selected)));
+        return element;
+      };
+      const own = choices.filter(({ id }) => id === CUSTOM_ID);
+      const quick = choices.filter(({ id, preset }) => id !== CUSTOM_ID && preset !== undefined);
+      storm.replaceChildren(group('Real storms', choices.filter(({ preset }) => preset === undefined)));
+      if (quick.length > 0) storm.append(group('Quick presets', quick));
+      if (own.length > 0) storm.append(group('Your rain', own));
+      presets.hidden = false;
+      presets.replaceChildren(...quick.map(({ id, name, preset }) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.storm = id;
+        const amount = document.createElement('span');
+        amount.textContent = preset ?? '';
+        button.append(name, amount);
+        button.addEventListener('click', () => handlers.onPreset(id));
+        return button;
+      }), customButton);
     },
     setRun: (next) => {
       run = next;
       storm.value = next.id;
+      for (const button of presets.querySelectorAll<HTMLElement>('[data-storm]')) button.setAttribute('aria-pressed', String(button.dataset.storm === next.id));
       shownAt = Number.NaN;
       scrubber.max = String(next.frames - 1);
       scrubber.disabled = false;
@@ -296,6 +342,8 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       buildCheck(next);
       buildAbout(next);
       charts.setRun(next);
+      // The settings have done their work, and would cover the flood they made.
+      if (next.id === CUSTOM_ID) openCustom(false);
     },
     setFrame: (frame) => {
       scrubber.value = String(frame);
@@ -316,5 +364,6 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       target.textContent = message;
       target.hidden = message === '';
     },
+    setCustomProgress: custom.setProgress,
   };
 }

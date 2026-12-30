@@ -78,6 +78,8 @@ def storm_event(storm: Mapping, era5: Mapping, constants: Mapping, power: float)
         own = [r for time, r in zip(times, raw) if begin <= time < begin + timedelta(hours=storm["hours"])]
         times = [begin + timedelta(hours=h) for h in range(storm["hours"])]
         rain = [value * ratio for value in sharpen(own, power)]
+    if storm.get("dry_outside_totals"):
+        rain = [value if any(_local(w["from"]) <= time < _local(w["to"]) for w in windows) else 0.0 for time, value in zip(times, rain)]
     by_time = dict(zip(times, rain))
     steps = [_local(storm["start"]) + timedelta(hours=h) for h in range(storm["hours"])]
     rows = [hourly[time.astimezone(timezone.utc)] for time in steps]

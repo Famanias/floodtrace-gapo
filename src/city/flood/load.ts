@@ -3,7 +3,8 @@ import { fetchData } from '../../data/fetchData';
 
 const ROOT = 'flood';
 
-export interface StormChoice { id: string; name: string }
+/** `preset` holds the rain in a few words, for the quick presets only. */
+export interface StormChoice { id: string; name: string; preset?: string }
 export interface LoadedRun { run: FloodRun; frames: Int16Array[] }
 
 async function get(path: string): Promise<Response> {

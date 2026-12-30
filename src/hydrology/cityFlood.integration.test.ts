@@ -70,4 +70,22 @@ describe('city flood model', () => {
       expect(depth / (network.nodeBank[node] - network.nodeBed[node]), name).toBeLessThan(0.45);
     }
   }, 60000);
+
+  it('floods more on soaked ground than on dry ground', async () => {
+    const { model } = await cityModel();
+    const highest = (ground: { wetGround: boolean; earlierRainMm?: number[] }) => {
+      let total = 0;
+      simulateCity(model, { rainfallMm: [40, 0, 0], tideM: [0.3, 0.3, 0.3], ...ground }, ({ surface }) => {
+        let sum = 0;
+        for (const cell of model.domain.channelCell) sum += surface[cell];
+        total = Math.max(total, sum / model.domain.channelCell.length);
+      });
+      return total;
+    };
+    const dry = highest({ wetGround: false });
+    const wet = highest({ wetGround: true });
+    const soaked = highest({ wetGround: true, earlierRainMm: Array<number>(24).fill(100 / 24) });
+    expect(wet).toBeGreaterThan(dry + 0.05);
+    expect(soaked).toBeGreaterThan(wet + 0.05);
+  }, 60000);
 });

@@ -50,3 +50,14 @@ def test_era5_rain_that_came_late_is_moved_earlier():
     assert rain(0).index(max(rain(0))) == 9
     assert rain(2).index(max(rain(2))) == 7
     assert sum(rain(2)) == pytest.approx(40, abs=0.05)
+
+
+def test_a_preset_stays_dry_outside_its_measured_days():
+    storm = {
+        "id": "preset", "name": "Preset", "start": "2024-07-24T00:00", "hours": 5, "dry_outside_totals": True, "sources": [],
+        "totals": [{"from": "2024-07-24T00:00", "to": "2024-07-24T03:00", "mm": 30}],
+    }
+    begin = datetime(2024, 7, 23, 16)
+    era5 = {"retrieved": "2024-08-01", "hoursUtc": {(begin + timedelta(hours=h)).strftime("%Y-%m-%dT%H"): [2.0, 1.0, 1.0, 27.0, 25.0] for h in range(8)}}
+    rain = storm_event(storm, era5, {"epoch": "2024-01-01T00:00:00Z", "constituents": []}, 1.0)["weather"]["rainfallMm"]
+    assert rain == pytest.approx([10, 10, 10, 0, 0])

@@ -1,5 +1,15 @@
 [
   {
+    "id": "light-rain",
+    "name": "Light rain",
+    "preset": "47 mm in a day"
+  },
+  {
+    "id": "heavy-monsoon",
+    "name": "Heavy monsoon rain",
+    "preset": "569.5 mm in two days"
+  },
+  {
     "id": "monsoon-2026-08-28",
     "name": "28 August 2026 monsoon flood"
   },

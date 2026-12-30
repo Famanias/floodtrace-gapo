@@ -5,6 +5,34 @@
 # ERA5 averages rain over about 28 km. Raising it to this power restores some of the peaks a gauge would see.
 sharpening = 1.4
 
+# Quick presets: rain that was measured in the city, without the history of one storm. The app shows "Day 1" and not a date.
+[[storms]]
+id = "light-rain"
+name = "Light rain"
+# The wind and tide are those of 30 August. ERA5 is not saved for the 26th, when the rain was measured.
+start = "2026-08-30T00:00"
+hours = 30
+# 47 mm fell on 26 August 2026. How it fell is assumed: showers all day, never more than 4.5 mm in an hour.
+hourly = [1.0, 1.5, 2.0, 3.0, 3.5, 2.5, 1.5, 1.0, 0.5, 1.0, 2.0, 3.0, 4.0, 4.5, 3.5, 2.5, 2.0, 1.5, 1.0, 1.0, 1.5, 1.5, 1.0, 0.5, 0, 0, 0, 0, 0, 0]
+sources = [
+  { name = "Olongapo DRRMO: daily rain at the Kalaklan station, 26 August 2026", url = "https://www.facebook.com/DRRMO.OlongapoCity" },
+]
+
+[[storms]]
+id = "heavy-monsoon"
+name = "Heavy monsoon rain"
+start = "2026-08-28T00:00"
+hours = 56
+era5_late_hours = 2
+dry_outside_totals = true
+totals = [
+  { from = "2026-08-28T00:00", to = "2026-08-29T00:00", mm = 311.5 },
+  { from = "2026-08-29T00:00", to = "2026-08-30T00:00", mm = 258.0 },
+]
+sources = [
+  { name = "Olongapo DRRMO: daily rain at the Kalaklan station, 28 and 29 August 2026", url = "https://www.facebook.com/DRRMO.OlongapoCity" },
+]
+
 [[storms]]
 id = "monsoon-2013"
 name = "September 2013 monsoon flood"

@@ -84,6 +84,9 @@ const partsFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Manila', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
+/** Days since 1970 in Olongapo. */
+const dayOf = (date: Date) => Math.floor((date.getTime() + 8 * 60 * MINUTE_MS) / (24 * 60 * MINUTE_MS));
+
 export interface LocalClock { day: string; time: string; hours: number; dayOfYear: number }
 
 /** The moment as a person in Olongapo would read it. */
@@ -92,7 +95,7 @@ export function clockAt(run: FloodRun, frame: number): LocalClock {
   const parts = Object.fromEntries(partsFormat.formatToParts(date).map(({ type, value }) => [type, value]));
   const local = new Date(date.getTime() + 8 * 60 * MINUTE_MS);
   return {
-    day: `${parts.weekday} ${parts.day} ${parts.month} ${parts.year}`,
+    day: run.preset === undefined ? `${parts.weekday} ${parts.day} ${parts.month} ${parts.year}` : `Day ${dayOf(date) - dayOf(dateAt(run, 0)) + 1}`,
     time: `${parts.hour}:${parts.minute}`,
     hours: local.getUTCHours() + local.getUTCMinutes() / 60,
     dayOfYear: Math.floor((local.getTime() - Date.UTC(local.getUTCFullYear(), 0, 1)) / (24 * 60 * MINUTE_MS)) + 1,

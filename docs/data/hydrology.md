@@ -6,7 +6,7 @@ The 3D demo plays floods that were calculated ahead of time by `bun run simulate
 
 ## From rain to street water
 
-1. **Rain.** `pipeline/storms.toml` lists six storms with their recorded rain totals. ERA5 weather model data gives the hour-by-hour pattern, which the pipeline scales so that each recorded period adds up to its total. `era5_late_hours` moves that pattern earlier where the bridges show that the rain came sooner.
+1. **Rain.** `pipeline/storms.toml` lists six storms and two quick presets with their recorded rain totals. ERA5 weather model data gives the hour-by-hour pattern, which the pipeline scales so that each recorded period adds up to its total. `era5_late_hours` moves that pattern earlier where the bridges show that the rain came sooner.
 2. **Hills.** Rain on the hills becomes runoff with the SCS curve-number method, `R = (P − Ia)² / (P − Ia + S)` with `S = 25400 / CN − 254`. Just under half of it passes two storage tanks in a row and reaches the rivers within hours, sooner in small rivers than in large ones. The rest seeps out of a third, much larger tank over days. Storms in the monsoon start on wet ground, and most runs begin with a day or more of earlier rain that is not shown.
 3. **City.** Below 25 m, water moves between 30 m squares every few seconds. The method is the local inertial form of the shallow water equations (Bates and others, 2010), with rivers narrower than a square handled as channels inside it (Neal and others, 2012). The code is in `src/hydrology/overland.ts` and `src/hydrology/cityFlood.ts`.
 4. **Drains and sea.** Street drains remove up to 15 mm an hour. The canal between the city and the Freeport is open to the bay. The tide, calculated from its known cycles, sets the water level at the coast and holds the rivers back when it is high.
@@ -29,7 +29,7 @@ Each run checks that no water is created or lost. The river part of the calculat
 
 The fitted settings were chosen with the readings of 28 and 29 August 2026. The rain of 17 August is an estimate that also suits that day's readings, so neither storm is an independent test. The model still has to prove itself on the next flood with recorded rain.
 
-All six storms run through the rivers as they are now. The Kalaklan was dredged in 2021 and walls were added from 2022 to 2025, so the floods of 2011 and 2013 come out smaller here than they were.
+All storms run through the rivers as they are now. The Kalaklan was dredged in 2021 and walls were added from 2022 to 2025, so the floods of 2011 and 2013 come out smaller here than they were.
 
 ## Comparison with what was reported
 
@@ -70,6 +70,40 @@ The city reads its rivers on a scale where 4.0 m means the river is spilling. Th
 On 28 and 29 August the model is 0.40 m off on average, and 13 of 18 readings are within 0.5 m. Before the rivers were corrected it was 1.04 m off, with 5 of 18 within 0.5 m, and it kept all three rivers above spilling level through the night. On 17 August it is 0.38 m off on average.
 
 The largest error left is at 01:00 on 29 August, when the model is 0.5 to 1.2 m too high. The rivers had already fallen, but the estimated hourly rain has not eased yet. Hourly rain from the city's Kalaklan station would show whether the rain or the rivers are at fault. `src/hydrology/august2026.integration.test.ts` fails if a change makes these comparisons worse.
+
+### Quick presets
+
+A preset uses rain that was measured in the city, without the date or history of one storm. The app counts its days instead of naming a date.
+
+| Preset | Rain | Highest at the bridges | Most buildings in water |
+|---|---|---|---:|
+| Light rain | 47 mm in a day, measured on 26 August 2026. The spread over the day is assumed, at most 4.5 mm an hour | 2.2 m at Del Rosario, so no river spills | 20 |
+| Heavy monsoon rain | 311.5 and 258 mm, measured on 28 and 29 August 2026 | 4.8, 4.4 and 4.2 m, so all three spill | 1,614 |
+
+The heavy preset floods less than the 28 August run because it leaves out the 118 mm that fell the day before. Its wind and tide are those of 28 and 29 August. Light rain uses those of 30 August.
+
+### Rain set by hand
+
+"Set your own rain" runs the same model as the saved storms, inside the browser (`src/hydrology/customStorm.ts`). Nothing is uploaded or saved, and the result is gone when the page closes.
+
+| Setting | Range | What it does |
+|---|---|---|
+| Rain in total | 10 to 800 mm, with no hour above 150 mm | Heaviest in the middle of the chosen hours, and the same everywhere in the city |
+| Falls over | 1 to 48 hours | Another 12 dry hours follow, so that the rivers can be seen falling |
+| Ground before the rain | Dry, wet or soaked | Soaked means that 100 mm fell over the day before |
+| Sea level | Normal, 0.5 m or 2.5 m higher | Added to the tide of 28 August 2026 for the whole storm |
+
+The same 300 mm in 24 hours gives:
+
+| Ground and sea | Highest at Del Rosario, Sta. Rita and Kalaklan | Most buildings in water |
+|---|---|---:|
+| Dry ground | 3.6, 3.3 and 3.1 m | 455 |
+| Wet ground | 4.0, 3.6 and 3.4 m | 536 |
+| Soaked ground | 4.2, 3.7 and 3.5 m | 622 |
+| Wet ground, sea 0.5 m higher | 4.0, 3.6 and 3.4 m | 536 |
+| Wet ground, sea 2.5 m higher | 4.0, 3.6 and 3.8 m | 844 |
+
+Short, violent rain is the least certain part. 100 mm in 3 hours raises the rivers as high as 300 mm in a day, and no bridge reading from such a burst was found to check that against. In the severe surge the sea stands high from the first hour to the last, while a real surge lasts a few hours.
 
 ### With no rain
 
