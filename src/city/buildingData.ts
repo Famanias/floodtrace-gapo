@@ -19,6 +19,8 @@ export interface Footprint {
   /** Flat [x0, z0, x1, z1, ...]. The outer ring runs counterclockwise on a map with north up. */
   outer: Float32Array;
   holes: Float32Array[];
+  /** Set on a part of a building that steps down a hill: the outline and area of all of it. */
+  whole?: { outer: Float32Array; areaM2: number };
 }
 
 const COLUMN_TYPES = { f4: Float32Array, u4: Uint32Array, u2: Uint16Array, u1: Uint8Array } as const;

@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "buildings": 58070,
-  "records": 58071,
-  "byteLength": 2689270,
+  "buildings": 58062,
+  "records": 58063,
+  "byteLength": 2688998,
   "kinds": [
     "other",
     "house",
@@ -18,44 +18,44 @@
   "heightSources": {
     "osm-height": 27,
     "osm-levels": 84,
-    "satellite-estimate": 46839,
-    "neighbor-guess": 11120
+    "satellite-estimate": 46837,
+    "neighbor-guess": 11114
   },
   "columns": {
     "points": {
       "offset": 0,
       "type": "f4",
-      "length": 498104
+      "length": 498060
     },
     "id": {
-      "offset": 1992416,
+      "offset": 1992240,
       "type": "u4",
-      "length": 58071
+      "length": 58063
     },
     "heightCm": {
-      "offset": 2224700,
+      "offset": 2224492,
       "type": "u2",
-      "length": 58071
+      "length": 58063
     },
     "ringLength": {
-      "offset": 2340842,
+      "offset": 2340618,
       "type": "u2",
-      "length": 58072
+      "length": 58064
     },
     "ringCount": {
-      "offset": 2456986,
+      "offset": 2456746,
       "type": "u2",
-      "length": 58071
+      "length": 58063
     },
     "kind": {
-      "offset": 2573128,
+      "offset": 2572872,
       "type": "u1",
-      "length": 58071
+      "length": 58063
     },
     "heightSource": {
-      "offset": 2631199,
+      "offset": 2630935,
       "type": "u1",
-      "length": 58071
+      "length": 58063
     }
   }
 }

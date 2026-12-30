@@ -26,7 +26,7 @@ def frame(items, first_id=1, **columns):
 
 
 def city(**parts):
-    names = ("roads", "rivers", "bay", "covered", "service", "piers", "mapped_water", "open_sea", "landmarks")
+    names = ("roads", "rivers", "bay", "covered", "service", "piers", "mapped_water", "open_sea", "landmarks", "plots", "lines")
     return p.City(**{name: parts.get(name, NONE) for name in names}, replaced=parts.get("replaced", set()))
 
 
@@ -99,7 +99,7 @@ def test_buildings_mapped_twice():
     tower = [box(100, 0, 140, 30), box(102, 2, 108, 8)]
     twin = [box(200, 0, 210, 10), box(200.5, 0, 210.5, 10)]
     items = shapes(*plot, *tower, *twin)
-    drop = p.mapped_twice(items, np.array(["yes"] * 6 + ["church", "yes"]), np.arange(8))
+    drop = p.mapped_twice(items, np.array(["yes"] * 5 + ["church", "church", "yes"]), np.arange(8))
     assert sorted(drop) == [0, 7] and "3 mapped buildings" in drop[0]
     # Buildings that a landmark model replaces are neither moved nor in anyone's way.
     assert run([box(0, -1, 10, 9)], roads=shapes(ROAD), replaced={1}) == {}
@@ -149,7 +149,7 @@ def test_a_corrected_building_keeps_its_id_and_height(tmp_path):
 
 
 def test_report_counts_every_action(tmp_path):
-    entries = list(run([box(0, -1, 10, 9), box(20, -4.5, 30, -0.5)], roads=shapes(ROAD)).values())
+    entries = list(run([box(0, -1, 10, 9), box(20, -20, 30, -10)], roads=shapes(ROAD, box(12, -30, 38, -5))).values())
     data = p.report(entries, {"osm": 2, "ml": 0})
     assert data["counts"]["osm"]["moved"] == 1 and data["counts"]["osm"]["conflict"] == 1
     p.write_report(data, tmp_path / "placement.json")
@@ -178,6 +178,43 @@ def test_what_floats_in_the_open_sea_is_left_out_unless_a_pier_carries_it():
     parts = {"bay": sea, "mapped_water": sea, "open_sea": sea}
     assert run([box(0, 0, 9, 9)], **parts)[1]["action"] == "removed"
     assert run([box(0, 0, 9, 9)], **parts, piers=sea)[1]["action"] == "kept"
+
+
+def test_a_mapped_building_gives_up_half_at_most_and_a_double_drawing_goes():
+    # Hemmed in, so that neither can step aside.
+    walls = [box(-20, 10.2, 60, 14), box(-20, -14, 60, -0.2), box(-20, -0.1, -0.2, 10.1), box(40.2, -0.1, 60, 10.1)]
+    found = run([box(0, 0, 25, 10), box(15, 0, 40, 10.0), *walls])
+    assert {found[i]["action"] for i in found if i < 3} == {"trimmed"} and found[2]["cutShare"] == pytest.approx(0.4, abs=0.02)
+    found = run([box(0, 0, 25, 10), box(8, 0, 40, 10), *walls])
+    assert found[1]["action"] == "removed" and "mostly inside" in found[1]["reason"]
+
+
+def test_a_road_that_comes_out_again_opens_the_ground_floor():
+    line = LineString([(-50, 0), (50, 0)])
+    into = LineString([(-50, 0), (10, 0)])
+    hall = box(0, -14, 30, 14)
+    ribbon = shapes(line.buffer(2, cap_style="flat"))
+    entry = run([hall], roads=ribbon, lines=shapes(line))[1]
+    assert entry["kind"] == "roof" and entry["reason"] == "the road runs through it"
+    assert "kind" not in run([hall], roads=shapes(into.buffer(2, cap_style="flat")), lines=shapes(into)).get(1, {})
+
+
+def test_houses_step_off_the_garden_of_a_landmark():
+    plot = shapes(box(-30, -30, 0, 30))
+    assert run([box(-1, 0, 9, 10)], plots=plot)[1]["reason"] == "overlapped a landmark"
+    # Mostly inside: the box reaches over the neighbour's land.
+    assert run([box(-9, 0, 1, 10)], plots=plot) == {}
+
+
+def test_a_known_hall_in_the_sea_gets_a_quay():
+    sea = shapes(box(-50, -50, 50, 50))
+    hall = frame([box(0, 0, 20, 20)], min(p.ON_A_QUAY))
+    [entry] = p.place(hall, frame([], 100), city(bay=sea, mapped_water=sea, open_sea=sea))
+    assert entry["action"] == "kept"
+    water = gpd.GeoDataFrame({"kind": ["ocean"]}, geometry=list(sea), crs="EPSG:32651")
+    none = gpd.GeoDataFrame({"kind": ["pier"], "name": [None]}, geometry=[box(100, 0, 110, 10)], crs="EPSG:32651")
+    [quay] = standing_piers(none, water, hall.geometry)["features"]
+    assert quay["properties"] == {"source": "guess"}
 
 
 def test_only_piers_over_water_go_to_the_browser():
