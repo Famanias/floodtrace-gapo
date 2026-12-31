@@ -103,7 +103,8 @@ const LOOKS: Array<Key<Look>> = [
   { section: 'six', screens: -0.45, value: { ...PAPER, high: c('#aab6c1'), low: c('#8694a1'), mark: 0.4 } },
   { section: 'six', screens: -0.1, value: PAPER },
   { section: 'six', screens: 1.05, value: PAPER },
-  { section: 'eye', screens: -0.5, value: { ...PAPER, cloud: 0, stormX: EYE.stormX, stormZ: EYE.stormZ, eye: 300 } },
+  // The storm itself comes in by `Story.arrive`, so only the light changes here.
+  { section: 'eye', screens: -0.6, value: { ...PAPER, stormX: EYE.stormX, stormZ: EYE.stormZ, eye: 300 } },
   { section: 'eye', screens: 0, value: EYE },
   { section: 'eye', screens: 1.75, value: EYE },
   { section: 'marks', screens: -0.35, value: SUNNY },
@@ -187,6 +188,33 @@ export class Story {
   shotAt(y: number, cut: boolean): Shot {
     const [a, b, t] = this.find(SHOTS, y);
     return cut ? this.fit(t < 0.5 ? a : b) : mixShot(this.fit(a), this.fit(b), ease(t));
+  }
+
+  /** How far the storm has come in from the right before the chapter on its eye: 0 is outside the picture, 1 over the city. */
+  private come = 0;
+
+  /**
+   * Bring the storm over the city from the right as the page scrolls, and out the same way when it scrolls back. It keeps
+   * a speed limit, so that a quick turn of the wheel can't make it jump. Returns whether it still moves.
+   */
+  arrive(y: number, seconds: number, glide: boolean): boolean {
+    const eye = this.past('eye', y);
+    if (eye > 1.7 || this.past('six', y) < -0.6) { this.come = eye > 1.7 ? 1 : 0; return false; }
+    const goal = Math.min(1, Math.max(0, (eye + 1.1) / 1.2));
+    if (glide) {
+      const step = (goal - this.come) * (1 - Math.exp(-seconds * 5));
+      this.come += Math.min(0.7 * seconds, Math.max(-0.7 * seconds, step));
+    } else this.come = goal < 0.5 ? 0 : 1;
+    const { look, come } = this;
+    look.cloud = come > 0.004 ? 1 : 0;
+    look.led = 1;
+    look.eye = EYE.eye;
+    // It waits just outside the picture. Upright screens see the model from farther away, so there it waits farther out.
+    const out = this.aspect >= 1.35 ? 3200 + 1100 * this.aspect : 4900;
+    const away = out * (1 - ease(come));
+    look.stormX = EYE.stormX + away;
+    look.stormZ = EYE.stormZ - 0.25 * away;
+    return Math.abs(goal - come) > 0.004;
   }
 
   lookAt(y: number, cut: boolean): Look {

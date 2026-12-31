@@ -368,6 +368,7 @@ class Page {
 
     // Light, weather and the page behind the model.
     const look = story.lookAt(y, cut);
+    if (story.arrive(y, Math.min(0.2, elapsed), !calm.matches) && still) this.wake(0.6);
     engine.setMood(look);
     const [sunB, sunH] = [THREE.MathUtils.degToRad(look.sunBearing), THREE.MathUtils.degToRad(look.sunHeight)];
     G.gSun.value.set(Math.sin(sunB) * Math.cos(sunH), Math.sin(sunH), -Math.cos(sunB) * Math.cos(sunH));
@@ -558,6 +559,9 @@ class Page {
         l.el.style.transform = near < 0.02 ? '' : `translate(${((-dy / d) * -16 * gust).toFixed(1)}px, ${((dx / d) * -16 * gust).toFixed(1)}px) rotate(${(-13 * gust * (dx / d)).toFixed(1)}deg) skewX(${(17 * gust * (dy / d)).toFixed(1)}deg) scaleX(${(1 - 0.16 * near).toFixed(3)})`;
       }
     }
+    // Words leave before the picture behind them changes.
+    $('#river .stage').style.opacity = (1 - smooth(RIVER_SCREENS - 0.05, RIVER_SCREENS + 0.25, story.past('river', scrollY))).toFixed(3);
+    $('#six .stage').style.opacity = (1 - smooth(1.2, 1.5, story.past('six', scrollY))).toFixed(3);
     const marks = story.past('marks', scrollY);
     const here = (smooth(-0.3, 0, marks) * (1 - smooth(0.85, 1.1, marks))).toFixed(3);
     $('#name').style.opacity = $('#marks .stage').style.opacity = here;
