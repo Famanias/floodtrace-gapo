@@ -174,6 +174,13 @@ vec3 plantTint() {
   float dry = clamp(look.w * 0.75 + hill * 0.35 + (own - 0.5) * 0.7, 0.0, 1.0);
   vec3 tint = mix(vec3(0.62, 0.78, 0.8), vec3(1.0, 1.0, 1.0), smoothstep(0.0, 0.5, dry));
   tint = mix(tint, vec3(1.42, 1.22, 0.92), smoothstep(0.55, 1.0, dry));
+  // Strong wind tears and burns leaves. A forest patch in the distance also shows the gaps between its fallen trees.
+  #ifdef FAR_PLANTS
+    float torn = min(0.9, uFallen * 1.4);
+  #else
+    float torn = min(0.9, uFallen * 0.8);
+  #endif
+  tint = mix(tint, vec3(1.4, 0.86, 0.55), torn);
   return tint * (0.82 + 0.36 * other);
 }`;
 

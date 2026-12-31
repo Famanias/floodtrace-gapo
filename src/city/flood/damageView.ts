@@ -108,7 +108,7 @@ function veilMaterial(): THREE.ShaderMaterial {
         float across = fract((vSpot.x + vSpot.z + vSpot.y * 0.6) / 14.0);
         float wide = fwidth(vSpot.x + vSpot.z + vSpot.y * 0.6) / 14.0;
         float stripe = mix(smoothstep(0.5 - wide, 0.5 + wide, abs(across - 0.5) * 2.0), 0.5, smoothstep(0.25, 0.6, wide));
-        float alpha = smoothstep(0.25, 0.6, vStrength) * mix(0.3, 0.72, stripe) * uShown;
+        float alpha = smoothstep(0.25, 0.6, vStrength) * mix(0.18, 0.6, stripe) * uShown;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(uColour * uLight, alpha);
         #include <tonemapping_fragment>
