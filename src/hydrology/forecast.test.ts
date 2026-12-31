@@ -43,8 +43,13 @@ describe('the forecast of the next days', () => {
 
   it('leaves out runs with gaps, and refuses an answer with too few', () => {
     const gaps = answer(() => 1);
-    gaps.hourly.precipitation_member04[100] = null;
+    gaps.hourly.precipitation_member04[150] = null;
     expect(parseForecast(gaps).runs).toHaveLength(19);
+    // The service has dropped the oldest hours of the days before today.
+    const old = answer(() => 2);
+    for (const values of Object.values(old.hourly).slice(1)) values.fill(null, 0, 32);
+    expect(parseForecast(old).runs).toHaveLength(20);
+    expect(parseForecast(old).runs[2].rainfallMm.every((mm) => mm === 2)).toBe(true);
     const last = answer(() => 1);
     // An empty last hour lies after the days that are shown.
     last.hourly.precipitation_member04[263] = null;
@@ -79,6 +84,7 @@ describe('the forecast of the next days', () => {
     const forecast = parseForecast(answer(storm));
     const [middle, wet] = (['middle', 'wet'] as const).map((choice) => forecastStorm(forecast, choice, tide));
     const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
+    expect(total(forecastStorm(forecast, 'middle', tide, 2).storm.rainfallMm)).toBe(2 * total(middle.storm.rainfallMm));
     expect(total(middle.storm.rainfallMm)).toBe(12 * 25);
     expect(total(wet.storm.rainfallMm)).toBe(12 * 41);
     for (const { storm: weather, label } of [middle, wet]) {

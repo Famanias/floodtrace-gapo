@@ -1,4 +1,5 @@
-import { dayOutlooks, FORECAST_DAYS, forecastStorm, forecastUrl, parseForecast, type DayOutlook, type Forecast, type RunChoice } from '../../hydrology/forecast';
+import { dayOutlooks, FORECAST_DAYS, forecastStorm, forecastUrl, parseForecast, RAIN_RAISED, raiseRain, type DayOutlook, type Forecast, type RunChoice } from '../../hydrology/forecast';
+import type { EstimateModel } from '../../hydrology/estimate';
 import type { TideConstants } from '../../types/flood';
 import { createForm, type CustomForm, type CustomFormHandlers } from './customForm';
 import { chanceInWords, loadEstimator, roundCount } from './outlook';
@@ -50,8 +51,13 @@ const FIELDS = `
     </table>
     <p data-part="likely"></p>
     <p class="flood-note"><span data-part="runs"></span> Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>.
-      The forecast can miss heavy rain on the hills near the city. This is not a flood warning. Follow PAGASA and the city disaster office.</p>
+      In the floods of July 2024 and August 2026 this forecast had less than half of the rain that was measured, so its rain is raised unless you pick "As forecast". This is not a flood warning. Follow PAGASA and the city disaster office.</p>
     <div class="flood-custom-fields">
+      <label>Rain
+        <select data-part="raised">
+          <option value="${RAIN_RAISED}" selected>${RAIN_RAISED} times the forecast, as in past floods</option>
+          <option value="1">As forecast</option>
+        </select></label>
       <label>Show in 3D
         <select data-part="choice">
           <option value="middle" selected>The middle forecast</option>
@@ -71,7 +77,7 @@ async function fetchForecast(): Promise<Forecast> {
 }
 
 export function createForecastForm(handlers: CustomFormHandlers): CustomForm {
-  let loaded: { forecast: Forecast; tide: TideConstants; atMs: number } | undefined;
+  let loaded: { forecast: Forecast; model: EstimateModel; tide: TideConstants; atMs: number } | undefined;
   let loading = false;
   let load = () => {};
   const form = createForm('flood-forecast', FIELDS, (part) => {
@@ -83,7 +89,11 @@ export function createForecastForm(handlers: CustomFormHandlers): CustomForm {
       state.hidden = message === '';
       ready.hidden = foot.hidden = message !== '';
     };
-    const show = (days: readonly DayOutlook[], names: readonly string[], runs: number) => {
+    const factor = () => Number(part<HTMLSelectElement>('raised').value);
+    const show = () => {
+      if (!loaded) return;
+      const { forecast, model, tide } = loaded;
+      const days = dayOutlooks(raiseRain(forecast, factor()), model, tide);
       part('days').replaceChildren(...days.map((day, index) => {
         const row = document.createElement('tr');
         row.append(...dayInWords(day, index).map((text, column) => {
@@ -93,17 +103,18 @@ export function createForecastForm(handlers: CustomFormHandlers): CustomForm {
         }));
         return row;
       }));
-      part('likely').textContent = likelyBarangays(days, names);
-      part('runs').textContent = `Ranges leave out the driest and wettest tenth of ${runs} forecast runs. A chance is the share of runs that flood in this simulation.`;
+      part('likely').textContent = likelyBarangays(days, model.barangays.map(({ name }) => name));
+      part('runs').textContent = `Ranges leave out the driest and wettest tenth of ${forecast.runs.length} forecast runs. A chance is the share of runs that flood in this simulation.`;
     };
+    part('raised').addEventListener('change', show);
     load = () => {
       if (loading || (loaded && Date.now() - loaded.atMs < KEEP_MS)) return;
       loading = true;
       loaded = undefined;
       say('Getting the rain forecast…');
       Promise.all([fetchForecast(), loadEstimator()]).then(([forecast, { model, tide }]) => {
-        show(dayOutlooks(forecast, model, tide), model.barangays.map(({ name }) => name), forecast.runs.length);
-        loaded = { forecast, tide, atMs: Date.now() };
+        loaded = { forecast, model, tide, atMs: Date.now() };
+        show();
         say('');
       }).catch((error: unknown) => {
         console.warn('forecast unavailable', error);
@@ -111,7 +122,7 @@ export function createForecastForm(handlers: CustomFormHandlers): CustomForm {
           : 'The rain forecast could not be loaded. Check the internet connection, then close and open this again.');
       }).finally(() => { loading = false; });
     };
-    return () => loaded && { kind: 'forecast', ...forecastStorm(loaded.forecast, part<HTMLSelectElement>('choice').value as RunChoice, loaded.tide) };
+    return () => loaded && { kind: 'forecast', ...forecastStorm(loaded.forecast, part<HTMLSelectElement>('choice').value as RunChoice, loaded.tide, factor()) };
   }, handlers);
   return { ...form, setOpen: (open) => { form.setOpen(open); if (open) load(); } };
 }

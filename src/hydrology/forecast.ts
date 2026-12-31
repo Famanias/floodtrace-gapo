@@ -21,6 +21,11 @@ const WET_FROM_MM = 53;
 /** The full calculation covers the worst part of one run. More hours would take minutes longer and show little. */
 const SHOWN_HOURS = 48;
 const FEWEST_RUNS = 10;
+/**
+ * Rain measured in the city against the rain this weather model forecast for the day itself, in the floods of
+ * 19 to 24 July 2024 (593 mm against 279) and 24 to 29 August 2026 (927 against 359). See docs/data/hydrology.md.
+ */
+export const RAIN_RAISED = 2.4;
 /** The city's rivers rise in the hills to the north-east, so the forecast is read in the middle of their basin. */
 const AT = { latitude: 14.86, longitude: 120.32 } as const;
 
@@ -42,20 +47,26 @@ export function forecastUrl(): string {
   return url.toString();
 }
 
+const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
-/** Read the answer of the forecast service, and keep only the runs that cover every hour. */
+/** Read the answer of the forecast service, and keep only the runs that cover every hour from today. */
 export function parseForecast(json: unknown): Forecast {
   const { hourly } = (json ?? {}) as { hourly?: Record<string, unknown> };
   const time = hourly?.time;
   if (!hourly || !Array.isArray(time)) throw new Error('the forecast has no hours');
   const hours = (DAYS_BEFORE + FORECAST_DAYS) * DAY;
   if (time.length <= hours || typeof time[0] !== 'string' || !/^\d{4}-\d{2}-\d{2}T00:00$/.test(time[0])) throw new Error('the forecast does not cover the days asked for');
+  const today = DAYS_BEFORE * DAY;
   const read = (name: string, from: number): number[] | undefined => {
     const values = hourly[name];
     if (!Array.isArray(values)) return undefined;
-    const part = values.slice(from, from + hours);
-    return part.length === hours && part.every(isNumber) ? part : undefined;
+    const part: unknown[] = values.slice(from, from + hours);
+    if (part.length < hours || !part.slice(today).every(isNumber)) return undefined;
+    // The service only keeps about four days. Fill the gap before that with the average of the days it does have.
+    const before = part.slice(0, today).filter(isNumber);
+    const usual = sum(before) / Math.max(1, before.length);
+    return part.map((value) => (isNumber(value) ? value : usual));
   };
   const runs = Object.keys(hourly).filter((name) => /^precipitation(_member\d+)?$/.test(name)).flatMap((name) => {
     const member = name.slice('precipitation'.length);
@@ -69,7 +80,10 @@ export function parseForecast(json: unknown): Forecast {
   return { start: `${time[0]}+08:00`, runs };
 }
 
-const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+/** The same forecast with more rain in every hour, for what it misses over the hills. */
+export function raiseRain(forecast: Forecast, factor: number): Forecast {
+  return { ...forecast, runs: forecast.runs.map((run) => ({ ...run, rainfallMm: run.rainfallMm.map((mm) => mm * factor) })) };
+}
 
 /** Part of one run, with the rain and the ground that came before it. Hours count from the start of the forecast. */
 function stormFrom(forecast: Forecast, run: ForecastRun, from: number, hours: number, tide: TideConstants): CityStorm {
@@ -115,7 +129,8 @@ export type RunChoice = 'middle' | 'wet';
 const dayName = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Manila', weekday: 'short', day: 'numeric', month: 'short' });
 
 /** The worst two days of one run, ready for the full calculation. */
-export function forecastStorm(forecast: Forecast, choice: RunChoice, tide: TideConstants): { storm: CityStorm; label: RunLabel } {
+export function forecastStorm(original: Forecast, choice: RunChoice, tide: TideConstants, factor = 1): { storm: CityStorm; label: RunLabel } {
+  const forecast = raiseRain(original, factor);
   const today = DAYS_BEFORE * DAY;
   const ahead = FORECAST_DAYS * DAY;
   const ranked = forecast.runs.map((run) => {
@@ -137,7 +152,9 @@ export function forecastStorm(forecast: Forecast, choice: RunChoice, tide: TideC
       assumptions: [
         `The rain and wind are one of ${forecast.runs.length} runs of a weather forecast. ${choice === 'middle' ? 'It is the middle one: half of the runs bring more water.' : 'It is a wet one: only 1 in 10 runs brings more water.'}`,
         'These are the two days around the highest river in the next five.',
-        'The forecast sees the area in squares of about 25 km, so it can miss heavy rain on the hills. The same amount falls everywhere in the city.',
+        factor === 1 ? 'The rain is as forecast. In the floods of July 2024 and August 2026 this forecast had less than half of the rain that was measured.'
+          : `The rain is ${factor} times the forecast, because the forecast had less than half of the rain that was measured in the floods of July 2024 and August 2026.`,
+        'The same amount falls everywhere in the city.',
         storm.wetGround ? 'The ground is wet, because of the rain in the five days before.' : 'The ground is not soaked, because little rain fell in the five days before.',
         'The sea follows the normal tide. Storm surge is not included.',
       ],

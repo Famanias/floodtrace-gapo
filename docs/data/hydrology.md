@@ -170,7 +170,16 @@ The chances come from 60 slightly different versions of the storm. A typical ver
 - **The 3D flood** is the full calculation of one run: the middle one, or one that 1 in 10 runs goes over. It covers the two days around that run's highest river.
 - **The sea** follows the normal tide, without storm surge.
 
-@@AUG@@
+**The rain is raised 2.4 times**, unless someone picks "As forecast". The forecast sees the area in squares of about 25 km, and in both recent floods with daily totals it had less than half of the measured rain. These are ECMWF forecasts for the day itself, from Open-Meteo's archive:
+
+| Flood | Forecast | Measured | Measured ÷ forecast |
+|---|---|---|---|
+| 19 to 24 July 2024 (Carina) | 279 mm | 593 mm | 2.1 |
+| 24 to 29 August 2026 | 359 mm | 927 mm | 2.6 |
+
+Put through the quick estimate, the raw forecast for 28 August 2026 gives 3.7 m at Del Rosario and no spill. Raised, it gives 5.2 m and a spill at all three bridges. The disaster office reported 4.0 m and a spill at two of them that evening, so the raised rain catches this flood but overdoes it.
+
+Two floods are few, and the factor was set on them, so this is not an independent test. Both were picked because they were severe, which makes the factor too high for an ordinary rainy day. The live view uses the ensemble and looks further ahead than this comparison, so its misses can be different.
 
 ### With no rain
 
