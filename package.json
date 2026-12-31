@@ -9,6 +9,7 @@
     "build": "bun --bun tsc --noEmit && bun --bun vite build",
     "preview": "bun --bun vite preview",
     "test": "bun --bun vitest run",
+    "landing": "bun landing/build.ts",
     "calibrate": "bun scripts/calibrate.ts",
     "simulate": "bun scripts/simulate.ts",
     "visual:reference": "bun scripts/visual-check/reference.mjs",

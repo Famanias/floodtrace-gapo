@@ -39,7 +39,7 @@ bun install
 bun run dev
 ```
 
-Then open <http://localhost:5173>. If the terminal shows a different port, use that one.
+Then open <http://localhost:5173/explore> for the 3D city, or <http://localhost:5173> for the landing page that introduces it. If the terminal shows a different port, use that one.
 
 - Drag to move, right-drag to turn, and scroll to zoom.
 - The buttons along the bottom are the three things to do: **Explore** the city, visit its **Landmarks**, or play one of the **Storms**. Press the lit button again to hide its panel.
@@ -69,13 +69,17 @@ This writes the finished site to `dist`. Any host for plain files can serve it f
 
 *Map data in all screenshots © OpenStreetMap contributors.*
 
+### The landing page
+
+`public/index.html` is a one-file page that introduces the project, with a 3D model of the city that floods under a typhoon you can drag. It opens at the site's main address, `/`, and its buttons lead to the full 3D city at `/explore`. [landing/README.md](landing/README.md) says how it is built.
+
 ## How it works
 
 1. A Python pipeline downloads public map, terrain and weather data and turns it into files the browser can load. The results are already in `public/data`, so you do not need to run it.
 2. The browser loads those files and draws the city with [Three.js](https://threejs.org/).
 3. The flood calculations are separate TypeScript code in `src/hydrology`. `bun run simulate` runs them ahead of time and saves the results in `public/data/flood`, which `src/city/flood` plays back. The [flood notes](docs/data/hydrology.md) explain the method and its limits.
 
-The city itself is in `src/city`, starting from `index.html`. Vite runs the project, and the pipeline uses Rasterio and WhiteboxTools, among others.
+The city itself is in `src/city`, starting from `explore.html`. Vite runs the project, and the pipeline uses Rasterio and WhiteboxTools, among others.
 
 ## Run the tests
 
