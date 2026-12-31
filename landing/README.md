@@ -1,10 +1,10 @@
 # The landing page
 
-`public/landing.html` is one file that explains FloodTrace Gapo: drag a typhoon over a 3D block of Olongapo, then scroll
-through the flood of 28 August 2026, six real storms, the eye, the landmarks and the city at night. The app serves it at
-`/landing.html`. Everything in 3D is drawn by code with Three.js. The file holds its own script, data, font and pictures.
+`public/index.html` is one file that explains FloodTrace Gapo: drag a typhoon over a 3D block of Olongapo, then scroll
+through the flood of 28 August 2026, six real storms, the eye, the landmarks and the city at night. It is the
+site's main address, `/`, and its buttons lead to the full 3D city at `/explore`. Everything in 3D is drawn by code with Three.js. The file holds its own script, data, font and pictures.
 
-    bun run landing                  # writes public/landing.html from this folder and public/data
+    bun run landing                  # writes public/index.html from this folder and public/data
     bun landing/build.ts --keep      # the same, with the city data of the last build
     bun landing/pictures.ts          # new pictures for browsers without scripts or WebGL; build again afterwards
 

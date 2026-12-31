@@ -58,6 +58,6 @@ const parts: Record<string, string> = {
 };
 let page = await text('page.html');
 for (const [mark, value] of Object.entries(parts)) page = page.split(mark).join(value);
-const out = join(here, '../public/landing.html');
+const out = join(here, '../public/index.html');
 await Bun.write(out, page);
-console.log(`public/landing.html, ${(page.length / 1024 / 1024).toFixed(2)} MB: data ${Math.round(data.length / 768)} KB, code ${Math.round(script.length / 1024)} KB, style, font and ${pictures.length} pictures ${Math.round(css.length / 1024)} KB`);
+console.log(`public/index.html, ${(page.length / 1024 / 1024).toFixed(2)} MB: data ${Math.round(data.length / 768)} KB, code ${Math.round(script.length / 1024)} KB, style, font and ${pictures.length} pictures ${Math.round(css.length / 1024)} KB`);

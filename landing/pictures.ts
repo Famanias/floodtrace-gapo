@@ -15,7 +15,7 @@ const VIEWS: Array<[name: string, section: string, screens: number, frames: numb
 ];
 const only = process.argv.slice(2);
 
-const page = join(import.meta.dir, '../public/landing.html');
+const page = join(import.meta.dir, '../public/index.html');
 const server = Bun.serve({ port: 0, fetch: () => new Response(Bun.file(page)) });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });

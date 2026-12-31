@@ -26,7 +26,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 const outputDir = path.resolve(root, args.out);
 await mkdir(outputDir, { recursive: true });
-const pagePath = args.page === 'app' ? '/?capture=1' : '/scripts/visual-check/stub.html?capture=1';
+const pagePath = args.page === 'app' ? '/explore?capture=1' : '/scripts/visual-check/stub.html?capture=1';
 
 const server = await createServer({ root, server: { port: 5179, strictPort: true } });
 const browser = await chromium.launch({ headless: false, args: ['--ignore-gpu-blocklist'] });
