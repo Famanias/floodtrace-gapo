@@ -41,7 +41,7 @@ Start the Vite development server:
 bun run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`. The 3D city opens there.
+Open the URL printed by Vite, normally `http://localhost:5173`. The landing page opens there, and the 3D city is at `/explore`.
 
 Do not add `--host` unless you need it: it opens the server to everyone on your network. Vite before 8.3.7 has a critical security flaw there (CVE-2026-140097), so run `bun install` after pulling to get the fixed version.
 
@@ -186,7 +186,8 @@ Change that path if the reference video is stored elsewhere. If port `5179` is a
 ## Useful files
 
 ```text
-index.html              The page that opens at the root address
+explore.html            The 3D city's page, at /explore
+public/index.html       The landing page at the root address, built from landing/
 src/city/               The 3D city, its controls and the storm player
 src/hydrology/          Flood calculations
 src/data/, src/geo/     Data parsers and map coordinates
