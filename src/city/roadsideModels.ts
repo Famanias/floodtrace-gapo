@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { POWER_GLSL, POWER_UNIFORMS } from './power';
 
 type Point = [x: number, y: number, z: number];
 
@@ -273,10 +274,11 @@ export function createFurnitureMaterial(night: NightUniform): THREE.MeshStandard
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   material.name = 'roadside';
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = night;
+    Object.assign(shader.uniforms, { uNight: night }, POWER_UNIFORMS);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+      .replace('#include <common>', `#include <common>\nattribute float aGlow;\nvarying float vGlow;${POWER_GLSL}`)
+      // The whole lamp stands in one block, so ask at its foot.
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\n#ifdef USE_INSTANCING\nif (aGlow > 0.0) vGlow *= powered(instanceMatrix[3].xz);\n#endif');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * uNight * vec3(6.0, 4.3, 2.3);');
@@ -391,12 +393,13 @@ export function createHaloMaterial(night: NightUniform): THREE.ShaderMaterial {
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uHeight: { value: 1080 }, uNight: night },
+    uniforms: { uHeight: { value: 1080 }, uNight: night, ...POWER_UNIFORMS },
     vertexShader: `
 attribute vec3 aAt;
 varying vec2 vAt;
 varying float vFade;
 ${PIXEL}
+${POWER_GLSL}
 void main() {
   vAt = position.xy;
   vec4 mvPosition = modelViewMatrix * vec4(aAt, 1.0);
@@ -405,7 +408,7 @@ void main() {
   mvPosition.xyz *= 1.0 - min(0.5, 0.6 / depth);
   float radius = 0.95;
   float shown = max(radius, 3.0 * pixelAt(depth));
-  vFade = radius / shown;
+  vFade = radius / shown * powered(aAt.xz);
   mvPosition.xy += position.xy * shown;
   gl_Position = projectionMatrix * mvPosition;
 }`,

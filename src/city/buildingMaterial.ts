@@ -10,6 +10,7 @@ import { CUTOUT, SURFACE, UV_STEPS, WALL_FLAG } from './buildingMesh';
 import { OPENING, OPENINGS_GLSL, WINDOW_TYPE } from './buildingOpenings';
 import { SIGN_COLUMNS, SIGN_ROWS } from './buildingSigns';
 import { ROOF_FINISHES, WALL_FINISHES, WALL_STYLES } from './buildingStyle';
+import { POWER_GLSL, POWER_UNIFORMS } from './power';
 
 export interface BuildingUniforms {
   uNightFactor: { value: number };
@@ -469,7 +470,7 @@ BuildingLook openingLook(BuildingLook wall, Opening o, vec2 p, vec2 size, int st
     float chance = style == STYLE_HOUSE ? 0.42 : style == STYLE_INDUSTRIAL ? 0.12 : o.type == OPENING_SHOPFRONT ? 0.7 : 0.34;
     float lit = step(float(rollPart(o.roll, 0) ^ 90) / 255.0, chance);
     vec3 lamp = rollPart(o.roll, 3) < 160 ? vec3(1.0, 0.6, 0.28) : vec3(0.72, 0.88, 1.0);
-    look.glow += lamp * lit * look.lamp * uNightFactor * (0.3 + 0.6 * float(rollPart(o.roll, 1)) / 255.0);
+    look.glow += lamp * lit * look.lamp * uNightFactor * powered(vSpot.xz) * (0.3 + 0.6 * float(rollPart(o.roll, 1)) / 255.0);
   }
 
   // Shadow of the wall on the glass, and the gloom of the recess.
@@ -667,7 +668,7 @@ BuildingLook wallLook(BuildingLook look) {
     vec3 far = mix(look.color, vec3(0.05, 0.06, 0.07) + bSky * 0.05, share);
     if (uNightFactor > 0.01) {
       float lit = bHash(vec2(cell) + s);
-      look.glow += (1.0 - detail) * share * uNightFactor * 0.45 * step(0.55, lit) * mix(vec3(1.0, 0.6, 0.28), vec3(0.72, 0.88, 1.0), step(0.85, lit));
+      look.glow += (1.0 - detail) * share * uNightFactor * powered(vSpot.xz) * 0.45 * step(0.55, lit) * mix(vec3(1.0, 0.6, 0.28), vec3(0.72, 0.88, 1.0), step(0.85, lit));
     }
     look.color = mix(far, look.color, detail);
   }
@@ -817,7 +818,7 @@ void signBoard(inout BuildingLook look, vec2 dx, vec2 dy) {
   float dirt = bNoise(vec2(bSpot.x * 6.0, bSpot.y * 0.8));
   look.color = faded(board, 0.12) * (0.86 + 0.14 * dirt) * (1.0 - 0.25 * smoothstep(0.65, 1.0, dirt));
   look.roughness = 0.5;
-  look.glow = board * uNightFactor * (vInfo.y % 3 == 0 ? 0.12 : 0.75);
+  look.glow = board * uNightFactor * powered(vSpot.xz) * (vInfo.y % 3 == 0 ? 0.12 : 0.75);
 }
 
 BuildingLook buildingLook(vec3 base, vec3 normal) {
@@ -890,13 +891,13 @@ varying vec3 vSpot;
 flat varying ivec4 vInfo;
 flat varying vec3 vOut;
 ${CONSTANTS}
-${TOOLS_GLSL}${OPENINGS_GLSL}${FRAME_GLSL}${PATTERNS_GLSL}${OPENING_LOOK_GLSL}${WALL_GLSL}${SURFACES_GLSL}`;
+${POWER_GLSL}${TOOLS_GLSL}${OPENINGS_GLSL}${FRAME_GLSL}${PATTERNS_GLSL}${OPENING_LOOK_GLSL}${WALL_GLSL}${SURFACES_GLSL}`;
 
 export function createBuildingMaterial(uniforms: BuildingUniforms): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   if (uniforms.uSigns) material.defines = { ...material.defines, USE_SIGN_ATLAS: '' };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, POWER_UNIFORMS);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX_MAIN}`);

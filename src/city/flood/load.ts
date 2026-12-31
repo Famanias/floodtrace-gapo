@@ -25,6 +25,13 @@ export const loadStormChoices = async (): Promise<StormChoice[]> => (await get('
 
 export const loadFloodCells = async (): Promise<FloodCells> => decodeCells(await getUnzipped('cells.bin'));
 
+/** For each 30 m cell of the whole grid, its number of mapped buildings and the barangay it lies in. */
+export const loadHomes = () => Promise.all(['building-count.u8', 'barangay.u8'].map(async (file) => {
+  const response = await fetchData(`hydro/${file}`);
+  if (!response.ok) throw new Error(`${response.status} ${file}`);
+  return new Uint8Array(await response.arrayBuffer());
+}));
+
 export async function loadRun(id: string, cellCount: number): Promise<LoadedRun> {
   const [run, packed] = await Promise.all([
     get(`${id}.json`).then((response) => response.json() as Promise<FloodRun>), getUnzipped(`${id}.bin`),

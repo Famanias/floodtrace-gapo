@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { POWER_GLSL, POWER_UNIFORMS } from './power';
 import type { Surfaces } from './surfaces/paint';
 import { SURFACE_READ } from './surfaces/read';
 
@@ -41,7 +42,7 @@ const HELPERS = `
 const float FOUR_LANES = ${FOUR_LANES_M.toFixed(1)};
 uniform float uWet;
 uniform float uNight;
-varying vec4 vRoad;
+${POWER_GLSL}varying vec4 vRoad;
 varying vec4 vJunction;
 varying float vLit;
 varying vec3 vRoadWorld;
@@ -607,7 +608,7 @@ if (roadBump > 0.0) {
 
 const EMISSIVE = `
 if (uNight * vLit > 0.0) {
-  float power = uNight * uNight * (3.0 - 2.0 * uNight) * vLit;
+  float power = uNight * uNight * (3.0 - 2.0 * uNight) * vLit * powered(vRoadWorld.xz);
   vec3 up = roadUp;
   vec3 toLeft = -(roadAcrossD.x * cross(roadDy, roadFlat) + roadAcrossD.y * cross(roadFlat, roadDx));
   // Vertical kerb faces have no sideways direction of their own; they get light but no glint.
@@ -651,7 +652,7 @@ export function createRoadMaterial({ paint = true, surfaces }: RoadMaterialOptio
   const uniforms: WeatherUniforms = { uWet: { value: 0 }, uNight: { value: 0 } };
   material.userData.roadWeather = uniforms;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, surfaces && { uSurfaceColor: { value: surfaces.color }, uSurfaceShape: { value: surfaces.shape } });
+    Object.assign(shader.uniforms, uniforms, POWER_UNIFORMS, surfaces && { uSurfaceColor: { value: surfaces.color }, uSurfaceShape: { value: surfaces.shape } });
     const after = (source: string, chunk: string, code: string) => source.replace(chunk, `${chunk}\n${code}`);
     const [vertexCommon, beginVertex] = REPLACED_CHUNKS.vertex;
     shader.vertexShader = after(after(shader.vertexShader, vertexCommon, VERTEX_PARS), beginVertex, VERTEX);

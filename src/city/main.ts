@@ -20,7 +20,7 @@ import { createExplore } from './ui/explore';
 import { createLandmarkTour } from './ui/landmarkTour';
 import { buildVegetation, loadVegetation, type Vegetation } from './vegetation';
 import { loadSite } from './plants/loadSite';
-import { CALM_WIND } from './plants/wind';
+import { CALM_WIND, windVelocity } from './plants/wind';
 import type { BuildingDetails } from './buildingDetails';
 import { BUILDING_SETS, describeHeights, detailsOf, loadBuildings, setBuildingsNightFactor } from './buildings';
 import { loadPiers } from './piers';
@@ -476,6 +476,11 @@ async function start() {
   // Kept, because the trees may load after a storm has started.
   let wind = CALM_WIND;
   let stormSky = CLEAR_SKY;
+  let fallen: [number, number] = [0, 0];
+  const layTreesDown = () => {
+    const { x, y } = windVelocity({ windKph: 1, windFromDeg: fallen[1] }).normalize();
+    plants?.setFallen(fallen[0], { x, z: y });
+  };
   const showWeather = () => clouds.setWeather({ ...FAIR_WEATHER, ...stormSky, ...wind });
   flood = installFlood({
     scene,
@@ -496,6 +501,11 @@ async function start() {
       plants?.setWind(wind);
       showWeather();
     },
+    setFallen: (share, windFromDeg) => {
+      fallen = [share, windFromDeg];
+      layTreesDown();
+    },
+    landcover: data.landcover.ok ? data.landcover.value : undefined,
     setClock: chooseTime,
     goTo: flyTo,
     noteActivity,
@@ -537,6 +547,7 @@ async function start() {
       vegetation.add(loaded.group);
       plants = loaded;
       plants.setWind(wind);
+      layTreesDown();
       plants.setSun(...atmosphere.state.lighting.keyLightDirection);
     },
   );

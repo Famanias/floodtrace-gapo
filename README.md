@@ -19,6 +19,7 @@ It replays six real storms, from Typhoon Pedring in 2011 to the August 2026 mons
 - Rain you set yourself. Choose how much falls and over how many hours, how wet the ground is and how high the sea stands. The browser calculates the flood in the background, in about one to three minutes, and then plays it.
 - The next days. A live rain forecast shows what the coming five days could bring: rain, bridge levels, buildings in water and each barangay's chance of flooding. You can calculate its worst two days and watch them in 3D. The forecast comes straight from [Open-Meteo.com](https://open-meteo.com/) when you open it. It is not a flood warning.
 - A quick estimate for the storm you are setting up: the likely bridge levels and buildings in water, and each barangay's chance of flooding. A small model that learned from made-up storms answers while you move the sliders, before the real calculation.
+- Storm damage. Strong gusts lay trees down and darken parts of the city at night, flooded blocks lose their power, and orange stripes mark steep slopes near houses once enough rain has fallen for landslides. These are rough estimates from published tables, and which tree or block goes first is made up.
 - Flood calculations behind the player, for rainfall, rivers, tides and street water. The [flood notes](docs/data/hydrology.md) compare them with reported floods and list what they get wrong. Some settings are assumptions.
 
 **Only planned**

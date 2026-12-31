@@ -30,6 +30,21 @@ const SUPPLE: Partial<Record<number, number>> = {
   [PLANT.bougainvillea]: 1.3,
 };
 
+/**
+ * How easily each kind is blown over, against a grown tree. Bananas go first, as in PAGASA's list for each wind signal,
+ * and palms and bamboo last. Bushes have nothing to topple.
+ */
+const TOPPLES: Partial<Record<number, number>> = {
+  [PLANT.banana]: 8,
+  [PLANT.coconut]: 0.4,
+  [PLANT.bamboo]: 0.4,
+  [PLANT.shrub]: 0,
+  [PLANT.bougainvillea]: 0,
+  [PLANT.forestPatch]: 0,
+  [PLANT.forestPatchTall]: 0,
+  [PLANT.mangrovePatch]: 0,
+};
+
 export interface PlantUniforms {
   /** Where the viewer is, also while shadows are drawn from the sun. */
   uEye: THREE.IUniform<THREE.Vector3>;
@@ -54,6 +69,11 @@ export interface PlantUniforms {
   uKindSize: THREE.IUniform<THREE.Vector3[]>;
   /** How easily each kind bends in the wind. */
   uSupple: THREE.IUniform<number[]>;
+  /** Share of the grown trees that a storm has blown over. */
+  uFallen: THREE.IUniform<number>;
+  /** The way they fell, along x and z. */
+  uFellAlong: THREE.IUniform<THREE.Vector2>;
+  uTopples: THREE.IUniform<number[]>;
 }
 
 export function createPlantUniforms(leafCell: number): PlantUniforms {
@@ -79,6 +99,9 @@ export function createPlantUniforms(leafCell: number): PlantUniforms {
     uPictureNormal: { value: null },
     uKindSize: { value: Array.from({ length: PLANT_KINDS }, () => new THREE.Vector3(1, 1, 1)) },
     uSupple: { value: Array.from({ length: PLANT_KINDS }, (_, kind) => SUPPLE[kind] ?? 1) },
+    uFallen: { value: 0 },
+    uFellAlong: { value: new THREE.Vector2(1, 0) },
+    uTopples: { value: Array.from({ length: PLANT_KINDS }, (_, kind) => TOPPLES[kind] ?? 1) },
   };
 }
 
@@ -102,6 +125,9 @@ uniform vec2 uWind;
 uniform vec2 uGusts;
 uniform vec3 uKindSize[KINDS];
 uniform float uSupple[KINDS];
+uniform float uFallen;
+uniform vec2 uFellAlong;
+uniform float uTopples[KINDS];
 uniform vec3 uReach;
 uniform float uFullUntil;
 uniform float uShare;
@@ -128,6 +154,16 @@ float plantScale() {
     scale *= smoothstep(uGroundReach, uGroundReach * 0.7, away);
   #endif
   return scale;
+}
+
+/** How far this plant has gone over, from 0 to 1. Which ones fall is made up, how many is not. */
+float plantDown() {
+  #ifdef GROUND_PLANTS
+    return 0.0;
+  #else
+    float goes = uFallen * uTopples[int(look.y * 255.0 + 0.5)];
+    return goes <= 0.0 ? 0.0 : smoothstep(0.0, 0.006, goes - plantHash(place.zx + 31.0));
+  #endif
 }
 
 /** A tint for each plant: some yellower, some darker, and whole hillsides that differ a little. */
@@ -195,6 +231,17 @@ float plantTurn = look.x * 6.2831853;
 float plantCos = cos(plantTurn);
 float plantSin = sin(plantTurn);
 mat3 plantYaw = mat3(plantCos, 0.0, -plantSin, 0.0, 1.0, 0.0, plantSin, 0.0, plantCos);
+// A fallen tree lies along the wind, give or take, with its crown on the ground.
+float plantFell = plantDown();
+if (plantFell > 0.0) {
+  float spread = (plantHash(place.xz + 47.0) - 0.5) * 1.2;
+  vec2 along = mat2(cos(spread), sin(spread), -sin(spread), cos(spread)) * uFellAlong;
+  float c = cos(1.42 * plantFell);
+  float s = sin(1.42 * plantFell);
+  vec3 axis = vec3(along.y, 0.0, -along.x);
+  mat3 cross_ = mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0);
+  plantYaw = (mat3(1.0) + s * cross_ + (1.0 - c) * cross_ * cross_) * plantYaw;
+}
 `;
 
 const MODEL_POSITION = /* glsl */ `
@@ -230,7 +277,8 @@ struct PictureCard { vec3 center; vec3 right; vec3 up; vec3 toward; vec2 uv; flo
 PictureCard pictureCard(float size, vec3 toward, vec2 corner) {
   PictureCard card;
   int kind = int(look.y * 255.0 + 0.5);
-  vec3 extent = uKindSize[kind] * size;
+  // A fallen tree is a low heap from far away.
+  vec3 extent = uKindSize[kind] * size * mix(vec3(1.0), vec3(1.25, 0.35, 0.3), plantDown());
   float pitch = asin(clamp(toward.y, -1.0, 1.0));
   // Between two pictures each plant takes one or the other, so a turning view changes them one by one.
   float row = clamp(degrees(pitch) / 26.7 + plantHash(place.zx) - 0.5, 0.0, 3.0);

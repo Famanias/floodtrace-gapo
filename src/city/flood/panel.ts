@@ -6,7 +6,8 @@ import { createRainForm, createTyphoonForm } from './customForm';
 import { createForecastForm } from './forecastForm';
 import type { CustomStorm } from './simulate';
 import { CUSTOM_ID } from '../../hydrology/customStorm';
-import { buildingsInWater, clockAt, floodedBarangays, rainInWords, rainSoFar, valueAt, weatherAt } from './playback';
+import { SLOPE_COLOUR, type DamageNow } from './damageView';
+import { buildingsInWater, clockAt, damageInWords, floodedBarangays, rainInWords, rainSoFar, valueAt, weatherAt } from './playback';
 import { friendlyTime } from '../ui/clock';
 import { DEPTH_CLASSES } from './water';
 
@@ -42,6 +43,8 @@ export interface FloodPanel {
   setPlaying: (playing: boolean) => void;
   /** Whether the storm shows in the 3D view, as opposed to calm weather. */
   setActive: (active: boolean) => void;
+  /** What the storm has broken so far, or undefined in calm weather. */
+  setDamage: (damage: DamageNow | undefined) => void;
   setMessage: (message: string) => void;
   /** Share of a custom flood that is calculated, or undefined when none is running. */
   setCustomProgress: (done: number | undefined) => void;
@@ -67,6 +70,7 @@ const TEMPLATE = `
     </div>
   </div>
   <input class="flood-scrubber" data-part="scrubber" type="range" min="0" max="1" step="0.1" value="0" aria-label="Time in the storm" disabled>
+  <div class="flood-damage" data-part="damage" role="group" aria-label="Storm damage" hidden></div>
   <div class="flood-foot">
     <div class="flood-gauges" data-part="gauges" role="group" aria-label="River level at the bridges"></div>
     <div class="flood-places" data-part="places" role="group" aria-label="Look at"></div>
@@ -93,6 +97,7 @@ const TEMPLATE = `
       <details><summary>How this works and what is assumed</summary>
         <p>Rain falls on the real shape of the land. The hills send it into the rivers, and the model moves the water from street to street every few seconds, in 30 m squares, with the tide holding it back at the river mouth. Nothing is painted onto places known to flood.</p>
         <p>In water means at least 30 cm deep where the building stands. The levels use the city's own scale, where the river spills at 4.0 m.</p>
+        <p>Fallen trees, blackouts and landslides are rough estimates. They use the strength of the gusts and the amount of rain, with published tables. Which tree or block goes first is made up. A block also goes dark when a quarter of its buildings stand in water. Orange stripes mark steep slopes beside buildings where the rain could start a landslide. They don't mean that one will happen there, and other slopes can slide too.</p>
         <ul data-part="assumptions"></ul>
         <p>This is an estimate for learning and planning, not a flood warning. In a real storm, follow PAGASA and the city disaster office.</p>
         <p data-part="sources"></p>
@@ -368,6 +373,23 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
     setActive: (active) => {
       element.classList.toggle('active', active);
       clear.hidden = !active;
+    },
+    setDamage: (damage) => {
+      const words = damage ? damageInWords(damage) : [];
+      const target = part('damage');
+      if (words.join() === target.dataset.words) return;
+      target.dataset.words = words.join();
+      target.hidden = words.length === 0;
+      target.replaceChildren(...words.map((text) => {
+        const item = document.createElement('span');
+        if (text.startsWith('Landslides')) {
+          const swatch = document.createElement('i');
+          swatch.style.background = `repeating-linear-gradient(135deg, ${SLOPE_COLOUR} 0 3px, rgba(255, 122, 26, 0.35) 3px 6px)`;
+          item.append(swatch);
+        }
+        item.append(text);
+        return item;
+      }));
     },
     setMessage: (message) => {
       const target = part('message');

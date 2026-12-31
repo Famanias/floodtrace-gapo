@@ -4,8 +4,10 @@ import type { ViewSpec } from '../../geo/view';
 import { CUSTOM_ID } from '../../hydrology/customStorm';
 import type { FloodRun } from '../../hydrology/floodRun';
 import type { AtmosphereState } from '../atmosphere';
+import { damageAt, stormDamage, type StormDamage } from '../../hydrology/damage';
+import { createDamageView, type DamageView } from './damageView';
 import { createFloodLabels } from './labels';
-import { loadFloodCells, loadRun, loadStormChoices, type LoadedRun, type StormChoice } from './load';
+import { loadFloodCells, loadHomes, loadRun, loadStormChoices, type LoadedRun, type StormChoice } from './load';
 import { createSimulator, type CustomStorm } from './simulate';
 import { createFloodPanel } from './panel';
 import { clockAt, peakFrame, stormInWords, valueAt, weatherAt, type StormWeather } from './playback';
@@ -40,6 +42,9 @@ export interface FloodViewOptions {
   setStorm: (sky: StormSky) => void;
   /** The storm's wind at the time shown, or undefined in calm weather. */
   setWind?: (wind: Pick<StormWeather, 'windKph' | 'windFromDeg'> | undefined) => void;
+  /** Lay this share of the trees down. The wind that did it came from this direction. */
+  setFallen?: (share: number, windFromDeg: number) => void;
+  landcover?: Uint8Array;
   /** Light the scene for a clock time. */
   setClock: (hours: number, dayOfYear?: number) => void;
   goTo: (view: ViewSpec) => void;
@@ -86,6 +91,9 @@ export function installFlood(options: FloodViewOptions): FloodView {
   let water: FloodWater | undefined;
   let cellCount = 0;
   let run: FloodRun | undefined;
+  let frames: readonly Int16Array[] = [];
+  let damage: StormDamage | undefined;
+  let damageView: DamageView | undefined;
   let wantedStorm = '';
   let frame = 0;
   let playing = false;
@@ -114,8 +122,13 @@ export function installFlood(options: FloodViewOptions): FloodView {
     water.setMud(Math.min(1, Math.max(0.3, (highest - 1) / 1.8)));
     sea.position.y = calmSeaY + valueAt(run.tideM, frame);
     labels.setFrame(frame);
+    const hour = frame * run.frameMinutes / 60;
+    if (damage && damageView) {
+      const now = damageAt(damage, hour);
+      panel.setDamage(damageView.show(now, frames[first], `${run.id} ${first} ${frames.length}`));
+      options.setFallen?.(now.treesDown, damage.windFromDeg);
+    }
     if (run.typhoon) {
-      const hour = frame * run.frameMinutes / 60;
       stormMap.setHour(run.typhoon, hour);
       mapNote.textContent = stormInWords(run.typhoon, hour);
     }
@@ -146,6 +159,9 @@ export function installFlood(options: FloodViewOptions): FloodView {
       sea.position.y = calmSeaY;
       lightFor(CLEAR_SKY);
       options.setWind?.(undefined);
+      damageView?.clear();
+      options.setFallen?.(0, 0);
+      panel.setDamage(undefined);
     }
   };
   const setPlaying = (next: boolean) => {
@@ -171,6 +187,9 @@ export function installFlood(options: FloodViewOptions): FloodView {
       if (wantedStorm !== id) return; // another storm was picked while this one loaded
       run = loaded.run;
       water?.setRun(loaded.frames, loaded.run.tideM);
+      frames = loaded.frames;
+      damage = stormDamage(loaded.run);
+      damageView?.clear();
       labels.setRun(loaded.run);
       if (run.typhoon) stormMap.setPath(run.typhoon.path, run.typhoon.radiusKm);
       showMap();
@@ -257,13 +276,18 @@ export function installFlood(options: FloodViewOptions): FloodView {
   document.body.append(labels.element, mapCard);
 
   const start = async () => {
-    const [saved, cells] = await Promise.all([loadStormChoices(), loadFloodCells()]);
+    const [saved, cells, [buildingCount, barangays]] = await Promise.all([loadStormChoices(), loadFloodCells(), loadHomes()]);
     choices = saved;
     cellCount = cells.cell.length;
     water = createFloodWater(cells, ground, options.seaMask);
     water.object.visible = false;
     scene.add(water.object);
-    if (latestAtmosphere) water.syncAtmosphere(...latestAtmosphere);
+    damageView = createDamageView(ground, cells, buildingCount, barangays, options.landcover);
+    scene.add(damageView.object);
+    if (latestAtmosphere) {
+      water.syncAtmosphere(...latestAtmosphere);
+      damageView.syncAtmosphere(latestAtmosphere[0]);
+    }
     const { open } = options;
     const first = choices.find(({ id }) => id === open?.storm) ?? choices.find(({ id }) => id === DEFAULT_STORM) ?? choices[0];
     if (!first) throw new Error('no storms have been simulated');
@@ -304,6 +328,7 @@ export function installFlood(options: FloodViewOptions): FloodView {
     syncAtmosphere: (state, fogEnabled) => {
       latestAtmosphere = [state, fogEnabled];
       water?.syncAtmosphere(state, fogEnabled);
+      damageView?.syncAtmosphere(state);
       effects.syncAtmosphere(state);
     },
   };
