@@ -181,6 +181,35 @@ Put through the quick estimate, the raw forecast for 28 August 2026 gives 3.7 m 
 
 Two floods are few, and the factor was set on them, so this is not an independent test. Both were picked because they were severe, which makes the factor too high for an ordinary rainy day. The live view uses the ensemble and looks further ahead than this comparison, so its misses can be different.
 
+### Fallen trees, blackouts and landslides
+
+`src/hydrology/damage.ts` estimates what a storm breaks besides the flood. Every curve comes from published tables, not from records of Olongapo, because we found none that count fallen trees or homes without power here.
+
+- **Trees.** The share that falls depends on the strongest gust. The curve follows the 20, 50 and 80 % steps of [Canada's Enhanced Fujita table for trees](https://www.canada.ca/en/environment-climate-change/services/seasonal-weather-hazards/publications/enhanced-fujita-scale-damage-indicators/chapter-27.html): 150, 190 and 235 km/h. That table asks for lower winds on soaked ground, so 12 % less wind is enough after 100 mm of rain in a day. Bananas fall much sooner, as in [PAGASA's description of its wind signals](https://bagong.pagasa.dost.gov.ph/learning-tools/tropical-cyclone-wind-signal), and [palms hold on longer](https://edis.ifas.ufl.edu/publication/FR173). How much sooner and longer is our guess. The trees left standing turn browner, and so do the forests on the hills, whose single trees are too many to lay down. That colour only illustrates the share.
+- **Power.** PAGASA expects some broken lines at signal 2, blackouts in many areas at signal 3 and nearly everywhere at signal 4. The curve puts 5 % of the city in the dark at gusts of 87 km/h, 44 % at 125 and 83 % at 165. A 240 m block also goes dark while a quarter of its buildings stand in at least 30 cm of water, because [power companies switch off flooded areas](https://alpha.pna.gov.ph/articles/1229696). It gets its power back when the water falls. In the September 2013 run the flood alone darkens 17 % of the city for a while.
+- **Landslides.** They become possible when the rain of the last 1 to 11 days passes the line found for [Baguio](https://ideas.repec.org/a/spr/nathaz/v90y2018i2d10.1007_s11069-017-3081-2.html): an average of 6.46 × hours<sup>-0.28</sup> mm an hour. That is 64 mm in one day or 140 mm in three. The city then shows orange stripes on slopes of 25° or more with a building beside them. About 2,900 of the city's 34,600 mapped buildings stand on or beside such slopes.
+
+| Storm | Strongest gust | Trees down | Power lost to the wind | Landslides |
+|---|---|---|---|---|
+| Light rain | 35 km/h | none | none | not possible |
+| Tropical storm preset | 64 km/h | none | 0 % | possible from hour 27 |
+| Typhoon preset | 121 km/h | 5 % | 39 % | possible from hour 39 |
+| Super typhoon preset | 192 km/h | 52 % | 94 % | possible from hour 38 |
+| Typhoon Pedring, September 2011 | 122 km/h, measured | 12 % | 40 % | possible from hour 10 |
+| 17 and 28 August 2026 | 32 to 34 km/h | none | none | possible from the start |
+
+What real storms say about it:
+
+- **Landslides.** A [retaining wall fell](https://www.gmanetwork.com/news/topstories/regions/998873/retaining-wall-falls-in-olongapo-city-amid-habagat-rains/story/) at the edge of Old and New Cabalan around 11:00 on 17 August 2026. By then the rain stood at 2.0 times the line. [Soil came down](https://newsinfo.inquirer.net/2294637/olongapo-continues-to-battle-flooding-erosion-amid-heavy-rains) in Kalaklan around 13:30 on 28 August, at 2.4 times the line, and on Napalan Street in Mabayuan that same day. Marked slopes come within 15 m of Napalan Street, and within 30 m of a third of the highway in Kalaklan. The reports do not give the exact spots, so this cannot be checked more closely. The model said "possible" from the evening before in both storms, so it tells risky days from safe ones, not the hour.
+- **Trees and power.** In Typhoon Glenda, in July 2014, [16 people in the city were hurt](https://www.gmanetwork.com/news/topstories/regions/370580/typhoon-glenda-kills-1-injures-7-in-zambales/story/), mostly by falling trees, and the city's [main power line failed](https://www.philstar.com/headlines/2014/07/17/1347269/look-projected-power-situation-areas-hit-glenda). Neither report gives a share to check against, so these two curves are untested here.
+
+Limits:
+
+- Which tree or block goes first is made up. Only the share comes from the curves.
+- Storms replayed from weather model data have winds that are too weak. Only Pedring has a measured gust, 122 km/h at Cubi Point, and its other hours are scaled to it. For the rest a gust counts as 1.5 times the hourly average.
+- Nothing is repaired during a storm, and one failed main line could darken the whole city at far less wind.
+- A striped slope is a place to be careful, not a prediction. Slopes are measured over 60 m, so a short steep cut or a single wall does not show, and other slopes can slide too.
+
 ### With no rain
 
 A run without rain in the wet season is part of the tests. The Mabayuan then runs 0.3 m deep in a bed of 1.9 m, and 3 buildings stand in at least 30 cm of water. Between rains, water from the hillsides goes straight into the streams. Poured onto the 30 m ground, it used to pond around 112 buildings.

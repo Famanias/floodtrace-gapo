@@ -1,5 +1,6 @@
 /** What the landmarks are made of. Every texture is computed in the shader; there are no image files. */
 import * as THREE from 'three';
+import { POWER_GLSL, POWER_UNIFORMS } from '../power';
 import type { Surfaces } from '../surfaces/paint';
 import { SURFACE_READ } from '../surfaces/read';
 
@@ -254,7 +255,7 @@ void landmarkGlass(inout vec3 color) {
   color = mix(inside, vec3(0.5, 0.51, 0.51), frame * 0.85);
   float lit = step(0.0, vFacade.z) * step(0.42, lmHash(id + 11.0));
   vec3 warm = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.93, 1.0), step(0.6, lmHash(id + 5.0)));
-  glassGlow = warm * lit * (1.0 - frame) * (0.45 + 0.6 * height) * uNight;
+  glassGlow = warm * lit * (1.0 - frame) * (0.45 + 0.6 * height) * uNight * powered(vPlace.xz);
 }`;
 
 export interface LandmarkMaterials {
@@ -278,31 +279,31 @@ function withFacade(name: string, material: THREE.MeshStandardMaterial, edit: (s
 export function createLandmarkMaterials(surfaces?: Pick<Surfaces, 'color' | 'shape'>): LandmarkMaterials {
   const night = { value: 0 };
   const solid = withFacade('solid', new THREE.MeshStandardMaterial({ roughness: 1 }), (shader) => {
-    shader.uniforms.uNight = night;
+    Object.assign(shader.uniforms, { uNight: night }, POWER_UNIFORMS);
     if (surfaces) Object.assign(shader.uniforms, { uSurfaceColor: { value: surfaces.color }, uSurfaceShape: { value: surfaces.shape } });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>${VARYINGS}\nuniform float uNight;`)
+      .replace('#include <common>', `#include <common>${VARYINGS}\nuniform float uNight;${POWER_GLSL}`)
       .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>${surfaces ? `\n#define LANDMARK_SURFACES\n${SURFACE_READ}` : ''}${NOISE}${SOLID}`)
       .replace('#include <color_fragment>', 'landmark = landmarkLook(vTint.rgb);\ndiffuseColor.rgb = landmark.color;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landmark.roughness;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = landmark.metalness;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = landmarkBump(normal, -vViewPosition, landmark.bump);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += landmark.color * vec3(1.0, 0.76, 0.47) * vTint.a * uNight * 1.5;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += landmark.color * vec3(1.0, 0.76, 0.47) * vTint.a * uNight * powered(vPlace.xz) * 1.5;');
   });
   const glass = withFacade('glass', new THREE.MeshStandardMaterial({ roughness: 0.12, metalness: 0.35 }), (shader) => {
-    shader.uniforms.uNight = night;
+    Object.assign(shader.uniforms, { uNight: night }, POWER_UNIFORMS);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>${VARYINGS}${NOISE}${GLASS}`)
+      .replace('#include <common>', `#include <common>${VARYINGS}${POWER_GLSL}${NOISE}${GLASS}`)
       .replace('#include <color_fragment>', 'vec3 paneColor = vTint.rgb;\nlandmarkGlass(paneColor);\ndiffuseColor.rgb = paneColor;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.55, glassFrame);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glassGlow;');
   });
   const lamp = withFacade('lamp', new THREE.MeshStandardMaterial({ roughness: 0.4 }), (shader) => {
-    shader.uniforms.uNight = night;
+    Object.assign(shader.uniforms, { uNight: night }, POWER_UNIFORMS);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>${VARYINGS}\nuniform float uNight;`)
+      .replace('#include <common>', `#include <common>${VARYINGS}\nuniform float uNight;${POWER_GLSL}`)
       .replace('#include <color_fragment>', 'diffuseColor.rgb = vTint.rgb;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vTint.rgb * uNight * 2.4;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vTint.rgb * uNight * powered(vPlace.xz) * 2.4;');
   });
   return {
     byLayer: { solid, glass, lamp },

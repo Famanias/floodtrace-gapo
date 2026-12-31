@@ -56,6 +56,8 @@ export interface Vegetation {
   drawn: () => number;
   /** Bend and sway for this wind. The plants take a few seconds to follow. */
   setWind: (wind: Wind) => void;
+  /** Lay this share of the trees down, along x and z. */
+  setFallen: (share: number, along: { x: number; z: number }) => void;
   /** Direction to the light that casts the shadows. */
   setSun: (x: number, y: number, z: number) => void;
 }
@@ -468,6 +470,7 @@ export function buildVegetation(
     });
   };
 
+  let fallenChanged = false;
   const update = (camera: THREE.Camera, nowMs: number): boolean => {
     if (!group.visible) return false;
     camera.updateMatrixWorld();
@@ -488,7 +491,9 @@ export function buildVegetation(
       listGroundPlants();
     }
     turf?.update(eye, camera, renderer.domElement.height, hurry);
-    return moved || grown;
+    const shadowsOld = moved || grown || fallenChanged;
+    fallenChanged = false;
+    return shadowsOld;
   };
 
   return {
@@ -501,6 +506,14 @@ export function buildVegetation(
       return total + (turf?.drawn ?? 0);
     },
     setWind: (next) => wind.set(next, hurry),
+    setFallen: (share, { x, z }) => {
+      // Shadows are drawn again only when enough trees have moved to notice.
+      if (Math.abs(share - uniforms.uFallen.value) < 0.002 && share !== 0) return;
+      if (share === uniforms.uFallen.value) return;
+      uniforms.uFallen.value = share;
+      uniforms.uFellAlong.value.set(x, z);
+      fallenChanged = true;
+    },
     setSun: (x, y, z) => {
       uniforms.uSun.value.set(x, y, z).normalize();
     },

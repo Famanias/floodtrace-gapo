@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FloodRun } from '../../hydrology/floodRun';
-import { buildingsInWater, clockAt, floodedBarangays, peakFrame, rainSoFar, stormInWords, valueAt, weatherAt } from './playback';
+import { buildingsInWater, clockAt, damageInWords, floodedBarangays, peakFrame, rainSoFar, stormInWords, valueAt, weatherAt } from './playback';
 
 const run: FloodRun = {
   id: 'test', name: 'Test storm', start: '2026-08-28T22:00+08:00', frameMinutes: 30, frames: 5,
@@ -59,5 +59,12 @@ describe('storm playback', () => {
     expect(eye.rainMmPerHour).toBe(0);
     expect(eye.overcast).toBeLessThan(0.4);
     expect(stormInWords(typhoon, 2)).toBe('The eye is over the city. Around it the wind still blows at 160 km/h.');
+  });
+
+  it('says what is broken only once something is', () => {
+    expect(damageInWords({ treesDown: 0.004, noPower: 0, nearSlides: 0 })).toEqual([]);
+    expect(damageInWords({ treesDown: 0.21, noPower: 1, nearSlides: 2891 })).toEqual([
+      '21% of trees down', 'All buildings without power', 'Landslides possible, 2,900 buildings near steep slopes',
+    ]);
   });
 });

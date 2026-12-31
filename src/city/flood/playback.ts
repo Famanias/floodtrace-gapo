@@ -1,3 +1,4 @@
+import type { DamageNow } from './damageView';
 import type { FloodRun, TyphoonPath } from '../../hydrology/floodRun';
 
 import { cityWeather } from '../../hydrology/typhoonStorm';
@@ -94,6 +95,16 @@ export function floodedBarangays(run: FloodRun, frame: number): BarangayCount[] 
     }))
     .filter((barangay) => barangay.inWater > 0)
     .sort((a, b) => b.inWater - a.inWater);
+}
+
+/** The storm's damage at this moment, in a few words each. Empty while nothing is broken. */
+export function damageInWords({ treesDown, noPower, nearSlides }: DamageNow): string[] {
+  const percent = (share: number) => `${Math.max(1, Math.round(share * 100))}%`;
+  const words: string[] = [];
+  if (treesDown >= 0.005) words.push(`${percent(treesDown)} of trees down`);
+  if (noPower >= 0.005) words.push(noPower >= 0.995 ? 'All buildings without power' : `${percent(noPower)} of buildings without power`);
+  if (nearSlides > 0) words.push(`Landslides possible, ${(Math.round(nearSlides / 100) * 100).toLocaleString('en-US')} buildings near steep slopes`);
+  return words;
 }
 
 export function peakFrame(run: FloodRun): number {

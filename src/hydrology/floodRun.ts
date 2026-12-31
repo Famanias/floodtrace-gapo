@@ -1,5 +1,6 @@
 import type { Monsoon } from './typhoon';
 import { AssetFormatError } from '../data/errors';
+import { damageMoments, stormDamage } from './damage';
 
 /**
  * A finished flood simulation, as saved by scripts/simulate.ts and played by the 3D view.
@@ -50,8 +51,12 @@ export interface FloodRun {
   frames: number;
   /** One per hour. */
   rainfallMm: number[];
+  /** Rain of the hours before the start, when the run knows it. */
+  earlierRainMm?: number[];
   windKph: number[];
   windDirDeg: number[];
+  /** Strongest gust that a station in the city measured, for storms whose hourly wind comes from a weather model. */
+  strongestGustKph?: number;
   /** One per frame. */
   tideM: number[];
   floodedKm2: number[];
@@ -151,6 +156,7 @@ export function keyMoments(run: FloodRun): RunMoment[] {
   const moments: RunMoment[] = [];
   const framesPerHour = 60 / run.frameMinutes;
   for (const { hour, text } of run.typhoon?.moments ?? []) moments.push({ frame: Math.round(hour * framesPerHour), text });
+  for (const { hour, text } of damageMoments(stormDamage(run))) moments.push({ frame: Math.round(hour * framesPerHour), text });
   const heavy = run.rainfallMm.findIndex((rain) => rain >= 15);
   if (heavy >= 0) moments.push({ frame: heavy * framesPerHour, text: `Heavy rain starts, ${Math.round(run.rainfallMm[heavy])} mm in one hour` });
   for (const gauge of run.gauges) {

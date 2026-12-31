@@ -26,6 +26,8 @@ interface StormPlan {
   warmUp?: number;
   /** For a quick preset: its rain in a few words. */
   preset?: string;
+  /** Strongest gust measured at Cubi Point, where PAGASA's records name this storm. The weather model's wind is too weak. */
+  strongestGustKph?: number;
   assumptions: string[];
   /** Bridge levels reported in the news: local time, then Del Rosario, Sta. Rita and Kalaklan. */
   reported?: [string, number, number, number][];
@@ -63,6 +65,7 @@ const STORMS: Record<string, StormPlan> = {
     assumptions: [PATTERN, 'Most of the rain is placed after midnight, because witnesses saw the water start to rise around 02:00.'],
   },
   'pedring-2011': {
+    strongestGustKph: 122,
     assumptions: ['The day\'s rain is recorded. How it fell hour by hour is estimated from weather model data.'],
   },
   'carina-2024': {
@@ -144,6 +147,7 @@ for (const id of ids) {
     {
       id, name: event.name, preset: plan.preset, start,
       rainfallMm: slice(event.weather.rainfallMm), windKph: slice(event.weather.windKph), windDirDeg: slice(event.weather.windDirDeg),
+      strongestGustKph: plan.strongestGustKph,
       assumptions: plan.assumptions, sources: event.sources.map(({ name, url }) => ({ name, url })),
       reported: { 'del-rosario': reported(1), 'sta-rita': reported(2), kalaklan: reported(3) },
     },

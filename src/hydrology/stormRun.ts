@@ -42,7 +42,7 @@ export function prepareCity(inputs: CityInputs & { barangayNames: readonly strin
 }
 
 /** What the run says about itself. Its weather lists start where the saved part starts. */
-export type RunLabel = Pick<FloodRun, 'id' | 'name' | 'preset' | 'start' | 'rainfallMm' | 'windKph' | 'windDirDeg' | 'assumptions' | 'sources' | 'typhoon'> & {
+export type RunLabel = Pick<FloodRun, 'id' | 'name' | 'preset' | 'start' | 'rainfallMm' | 'windKph' | 'windDirDeg' | 'strongestGustKph' | 'assumptions' | 'sources' | 'typhoon'> & {
   /** Reported levels for each bridge id. */
   reported?: Record<string, FloodGauge['reported']>;
 };
@@ -78,6 +78,7 @@ export function runStorm(city: City, storm: CityStorm, label: RunLabel, warmUpHo
   const floodedKm2: number[] = [];
   const frames: Int16Array[] = [];
 
+  const earlierRainMm = [...(storm.earlierRainMm ?? []), ...storm.rainfallMm.slice(0, warmUpHours)].map((mm) => round(mm, 1));
   const balance = simulateCity(model, storm, ({ hour, tideM: tide, surface }) => {
     onHour?.(hour);
     if (hour < warmUpHours - 1e-6) return;
@@ -118,7 +119,8 @@ export function runStorm(city: City, storm: CityStorm, label: RunLabel, warmUpHo
     run: {
       id: label.id, name: label.name, ...(label.preset && { preset: label.preset }), start: label.start,
       frameMinutes: CITY_MODEL.frameSeconds / 60, frames: frames.length,
-      rainfallMm: label.rainfallMm, windKph: label.windKph, windDirDeg: label.windDirDeg, tideM, floodedKm2,
+      rainfallMm: label.rainfallMm, ...(earlierRainMm.some((mm) => mm > 0) && { earlierRainMm }), windKph: label.windKph, windDirDeg: label.windDirDeg,
+      ...(label.strongestGustKph && { strongestGustKph: label.strongestGustKph }), tideM, floodedKm2,
       gauges: bridges.map(({ id, name, lngLat, levelM }) => ({ id, name, lngLat, levelM, reported: label.reported?.[id] ?? [] })),
       barangays: barangayNames.map((name, index) => ({ name, floodCentre: centreOf(centres[index]), buildings: buildings[index], inWater: inWater[index] })),
       assumptions: label.assumptions, sources: label.sources, ...(label.typhoon && { typhoon: label.typhoon }),
