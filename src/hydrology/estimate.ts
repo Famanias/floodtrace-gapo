@@ -130,6 +130,8 @@ export interface FloodOutlook {
   estimate: FloodEstimate;
   /** Buildings in water that 1 in 10 variations stay under, and that 1 in 10 go over. */
   range: [number, number];
+  /** The same for the highest level at each bridge, in metres. */
+  bridgeRanges: [number, number][];
   /** Share of the variations in which each bridge spills and each barangay floods. */
   spills: number[];
   floods: number[];
@@ -152,19 +154,32 @@ const spreadOut = (index: number, direction: number) => {
  * @param vary Makes one version. Its numbers follow a bell curve around 0, where 1 is a typical miss.
  */
 export function floodOutlook(model: EstimateModel, vary: (rain: number, first: number, second: number) => CityStorm, versions = 60): FloodOutlook {
-  const estimate = estimateFlood(model, vary(0, 0, 0));
+  const draw = (version: number, direction: number) => bell(spreadOut(version, direction));
+  const storms = Array.from({ length: versions }, (_, version) => vary(draw(version, 0), draw(version, 1), draw(version, 2)));
+  return { ...outlookAmong(model, storms), estimate: estimateFlood(model, vary(0, 0, 0)) };
+}
+
+/** How likely a flood is when every one of these storms is as likely as the others. The estimate is the middle of them. */
+export function outlookAmong(model: EstimateModel, storms: readonly CityStorm[]): FloodOutlook {
+  const versions = storms.length;
   const spills = model.bridges.map(() => 0);
   const floods = model.barangays.map(() => 0);
-  const totals: number[] = [];
-  for (let version = 0; version < versions; version += 1) {
-    const draw = (direction: number) => bell(spreadOut(version, direction));
-    const targets = targetsFor(model, vary(draw(0), draw(1), draw(2)));
+  const possible = storms.map((storm, version) => {
     // The model's own mistakes are part of not knowing.
-    const flood = toFlood(model, targets.map((value, target) => value + model.errors[target] * draw(3 + target)));
+    const flood = toFlood(model, targetsFor(model, storm).map((value, target) => value + model.errors[target] * bell(spreadOut(version, 3 + target))));
     flood.bridgesM.forEach((level, index) => { if (level >= CITY_MODEL.gaugeAtSpillM) spills[index] += 1 / versions; });
     flood.inWater.forEach((count, index) => { if (count >= floodedFrom(model.barangays[index].buildings)) floods[index] += 1 / versions; });
-    totals.push(flood.all);
-  }
-  totals.sort((a, b) => a - b);
-  return { estimate, range: [totals[Math.floor(versions * 0.1)], totals[Math.floor(versions * 0.9)]], spills, floods };
+    return flood;
+  });
+  const sorted = (read: (flood: FloodEstimate) => number) => possible.map(read).sort((a, b) => a - b);
+  const at = (share: number) => Math.floor(versions * share);
+  const middle = (read: (flood: FloodEstimate) => number) => sorted(read)[at(0.5)];
+  const range = (read: (flood: FloodEstimate) => number): [number, number] => { const values = sorted(read); return [values[at(0.1)], values[at(0.9)]]; };
+  return {
+    estimate: {
+      bridgesM: model.bridges.map((_, index) => middle(({ bridgesM }) => bridgesM[index])),
+      inWater: model.barangays.map((_, index) => middle(({ inWater }) => inWater[index])), all: middle(({ all }) => all),
+    },
+    range: range(({ all }) => all), bridgeRanges: model.bridges.map((_, index) => range(({ bridgesM }) => bridgesM[index])), spills, floods,
+  };
 }

@@ -5,7 +5,7 @@ import { floodOutlook, type EstimateModel, type FloodOutlook } from '../../hydro
 import { typhoonStorm, type LngLat } from '../../hydrology/typhoonStorm';
 import type { CityStorm } from '../../hydrology/cityFlood';
 import type { TideConstants } from '../../types/flood';
-import type { CustomStorm } from './simulate';
+import type { OwnStorm } from './simulate';
 
 /** A flood estimate at once, before the real calculation, with how likely each part of it is. */
 
@@ -18,7 +18,7 @@ const MOST_ROWS = 6;
 const WAIT_MS = 120;
 
 /** The same storm, a little wetter or drier and, for a typhoon, on a slightly different track. */
-export function varyStorm(chosen: CustomStorm, tide: TideConstants): (rain: number, north: number, east: number) => CityStorm {
+export function varyStorm(chosen: OwnStorm, tide: TideConstants): (rain: number, north: number, east: number) => CityStorm {
   return (rain, north, east) => {
     const factor = Math.exp(RAIN_MISS[chosen.kind] * rain);
     const wetter = (storm: CityStorm): CityStorm => ({ ...storm, rainfallMm: storm.rainfallMm.map((mm) => mm * factor) });
@@ -28,7 +28,7 @@ export function varyStorm(chosen: CustomStorm, tide: TideConstants): (rain: numb
   };
 }
 
-const roundCount = (value: number) => (value < 20 ? 0 : value < 1000 ? Math.round(value / 10) * 10 : Math.round(value / 100) * 100);
+export const roundCount = (value: number) => (value < 20 ? 0 : value < 1000 ? Math.round(value / 10) * 10 : Math.round(value / 100) * 100);
 
 /** The estimate in a sentence: how many buildings, and between which numbers it probably lies. */
 export function buildingsInWords({ estimate, range }: FloodOutlook): string {
@@ -46,11 +46,17 @@ export function chanceInWords(share: number): string {
 export interface OutlookView {
   element: HTMLElement;
   /** Work out the estimate for these settings soon. */
-  show: (storm: CustomStorm) => void;
+  show: (storm: OwnStorm) => void;
 }
 
-let loading: Promise<{ model: EstimateModel; tide: TideConstants }> | undefined;
-async function load(): Promise<{ model: EstimateModel; tide: TideConstants }> {
+interface Estimator { model: EstimateModel; tide: TideConstants }
+let loading: Promise<Estimator> | undefined;
+/** The small model and the tide, fetched once. A failed try is forgotten, so that the next one starts again. */
+export function loadEstimator(): Promise<Estimator> {
+  loading ??= fetchEstimator().catch((error: unknown) => { loading = undefined; throw error; });
+  return loading;
+}
+async function fetchEstimator(): Promise<Estimator> {
   const [model, tide] = await Promise.all(['flood/estimate.json', 'hydro/tide-constants.json'].map(async (path) => {
     const response = await fetchData(path);
     if (!response.ok) throw new Error(`${response.status} ${path}`);
@@ -102,9 +108,7 @@ export function createOutlook(): OutlookView {
     show: (storm) => {
       clearTimeout(timer);
       timer = window.setTimeout(() => {
-        loading ??= load();
-        loading.then(({ model, tide }) => render(model, floodOutlook(model, varyStorm(storm, tide)))).catch((error: unknown) => {
-          loading = undefined;
+        loadEstimator().then(({ model, tide }) => render(model, floodOutlook(model, varyStorm(storm, tide)))).catch((error: unknown) => {
           element.hidden = true; // the full calculation still works without it
           console.warn('quick estimate unavailable', error);
         });

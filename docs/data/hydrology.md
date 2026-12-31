@@ -161,6 +161,26 @@ This shows how well it copies the full calculation, not how well either matches 
 
 The chances come from 60 slightly different versions of the storm. A typical version has 15 % more or less rain for rain set by hand. For a typhoon it is 35 %, with a track 40 km off, both north or south and east or west. The model's own typical error is added too. These spreads are assumptions. "3 in 10" means that the barangay floods in 3 of 10 versions **in this simulation**, not that it has that chance in reality. A barangay counts as flooded when at least 2 % of its buildings, and at least 15, stand in 30 cm of water.
 
+### The next days
+
+"Next days" in the app reads the ECMWF ensemble forecast (`ecmwf_ifs025_ensemble`, 51 runs) from [Open-Meteo.com](https://open-meteo.com/en/docs/ensemble-api) when someone opens it. Nothing is stored or sent apart from the coordinates of the river basin. The code is in `src/hydrology/forecast.ts`.
+
+- **One line for each day.** Every run goes through the quick estimate for each of the next five days, together with the rain that came before that day. A chance is the share of the runs that flood. The ranges leave out the lowest and highest tenth.
+- **The ground** counts as wet when more than 53 mm fell in the five days before, the usual limit for soaked ground in the curve number method.
+- **The 3D flood** is the full calculation of one run: the middle one, or one that 1 in 10 runs goes over. It covers the two days around that run's highest river.
+- **The sea** follows the normal tide, without storm surge.
+
+**The rain is raised 2.4 times**, unless someone picks "As forecast". The forecast sees the area in squares of about 25 km, and in both recent floods with daily totals it had less than half of the measured rain. These are ECMWF forecasts for the day itself, from Open-Meteo's archive:
+
+| Flood | Forecast | Measured | Measured ÷ forecast |
+|---|---|---|---|
+| 19 to 24 July 2024 (Carina) | 279 mm | 593 mm | 2.1 |
+| 24 to 29 August 2026 | 359 mm | 927 mm | 2.6 |
+
+Put through the quick estimate, the raw forecast for 28 August 2026 gives 3.7 m at Del Rosario and no spill. Raised, it gives 5.2 m and a spill at all three bridges. The disaster office reported 4.0 m and a spill at two of them that evening, so the raised rain catches this flood but overdoes it.
+
+Two floods are few, and the factor was set on them, so this is not an independent test. Both were picked because they were severe, which makes the factor too high for an ordinary rainy day. The live view uses the ensemble and looks further ahead than this comparison, so its misses can be different.
+
 ### With no rain
 
 A run without rain in the wet season is part of the tests. The Mabayuan then runs 0.3 m deep in a bed of 1.9 m, and 3 buildings stand in at least 30 cm of water. Between rains, water from the hillsides goes straight into the streams. Poured onto the 30 m ground, it used to pond around 112 buildings.

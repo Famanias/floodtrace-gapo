@@ -17,7 +17,7 @@ export interface CustomForm {
 
 export interface CustomFormHandlers { onRun: (storm: CustomStorm) => void; onCancel: () => void }
 
-type Part = <T extends HTMLElement>(name: string) => T;
+export type Part = <T extends HTMLElement>(name: string) => T;
 
 const slider = (name: string, label: string, min: number, max: number, step: number, value: number) => `
     <label>${label} <output data-part="${name}-text"></output>
@@ -41,7 +41,8 @@ const FOOT = `
 
 const inWords = (seconds: number) => (seconds < 50 ? 'less than a minute' : seconds < 100 ? 'about a minute' : `about ${Math.round(seconds / 60)} minutes`);
 
-function createForm(id: string, fields: string, fill: (part: Part, changed: () => void) => () => CustomStorm, handlers: CustomFormHandlers): CustomForm {
+/** @param fill Sets up the fields, and gives a function that reads the storm from them, or nothing while there is none yet. */
+export function createForm(id: string, fields: string, fill: (part: Part, changed: () => void) => () => CustomStorm | undefined, handlers: CustomFormHandlers): CustomForm {
   const element = document.createElement('form');
   element.className = 'flood-custom';
   element.id = id;
@@ -54,13 +55,19 @@ function createForm(id: string, fields: string, fill: (part: Part, changed: () =
   };
   const outlook = createOutlook();
   part('foot').before(outlook.element);
-  const changed = () => { if (element.hidden === false) outlook.show(read()); };
+  const changed = () => {
+    if (element.hidden !== false) return;
+    const storm = read();
+    // A forecast shows its own outlook, day by day.
+    if (storm && storm.kind !== 'forecast') outlook.show(storm);
+  };
   const read = fill(part, changed);
   element.addEventListener('input', changed);
   let startedMs = 0;
   element.addEventListener('submit', (event) => {
     event.preventDefault();
-    handlers.onRun(read());
+    const storm = read();
+    if (storm) handlers.onRun(storm);
   });
   part('cancel').addEventListener('click', handlers.onCancel);
 

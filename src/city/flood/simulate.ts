@@ -1,9 +1,12 @@
 import type { CustomRain } from '../../hydrology/customStorm';
-import type { StormResult } from '../../hydrology/stormRun';
+import type { CityStorm } from '../../hydrology/cityFlood';
+import type { RunLabel, StormResult } from '../../hydrology/stormRun';
 import type { TyphoonSettings } from '../../hydrology/typhoonStorm';
 
 /** A storm that a person set up: only its rain, or a whole typhoon with a name for its track. */
-export type CustomStorm = { kind: 'rain'; settings: CustomRain } | { kind: 'typhoon'; settings: TyphoonSettings; name: string };
+export type OwnStorm = { kind: 'rain'; settings: CustomRain } | { kind: 'typhoon'; settings: TyphoonSettings; name: string };
+/** Any storm to calculate in the browser. A forecast comes with its weather. */
+export type CustomStorm = OwnStorm | { kind: 'forecast'; storm: CityStorm; label: RunLabel };
 
 export type WorkerReply = { kind: 'progress'; done: number } | ({ kind: 'done' } & StormResult) | { kind: 'failed'; message: string };
 

@@ -3,6 +3,7 @@ import { gaugeStatus, keyMoments, type FloodRun } from '../../hydrology/floodRun
 import { createCharts, GAUGE_COLOURS } from './charts';
 import type { StormChoice } from './load';
 import { createRainForm, createTyphoonForm } from './customForm';
+import { createForecastForm } from './forecastForm';
 import type { CustomStorm } from './simulate';
 import { CUSTOM_ID } from '../../hydrology/customStorm';
 import { buildingsInWater, clockAt, floodedBarangays, rainInWords, rainSoFar, valueAt, weatherAt } from './playback';
@@ -129,7 +130,10 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
   const barangayRows = part('barangays');
   const moments = part('moments');
   const custom = { onRun: handlers.onCustom, onCancel: handlers.onCustomCancel };
-  const customs = [{ label: 'Set your own rain', form: createRainForm(custom) }, { label: 'Set your own typhoon', form: createTyphoonForm(custom) }];
+  const customs = [
+    { label: 'Next days', form: createForecastForm(custom) }, { label: 'Set your own rain', form: createRainForm(custom) },
+    { label: 'Set your own typhoon', form: createTyphoonForm(custom) },
+  ];
   presets.after(...customs.map(({ form }) => form.element));
   /** Open one form and close the other. */
   const openCustom = (open: number | undefined) => customs.forEach(({ form }, index) => {
@@ -320,7 +324,7 @@ export function createFloodPanel(places: readonly PlaceButton[], handlers: Panel
       };
       const own = choices.filter(({ id }) => id === CUSTOM_ID);
       const quick = choices.filter(({ id, preset }) => id !== CUSTOM_ID && preset !== undefined);
-      storm.replaceChildren(group('Real storms', choices.filter(({ preset }) => preset === undefined)));
+      storm.replaceChildren(group('Real storms', choices.filter(({ id, preset }) => id !== CUSTOM_ID && preset === undefined)));
       if (quick.length > 0) storm.append(group('Quick presets', quick));
       if (own.length > 0) storm.append(group('Your storm', own));
       presets.hidden = false;
