@@ -40,7 +40,7 @@ self.addEventListener('message', (event: MessageEvent<CustomStorm>) => {
       loading ??= load();
       const { city, tide } = await loading;
       const chosen = event.data;
-      const { storm, label } = chosen.kind === 'rain' ? customStorm(chosen.settings, tide)
+      const { storm, label } = chosen.kind === 'forecast' ? chosen : chosen.kind === 'rain' ? customStorm(chosen.settings, tide)
         : typhoonStorm(chosen.settings, tide, { id: CUSTOM_ID, name: `Your typhoon: ${chosen.name}`, preset: chosen.name });
       const hours = storm.rainfallMm.length;
       const { run, frames } = runStorm(city, storm, label, 0, (hour) => { reply({ kind: 'progress', done: hour / hours }); });
